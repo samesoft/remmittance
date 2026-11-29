@@ -1,0 +1,46 @@
+# Domain rules
+
+These rules are binding for every later module. Module 1 records them and does not create the accounts, balances, transfers, or documents they describe.
+
+## 1. Main agent
+
+A main agent is the tenant. It owns a prepaid balance and an approved credit facility for each currency. Other parties spend that funding. They do not receive a second pool of money.
+
+## 2. Sub-agent
+
+A sub-agent is a branch under exactly one main agent. Its cap limits how much of the main agent's funding that branch may use. The cap does not create money, reserve a private balance, or raise the main agent's prepaid balance or credit facility.
+
+## 3. Operator
+
+An operator is an individual user working in one branch. An operator cap is optional. When it is set, it further limits what that person may spend. When it is not set, the branch cap and the main agent's funding still apply.
+
+## 4. Customer
+
+A customer is one person within a tenant. Sender and receiver are roles on a transfer, not separate customer profiles. The same customer may send one transfer and receive another.
+
+## 5. Operator visibility
+
+An operator sees the transfers they personally handled. They do not see every transfer in their branch, and they do not see every transfer for a customer they share with another operator.
+
+## 6. Contact numbers
+
+A customer may hold several mobile numbers and has at most one active contact number. A number may change owners. Changing the owner does not transfer the previous person's identity, documents, balances, or account access.
+
+## 7. Customer documents
+
+Customer documents are private. Permission to see a customer profile does not grant permission to open that customer's files.
+
+## 8. Starting scope
+
+The first product slice uses:
+
+- one configured currency
+- shared, non-guaranteed caps
+- prepaid-first spending
+- a fake payout provider
+
+A shared, non-guaranteed cap is a ceiling on the main agent's funding. Two branches may each be allowed up to that funding. Neither cap sets money aside. A spend succeeds only when the main agent's remaining funding can cover it.
+
+Prepaid-first spending consumes the prepaid balance before it draws on the approved credit facility.
+
+The fake payout provider stands in for a real payout network. It must not move money at a real institution.

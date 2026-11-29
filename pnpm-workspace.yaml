@@ -1,0 +1,14 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# pnpm does not run dependency build scripts until they are listed here.
+# Prisma and the Supabase CLI need those scripts to download their engines.
+onlyBuiltDependencies:
+  - "@prisma/client"
+  - "@prisma/engines"
+  - esbuild
+  - prisma
+  - sharp
+  - supabase
+  - unrs-resolver

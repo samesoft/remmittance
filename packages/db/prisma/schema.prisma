@@ -1,0 +1,11 @@
+// Application tables only. Supabase owns Auth, Storage, and its internal schemas.
+// SQL files in prisma/migrations are the only source of truth for application tables.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}

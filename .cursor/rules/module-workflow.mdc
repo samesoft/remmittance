@@ -1,0 +1,21 @@
+---
+description: Read the domain rules and stay inside the requested module
+alwaysApply: true
+---
+
+# Module workflow
+
+Before changing the remittance app for a module:
+
+1. Read `docs/domain.md` completely.
+2. List assumptions in the reply before coding.
+3. Implement only the module that was requested. Leave later business behavior unimplemented.
+4. Finish by listing the commands that were actually run and the observed result.
+5. Never claim that a test, lint, typecheck, migration, or health check passed unless that command was run in this session and its result was seen.
+
+```text
+Ran `pnpm test`. Result: 8 passed.
+Did not run `pnpm db:migrate`. Do not describe migrations as applied.
+```
+
+`docs/domain.md` is binding. A sub-agent cap does not create money. An operator sees only transfers they handled. A customer profile does not grant access to that customer's documents.

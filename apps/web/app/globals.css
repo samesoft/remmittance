@@ -1,0 +1,40 @@
+:root {
+  color-scheme: light;
+  font-family: "Segoe UI", sans-serif;
+  background: #f4f6f8;
+  color: #142033;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 40rem;
+  margin: 4rem auto;
+  padding: 2rem;
+  background: #ffffff;
+  border: 1px solid #d5dde6;
+  border-radius: 12px;
+}
+
+h1 {
+  margin: 0.25rem 0 1rem;
+  font-size: 2rem;
+}
+
+p {
+  line-height: 1.5;
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #526173;
+}
+
+code {
+  font-family: Consolas, monospace;
+}
