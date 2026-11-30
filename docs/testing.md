@@ -12,6 +12,12 @@ pnpm typecheck
 pnpm test
 ```
 
+`pnpm test` covers the unit checks below. The PostgreSQL tests run only when `SCHEMA_TEST_DATABASE_URL` points at a database that already has the migrations applied. Without that variable they are skipped. Those tests are the schema constraints in `packages/db`, the authorization cases in `apps/api/src/authorization.integration.test.ts`, the customer history cases in `apps/api/src/customer.integration.test.ts`, the financial posting cases in `apps/api/src/finance.integration.test.ts`, the document cases in `apps/api/src/document.integration.test.ts`, the transfer lifecycle cases in `apps/api/src/transfer.integration.test.ts`, and the reconciliation cases in `apps/api/src/control.integration.test.ts`. File-type detection and the private-bucket denial run without PostgreSQL.
+
+Node's test runner executes files in parallel. The PostgreSQL files truncate the same tables, so they must not share one database at the same time. `node scripts/ci-test.mjs` runs them one file at a time and then runs the browser privacy test in `apps/api/e2e/privacy.spec.ts`. The browser test is skipped when `SCHEMA_TEST_DATABASE_URL` is unset, so it does not start an API against another database. GitHub Actions rebuilds an empty PostgreSQL from the migrations and then runs typecheck, lint, that script, and Playwright.
+
+`pnpm test:security` is separate. It refuses to start when `SCHEMA_TEST_DATABASE_URL` is missing, and it fails when a mandatory test is skipped or the local Storage API is required and unavailable. The database tests run one file at a time under `app_runtime`. The matrix is `docs/security-test-matrix.md`. The scanners and their triage are in `docs/security-scanning.md`.
+
 `pnpm test` covers:
 
 - health payload schemas accept the live and ready contracts and reject anything else
@@ -67,7 +73,7 @@ Start the stack again with `pnpm exec supabase start`. The existing migrations s
 To prove a closed port rather than a stopped stack, point a throwaway shell at an unused port and start the API there. Do not save that URL into `.env`:
 
 ```powershell
-$env:DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:59999/postgres"
+$env:DATABASE_URL_RUNTIME = "postgresql://postgres:postgres@127.0.0.1:59999/postgres"
 $env:API_PORT = "3001"
 pnpm --filter @remit/api dev
 ```

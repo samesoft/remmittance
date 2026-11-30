@@ -1,11 +1,721 @@
-// Application tables only. Supabase owns Auth, Storage, and its internal schemas.
-// SQL files in prisma/migrations are the only source of truth for application tables.
+// Application tables live in schema app. Supabase Auth and Storage are not modeled here.
+// Partial indexes use previewFeatures = ["partialIndexes"].
+// Checks, exclusion constraints, triggers, and role grants are in the SQL migration.
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
   provider = "postgresql"
+  schemas  = ["app"]
+}
+
+enum MembershipRole {
+  MAIN_ADMIN
+  BRANCH_ADMIN
+  OPERATOR
+  DOCUMENT_REVIEWER
+
+  @@map("membership_role")
+  @@schema("app")
+}
+
+enum PlatformRole {
+  PLATFORM_FINANCE
+
+  @@map("platform_role")
+  @@schema("app")
+}
+
+enum DocumentType {
+  PASSPORT
+  NATIONAL_ID
+  RESIDENCE_PERMIT
+  OTHER
+
+  @@map("document_type")
+  @@schema("app")
+}
+
+enum ScanStatus {
+  PENDING
+  CLEAN
+  REJECTED
+
+  @@map("scan_status")
+  @@schema("app")
+}
+
+enum ReviewStatus {
+  UNREVIEWED
+  APPROVED
+  REJECTED
+
+  @@map("review_status")
+  @@schema("app")
+}
+
+enum LedgerAccountKind {
+  PREPAID
+  CREDIT_RECEIVABLE
+  FEE_INCOME
+  CLEARING
+
+  @@map("ledger_account_kind")
+  @@schema("app")
+}
+
+enum JournalEntryKind {
+  PREPAID_TOPUP
+  TRANSFER_DEBIT
+  CREDIT_DRAW
+  CREDIT_REPAYMENT
+  HOLD_PLACE
+  HOLD_RELEASE
+  FEE
+  REVERSAL
+
+  @@map("journal_entry_kind")
+  @@schema("app")
+}
+
+enum HoldStatus {
+  OPEN
+  CAPTURED
+  RELEASED
+
+  @@map("hold_status")
+  @@schema("app")
+}
+
+enum RemittanceStatus {
+  DRAFT
+  FUNDED
+  PAYOUT_PENDING
+  PAID
+  CANCELLED
+  FAILED
+
+  @@map("remittance_status")
+  @@schema("app")
+}
+
+enum ParticipationSide {
+  SEND
+  PAYOUT
+
+  @@map("participation_side")
+  @@schema("app")
+}
+
+enum VerificationPurpose {
+  SEND
+  PAYOUT
+
+  @@map("verification_purpose")
+  @@schema("app")
+}
+
+enum VerificationStatus {
+  DRAFT
+  APPROVED
+  ABANDONED
+
+  @@map("verification_status")
+  @@schema("app")
+}
+
+enum OutboxStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+
+  @@map("outbox_status")
+  @@schema("app")
+}
+
+enum ProviderCode {
+  FAKE_PAYOUT
+
+  @@map("provider_code")
+  @@schema("app")
+}
+
+model Currency {
+  code              String  @id @db.Char(3)
+  minorUnitExponent Int     @map("minor_unit_exponent") @db.SmallInt
+  isEnabled         Boolean @map("is_enabled")
+
+  fundingFacilities FundingFacility[]
+  subAgentLimits    SubAgentLimit[]
+  operatorLimits    OperatorLimit[]
+  fundingHolds      FundingHold[]
+  ledgerAccounts    LedgerAccount[]
+  journalEntries    JournalEntry[]
+  receipts          Receipt[]
+  remittances       Remittance[]
+
+  @@unique([isEnabled], map: "currencies_one_enabled", where: raw("is_enabled"))
+  @@map("currencies")
+  @@schema("app")
+}
+
+model MainAgent {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code          String
+  name          String
+  deactivatedAt DateTime? @map("deactivated_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  subAgents            SubAgent[]
+  memberships          Membership[]
+  customers            Customer[]
+  mobileAssignments    CustomerMobileAssignment[]
+  documents            CustomerDocument[]
+  fundingFacilities    FundingFacility[]
+  subAgentLimits       SubAgentLimit[]
+  operatorLimits       OperatorLimit[]
+  fundingHolds         FundingHold[]
+  ledgerAccounts       LedgerAccount[]
+  journalEntries       JournalEntry[]
+  journalLines         JournalLine[]
+  receipts             Receipt[]
+  receiptAllocations   ReceiptAllocation[]
+  remittances          Remittance[]
+  participations       RemittanceAgentParticipation[]
+  verificationSessions CustomerVerificationSession[]
+  idempotencyRequests  IdempotencyRequest[]
+  outboxEvents         OutboxEvent[]
+  providerEvents       ProviderEvent[]
+  auditEvents          AuditEvent[]
+  financialAdjustments FinancialAdjustment[]
+
+  @@unique([code])
+  @@map("main_agents")
+  @@schema("app")
+}
+
+model SubAgent {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId String   @map("main_agent_id") @db.Uuid
+  code          String
+  name          String
+  deactivatedAt DateTime? @map("deactivated_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  mainAgent    MainAgent       @relation(fields: [mainAgentId], references: [id])
+  memberships  Membership[]
+  limits       SubAgentLimit[]
+  fundingHolds FundingHold[]
+
+  @@unique([id, mainAgentId])
+  @@unique([mainAgentId, code])
+  @@map("sub_agents")
+  @@schema("app")
+}
+
+model AppUser {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authUserId  String    @unique @map("auth_user_id") @db.Uuid
+  displayName String    @map("display_name")
+  disabledAt  DateTime? @map("disabled_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  memberships              Membership[]
+  platformGrants           PlatformGrant[]
+  mobileAssignmentsAsActor CustomerMobileAssignment[] @relation("MobileAssignmentActor")
+  documentsAsActor         CustomerDocument[]         @relation("DocumentActor")
+  documentUploadGrants     DocumentUploadGrant[]      @relation("DocumentUploadActor")
+  remittancesCreated       Remittance[]               @relation("RemittanceCreator")
+  adjustmentsProposed      FinancialAdjustment[]      @relation("AdjustmentProposer")
+  adjustmentsDecided       FinancialAdjustment[]      @relation("AdjustmentDecider")
+  auditEvents              AuditEvent[]
+
+  @@map("app_users")
+  @@schema("app")
+}
+
+model Membership {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId String         @map("main_agent_id") @db.Uuid
+  subAgentId  String         @map("sub_agent_id") @db.Uuid
+  appUserId   String         @map("app_user_id") @db.Uuid
+  role          MembershipRole
+  deactivatedAt DateTime?      @map("deactivated_at") @db.Timestamptz(6)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  mainAgent      MainAgent                        @relation(fields: [mainAgentId], references: [id])
+  subAgent       SubAgent                         @relation(fields: [subAgentId, mainAgentId], references: [id, mainAgentId])
+  appUser        AppUser                          @relation(fields: [appUserId], references: [id])
+  operatorLimits OperatorLimit[]
+  fundingHolds   FundingHold[]
+  participations RemittanceAgentParticipation[]
+  verificationSessions CustomerVerificationSession[]
+
+  @@unique([id, mainAgentId, subAgentId])
+  @@unique([mainAgentId, subAgentId, appUserId, role])
+  @@unique([mainAgentId, appUserId], map: "memberships_one_operator_per_user", where: raw("role = 'OPERATOR'"))
+  @@map("memberships")
+  @@schema("app")
+}
+
+model PlatformGrant {
+  id        String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  appUserId String       @map("app_user_id") @db.Uuid
+  role      PlatformRole
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  appUser AppUser @relation(fields: [appUserId], references: [id])
+
+  @@unique([appUserId, role])
+  @@map("platform_grants")
+  @@schema("app")
+}
+
+model Customer {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId       String   @map("main_agent_id") @db.Uuid
+  customerReference String   @map("customer_reference")
+  givenName         String   @map("given_name")
+  familyName        String   @map("family_name")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  mainAgent         MainAgent                   @relation(fields: [mainAgentId], references: [id])
+  mobileAssignments CustomerMobileAssignment[]
+  documents         CustomerDocument[]
+  sentRemittances   Remittance[]                @relation("RemittanceSender")
+  receivedRemittances Remittance[]              @relation("RemittanceReceiver")
+  verificationSessions CustomerVerificationSession[]
+
+  @@unique([id, mainAgentId])
+  @@unique([mainAgentId, customerReference])
+  @@map("customers")
+  @@schema("app")
+}
+
+model CustomerVerificationSession {
+  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId  String             @map("main_agent_id") @db.Uuid
+  subAgentId   String             @map("sub_agent_id") @db.Uuid
+  membershipId String             @map("membership_id") @db.Uuid
+  purpose      VerificationPurpose
+  status       VerificationStatus
+  e164         String
+  givenName    String             @map("given_name")
+  familyName   String             @map("family_name")
+  customerId   String?            @map("customer_id") @db.Uuid
+  verifier     String?
+  approvedAt   DateTime?          @map("approved_at") @db.Timestamptz(6)
+  abandonedAt  DateTime?          @map("abandoned_at") @db.Timestamptz(6)
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  mainAgent  MainAgent  @relation(fields: [mainAgentId], references: [id])
+  membership Membership @relation(fields: [membershipId, subAgentId, mainAgentId], references: [id, subAgentId, mainAgentId])
+  customer   Customer?  @relation(fields: [customerId, mainAgentId], references: [id, mainAgentId])
+
+  @@index([membershipId, status])
+  @@map("customer_verification_sessions")
+  @@schema("app")
+}
+
+model CustomerMobileAssignment {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId     String    @map("main_agent_id") @db.Uuid
+  customerId      String    @map("customer_id") @db.Uuid
+  e164            String
+  assignedAt      DateTime  @map("assigned_at") @db.Timestamptz(6)
+  endedAt         DateTime? @map("ended_at") @db.Timestamptz(6)
+  isActiveContact Boolean   @map("is_active_contact")
+  verifiedAt      DateTime? @map("verified_at") @db.Timestamptz(6)
+  actorUserId     String    @map("actor_user_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  mainAgent MainAgent @relation(fields: [mainAgentId], references: [id])
+  customer  Customer  @relation(fields: [customerId, mainAgentId], references: [id, mainAgentId])
+  actor     AppUser   @relation("MobileAssignmentActor", fields: [actorUserId], references: [id])
+
+  @@unique([customerId], map: "customer_mobile_one_active_contact", where: raw("is_active_contact"))
+  @@unique([mainAgentId, e164], map: "customer_mobile_one_current_owner", where: raw("ended_at IS NULL"))
+  @@map("customer_mobile_assignments")
+  @@schema("app")
+}
+
+model CustomerDocument {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId        String       @map("main_agent_id") @db.Uuid
+  customerId         String       @map("customer_id") @db.Uuid
+  documentType       DocumentType @map("document_type")
+  issuingCountry     String       @map("issuing_country") @db.Char(2)
+  issueDate          DateTime?    @map("issue_date") @db.Date
+  expiryDate         DateTime?    @map("expiry_date") @db.Date
+  documentNumber     String?      @map("document_number")
+  objectKey          String       @map("object_key")
+  storageBucket      String       @default("quarantine") @map("storage_bucket")
+  fileName           String       @map("file_name")
+  contentType        String       @map("content_type")
+  byteSize           BigInt       @map("byte_size")
+  bytesReceived      Boolean      @default(false) @map("bytes_received")
+  sha256             String?      @db.Char(64)
+  scanStatus         ScanStatus   @map("scan_status")
+  reviewStatus       ReviewStatus @map("review_status")
+  previousDocumentId String?      @map("previous_document_id") @db.Uuid
+  actorUserId        String       @map("actor_user_id") @db.Uuid
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  mainAgent        MainAgent          @relation(fields: [mainAgentId], references: [id])
+  customer         Customer           @relation(fields: [customerId, mainAgentId], references: [id, mainAgentId])
+  actor            AppUser            @relation("DocumentActor", fields: [actorUserId], references: [id])
+  previousDocument CustomerDocument?     @relation("DocumentVersion", fields: [previousDocumentId, mainAgentId, customerId], references: [id, mainAgentId, customerId])
+  laterVersions    CustomerDocument[]    @relation("DocumentVersion")
+  uploadGrants     DocumentUploadGrant[]
+
+  @@unique([id, mainAgentId, customerId])
+  @@map("customer_documents")
+  @@schema("app")
+}
+
+model DocumentUploadGrant {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId  String    @map("main_agent_id") @db.Uuid
+  customerId   String    @map("customer_id") @db.Uuid
+  documentId   String    @map("document_id") @db.Uuid
+  actorUserId  String    @map("actor_user_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash") @db.Char(64)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt       DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  document CustomerDocument @relation(fields: [documentId, mainAgentId, customerId], references: [id, mainAgentId, customerId])
+  actor    AppUser          @relation("DocumentUploadActor", fields: [actorUserId], references: [id])
+
+  @@map("document_upload_grants")
+  @@schema("app")
+}
+
+model FundingFacility {
+  id                   String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId          String @map("main_agent_id") @db.Uuid
+  currencyCode         String @map("currency_code") @db.Char(3)
+  approvedCreditMinor  BigInt @map("approved_credit_minor")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  mainAgent MainAgent @relation(fields: [mainAgentId], references: [id])
+  currency  Currency  @relation(fields: [currencyCode], references: [code])
+
+  @@unique([mainAgentId, currencyCode])
+  @@map("funding_facilities")
+  @@schema("app")
+}
+
+model SubAgentLimit {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId  String   @map("main_agent_id") @db.Uuid
+  subAgentId   String   @map("sub_agent_id") @db.Uuid
+  currencyCode String   @map("currency_code") @db.Char(3)
+  capMinor     BigInt   @map("cap_minor")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  mainAgent MainAgent @relation(fields: [mainAgentId], references: [id])
+  subAgent  SubAgent  @relation(fields: [subAgentId, mainAgentId], references: [id, mainAgentId])
+  currency  Currency  @relation(fields: [currencyCode], references: [code])
+
+  @@unique([subAgentId, currencyCode])
+  @@map("sub_agent_limits")
+  @@schema("app")
+}
+
+model OperatorLimit {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId  String   @map("main_agent_id") @db.Uuid
+  subAgentId   String   @map("sub_agent_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  currencyCode String   @map("currency_code") @db.Char(3)
+  capMinor     BigInt   @map("cap_minor")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  mainAgent  MainAgent  @relation(fields: [mainAgentId], references: [id])
+  membership Membership @relation(fields: [membershipId, subAgentId, mainAgentId], references: [id, subAgentId, mainAgentId])
+  currency   Currency   @relation(fields: [currencyCode], references: [code])
+
+  @@unique([membershipId, currencyCode])
+  @@map("operator_limits")
+  @@schema("app")
+}
+
+model FundingHold {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId  String     @map("main_agent_id") @db.Uuid
+  subAgentId   String     @map("sub_agent_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  remittanceId String     @map("remittance_id") @db.Uuid
+  currencyCode String     @map("currency_code") @db.Char(3)
+  amountMinor  BigInt     @map("amount_minor")
+  status       HoldStatus
+  placedAt     DateTime   @map("placed_at") @db.Timestamptz(6)
+  releasedAt   DateTime?  @map("released_at") @db.Timestamptz(6)
+
+  mainAgent   MainAgent           @relation(fields: [mainAgentId], references: [id])
+  subAgent    SubAgent            @relation(fields: [subAgentId, mainAgentId], references: [id, mainAgentId])
+  membership  Membership          @relation(fields: [membershipId, subAgentId, mainAgentId], references: [id, subAgentId, mainAgentId])
+  remittance  Remittance          @relation(fields: [remittanceId, mainAgentId], references: [id, mainAgentId])
+  currency    Currency            @relation(fields: [currencyCode], references: [code])
+  allocations ReceiptAllocation[]
+
+  @@unique([id, mainAgentId])
+  @@unique([remittanceId])
+  @@map("funding_holds")
+  @@schema("app")
+}
+
+model LedgerAccount {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId  String            @map("main_agent_id") @db.Uuid
+  currencyCode String            @map("currency_code") @db.Char(3)
+  kind         LedgerAccountKind
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  mainAgent MainAgent     @relation(fields: [mainAgentId], references: [id])
+  currency  Currency      @relation(fields: [currencyCode], references: [code])
+  lines     JournalLine[]
+
+  @@unique([id, mainAgentId])
+  @@unique([mainAgentId, currencyCode, kind])
+  @@map("ledger_accounts")
+  @@schema("app")
+}
+
+model JournalEntry {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId  String           @map("main_agent_id") @db.Uuid
+  currencyCode String           @map("currency_code") @db.Char(3)
+  kind         JournalEntryKind
+  remittanceId String?          @map("remittance_id") @db.Uuid
+  receiptId    String?          @map("receipt_id") @db.Uuid
+  postedAt     DateTime         @map("posted_at") @db.Timestamptz(6)
+
+  mainAgent   MainAgent            @relation(fields: [mainAgentId], references: [id])
+  currency    Currency             @relation(fields: [currencyCode], references: [code])
+  remittance  Remittance?          @relation(fields: [remittanceId, mainAgentId], references: [id, mainAgentId])
+  receipt     Receipt?             @relation(fields: [receiptId, mainAgentId], references: [id, mainAgentId])
+  lines       JournalLine[]
+  allocations ReceiptAllocation[]
+
+  @@unique([id, mainAgentId])
+  @@map("journal_entries")
+  @@schema("app")
+}
+
+model JournalLine {
+  id              String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  journalEntryId  String @map("journal_entry_id") @db.Uuid
+  mainAgentId     String @map("main_agent_id") @db.Uuid
+  ledgerAccountId String @map("ledger_account_id") @db.Uuid
+  debitMinor      BigInt @map("debit_minor")
+  creditMinor     BigInt @map("credit_minor")
+
+  journalEntry  JournalEntry  @relation(fields: [journalEntryId, mainAgentId], references: [id, mainAgentId])
+  mainAgent     MainAgent     @relation(fields: [mainAgentId], references: [id])
+  ledgerAccount LedgerAccount @relation(fields: [ledgerAccountId, mainAgentId], references: [id, mainAgentId])
+
+  @@map("journal_lines")
+  @@schema("app")
+}
+
+model Receipt {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId  String   @map("main_agent_id") @db.Uuid
+  currencyCode String   @map("currency_code") @db.Char(3)
+  amountMinor  BigInt   @map("amount_minor")
+  reference    String
+  receivedAt   DateTime @map("received_at") @db.Timestamptz(6)
+
+  mainAgent   MainAgent           @relation(fields: [mainAgentId], references: [id])
+  currency    Currency            @relation(fields: [currencyCode], references: [code])
+  entries     JournalEntry[]
+  allocations ReceiptAllocation[]
+
+  @@unique([id, mainAgentId])
+  @@unique([mainAgentId, reference])
+  @@map("receipts")
+  @@schema("app")
+}
+
+model ReceiptAllocation {
+  id             String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId    String  @map("main_agent_id") @db.Uuid
+  receiptId      String  @map("receipt_id") @db.Uuid
+  journalEntryId String  @map("journal_entry_id") @db.Uuid
+  fundingHoldId  String? @map("funding_hold_id") @db.Uuid
+  amountMinor    BigInt  @map("amount_minor")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  mainAgent    MainAgent     @relation(fields: [mainAgentId], references: [id])
+  receipt      Receipt       @relation(fields: [receiptId, mainAgentId], references: [id, mainAgentId])
+  journalEntry JournalEntry  @relation(fields: [journalEntryId, mainAgentId], references: [id, mainAgentId])
+  fundingHold  FundingHold?  @relation(fields: [fundingHoldId, mainAgentId], references: [id, mainAgentId])
+
+  @@unique([receiptId])
+  @@map("receipt_allocations")
+  @@schema("app")
+}
+
+model Remittance {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId       String           @map("main_agent_id") @db.Uuid
+  transferReference String           @map("transfer_reference")
+  senderCustomerId  String           @map("sender_customer_id") @db.Uuid
+  receiverCustomerId String          @map("receiver_customer_id") @db.Uuid
+  sourceAmountMinor BigInt           @map("source_amount_minor")
+  feeMinor          BigInt           @map("fee_minor")
+  totalDebitMinor   BigInt           @map("total_debit_minor")
+  currencyCode      String           @map("currency_code") @db.Char(3)
+  status            RemittanceStatus
+  senderGivenName   String?          @map("sender_given_name")
+  senderFamilyName  String?          @map("sender_family_name")
+  receiverGivenName String?          @map("receiver_given_name")
+  receiverFamilyName String?         @map("receiver_family_name")
+  reviewedAt        DateTime?        @map("reviewed_at") @db.Timestamptz(6)
+  providerIdempotencyKey String?     @unique @map("provider_idempotency_key")
+  providerResolution String          @default("NONE") @map("provider_resolution")
+  actorUserId       String?          @map("actor_user_id") @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  mainAgent   MainAgent                        @relation(fields: [mainAgentId], references: [id])
+  sender      Customer                         @relation("RemittanceSender", fields: [senderCustomerId, mainAgentId], references: [id, mainAgentId])
+  receiver    Customer                         @relation("RemittanceReceiver", fields: [receiverCustomerId, mainAgentId], references: [id, mainAgentId])
+  currency    Currency                         @relation(fields: [currencyCode], references: [code])
+  actor       AppUser?                         @relation("RemittanceCreator", fields: [actorUserId], references: [id])
+  holds       FundingHold[]
+  entries     JournalEntry[]
+  participations RemittanceAgentParticipation[]
+  providerEvents ProviderEvent[]
+  outboxEvents OutboxEvent[]
+  financialAdjustments FinancialAdjustment[]
+
+  @@unique([id, mainAgentId])
+  @@unique([mainAgentId, transferReference])
+  @@map("remittances")
+  @@schema("app")
+}
+
+model RemittanceAgentParticipation {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId  String            @map("main_agent_id") @db.Uuid
+  remittanceId String            @map("remittance_id") @db.Uuid
+  membershipId String            @map("membership_id") @db.Uuid
+  subAgentId   String            @map("sub_agent_id") @db.Uuid
+  side         ParticipationSide
+  servedAt     DateTime          @map("served_at") @db.Timestamptz(6)
+
+  mainAgent  MainAgent  @relation(fields: [mainAgentId], references: [id])
+  remittance Remittance @relation(fields: [remittanceId, mainAgentId], references: [id, mainAgentId])
+  membership Membership @relation(fields: [membershipId, subAgentId, mainAgentId], references: [id, subAgentId, mainAgentId])
+
+  @@unique([remittanceId, side])
+  @@map("remittance_agent_participations")
+  @@schema("app")
+}
+
+model IdempotencyRequest {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId    String   @map("main_agent_id") @db.Uuid
+  idempotencyKey String   @map("idempotency_key")
+  requestHash    String   @map("request_hash")
+  responseStatus Int?     @map("response_status")
+  response       Json?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  mainAgent MainAgent @relation(fields: [mainAgentId], references: [id])
+
+  @@unique([mainAgentId, idempotencyKey])
+  @@map("idempotency_requests")
+  @@schema("app")
+}
+
+model OutboxEvent {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId String       @map("main_agent_id") @db.Uuid
+  remittanceId String?      @map("remittance_id") @db.Uuid
+  eventType   String       @map("event_type")
+  payload     Json
+  status      OutboxStatus
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  publishedAt DateTime?    @map("published_at") @db.Timestamptz(6)
+
+  mainAgent  MainAgent   @relation(fields: [mainAgentId], references: [id])
+  remittance Remittance? @relation(fields: [remittanceId, mainAgentId], references: [id, mainAgentId])
+
+  @@map("outbox_events")
+  @@schema("app")
+}
+
+model ProviderEvent {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId     String       @map("main_agent_id") @db.Uuid
+  remittanceId    String?      @map("remittance_id") @db.Uuid
+  provider        ProviderCode
+  providerEventId String       @map("provider_event_id")
+  payload         Json
+  receivedAt      DateTime     @map("received_at") @db.Timestamptz(6)
+
+  mainAgent  MainAgent   @relation(fields: [mainAgentId], references: [id])
+  remittance Remittance? @relation(fields: [remittanceId, mainAgentId], references: [id, mainAgentId])
+
+  @@unique([provider, providerEventId])
+  @@map("provider_events")
+  @@schema("app")
+}
+
+model FinancialAdjustment {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId    String    @map("main_agent_id") @db.Uuid
+  kind           String
+  amountMinor    BigInt?   @map("amount_minor")
+  currencyCode   String?   @map("currency_code") @db.Char(3)
+  remittanceId   String?   @map("remittance_id") @db.Uuid
+  reference      String?
+  status         String
+  proposedBy     String    @map("proposed_by") @db.Uuid
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  idempotencyKey String    @map("idempotency_key")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(6)
+
+  mainAgent  MainAgent   @relation(fields: [mainAgentId], references: [id])
+  remittance Remittance? @relation(fields: [remittanceId, mainAgentId], references: [id, mainAgentId])
+  proposer   AppUser     @relation("AdjustmentProposer", fields: [proposedBy], references: [id])
+  decider    AppUser?    @relation("AdjustmentDecider", fields: [decidedBy], references: [id])
+
+  @@unique([mainAgentId, idempotencyKey])
+  @@map("financial_adjustments")
+  @@schema("app")
+}
+
+model AuditEvent {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId String?  @map("main_agent_id") @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id") @db.Uuid
+  metadata    Json
+  recordedAt  DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  mainAgent MainAgent? @relation(fields: [mainAgentId], references: [id])
+  actor     AppUser?   @relation(fields: [actorUserId], references: [id])
+
+  @@map("audit_events")
+  @@schema("app")
 }

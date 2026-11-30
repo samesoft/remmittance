@@ -1,0 +1,123 @@
+export type ApiFailure = {
+  ok: false;
+  status: number;
+  error: string;
+};
+
+export type ApiSuccess<T> = {
+  ok: true;
+  status: number;
+  data: T;
+};
+
+export type ApiResult<T> = ApiSuccess<T> | ApiFailure;
+
+export type Principal = {
+  appUserId: string;
+  authUserId: string;
+  platformRoles: Array<"PLATFORM_FINANCE">;
+  memberships: Array<{
+    id: string;
+    mainAgentId: string;
+    subAgentId: string;
+    role: "MAIN_ADMIN" | "BRANCH_ADMIN" | "OPERATOR" | "DOCUMENT_REVIEWER";
+  }>;
+};
+
+const tokenKey = "remit.accessToken";
+
+export function apiBaseUrl(): string {
+  return process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:3001";
+}
+
+export function readToken(): string {
+  if (typeof window === "undefined") {
+    return "";
+  }
+  return window.sessionStorage.getItem(tokenKey) ?? "";
+}
+
+export function saveToken(token: string): void {
+  window.sessionStorage.setItem(tokenKey, token.trim());
+}
+
+export function clearToken(): void {
+  window.sessionStorage.removeItem(tokenKey);
+}
+
+export function idempotencyKey(): string {
+  return crypto.randomUUID();
+}
+
+export function formatMinor(amount: number, currency = "USD"): string {
+  if (!/^[A-Z]{3}$/.test(currency)) {
+    return `${amount} ${currency}`;
+  }
+  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount / 100);
+}
+
+export async function apiRequest<T>(
+  path: string,
+  token: string,
+  init: RequestInit = {},
+): Promise<ApiResult<T>> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl()}${path}`, {
+      ...init,
+      headers: {
+        ...(init.body instanceof FormData || init.body instanceof Blob || init.body instanceof ArrayBuffer
+          ? {}
+          : init.body
+            ? { "content-type": "application/json" }
+            : {}),
+        authorization: `Bearer ${token}`,
+        ...init.headers,
+      },
+    });
+  } catch {
+    return { ok: false, status: 0, error: "unavailable" };
+  }
+  const text = await response.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text) as unknown;
+    } catch {
+      data = null;
+    }
+  }
+  if (!response.ok) {
+    const error =
+      typeof data === "object" && data !== null && "error" in data && typeof data.error === "string"
+        ? data.error
+        : "invalid_request";
+    return { ok: false, status: response.status, error };
+  }
+  return { ok: true, status: response.status, data: data as T };
+}
+
+export async function apiDownload(
+  path: string,
+  token: string,
+): Promise<{ ok: true; blob: Blob; fileName: string } | ApiFailure> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl()}${path}`, {
+      headers: { authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+  } catch {
+    return { ok: false, status: 0, error: "unavailable" };
+  }
+  if (!response.ok) {
+    return { ok: false, status: response.status, error: "not_found" };
+  }
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const matched = disposition.match(/filename="([^"]+)"/);
+  return {
+    ok: true,
+    blob: await response.blob(),
+    fileName: matched?.[1] ?? "document.pdf",
+  };
+}

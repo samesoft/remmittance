@@ -21,7 +21,7 @@
     // The maximum number of connections in the local PostgREST database pool. Left unset, the default
     // pool size is unchanged.
     // "db_pool": 10,
-    // Application tables are created by Prisma in `public`. Keep them off the Data API.
+    // Application tables are created by Prisma in schema app. Do not add app to schemas.
     // Fastify is the application API. Seeing a row must not imply access to related files.
     "auto_expose_new_tables": false,
 
@@ -73,7 +73,7 @@
     },
 
     "seed": {
-      // Module 1 has no seed data. Prisma migrations are applied separately.
+      // Fictional seed data is packages/db/prisma/seed.sql, applied with pnpm db:seed.
       "enabled": false,
       "sql_paths": []
     },
@@ -131,15 +131,18 @@
     // The maximum file size allowed (e.g. "5MB", "500KB").
     "file_size_limit": "50MiB",
 
-    // Uncomment to configure local storage buckets
-    // "buckets": {
-    //   "images": {
-    //     "public": false,
-    //     "file_size_limit": "50MiB",
-    //     "allowed_mime_types": ["image/png", "image/jpeg"],
-    //     "objects_path": "./images"
-    //   }
-    // },
+    "buckets": {
+      "customer-documents-quarantine": {
+        "public": false,
+        "file_size_limit": "10MiB",
+        "allowed_mime_types": ["application/pdf", "image/jpeg", "image/png"]
+      },
+      "customer-documents-final": {
+        "public": false,
+        "file_size_limit": "10MiB",
+        "allowed_mime_types": ["application/pdf", "image/jpeg", "image/png"]
+      }
+    },
 
     // Allow connections via S3 compatible clients
     "s3_protocol": {

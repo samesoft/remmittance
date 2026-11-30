@@ -1,0 +1,48 @@
+# Customer documents
+
+Customer files are private. Permission to see a profile, a mobile number, or a transfer does not include permission to open a file. A replacement is a new row. The previous row stays.
+
+## Buckets
+
+Two private buckets:
+
+- `customer-documents-quarantine` holds every upload until it is promoted
+- `customer-documents-final` holds a file only after the bytes, the type, and a clean scan have been accepted
+
+Both buckets are private. There is no anonymous or authenticated Storage policy that returns an object. The service role stays on the API. The API does not build a public URL. A direct request for either bucket is denied, including when the caller knows the object key.
+
+Object keys are 32 lowercase hex characters generated in the database. They are not file names, customer ids, or document numbers. The HTTP API does not return the key, the bucket, the sha256, or the stored file name.
+
+## Permissions
+
+| Action | Who |
+| --- | --- |
+| Upload | An active operator who is serving that customer, through an approved verification session or a qualifying send or payout participation |
+| Metadata | That same operator, with a masked document number, or a document reviewer of the same tenant. Reviewer metadata adds byte size and content type |
+| File read | A document reviewer of that tenant, and only when the scan is `CLEAN`, the bucket is `final`, and the review is not `REJECTED` |
+| Review | A document reviewer, and only after the file is clean and in the final bucket |
+| Replacement | The serving operator. The new row points at the previous row and gets a new key and a new upload grant |
+
+Anyone else, including an anonymous caller, another tenant, or the serving operator, receives no file. A missing permission is `404` for a signed-in caller and `401` for an anonymous caller. A profile response does not include documents.
+
+## Upload grant
+
+Opening an upload creates one document row and one grant. The grant expires two minutes after it is created. The raw token is returned once. The database stores only its sha256. The token works for that one object key, for the operator who opened it, and only before it is used or expires. A second use, an expired grant, or a different actor looks the same as a missing grant.
+
+The upload is accepted only when all of these are true:
+
+- the byte length equals the declared size and is at most 10 MiB
+- the magic bytes are PDF (`%PDF-`), JPEG (`FF D8 FF`), or PNG, and they match the declared content type
+- the scanner returns `clean`
+
+A type or size mismatch is not promoted. A scanner result of `rejected` stays in quarantine with scan status `REJECTED`. If the scanner is unavailable, the bytes stay in quarantine with scan status `PENDING` and cannot be previewed. `DOCUMENT_SCANNER=fake` is refused when `NODE_ENV` is `production`. Tests inject the scanner. The default is `off`, which leaves new uploads quarantined.
+
+Promotion copies the object into the final bucket and then sets the scan to `CLEAN`. The file route streams that final object. Every read authenticates the caller and checks this customer and this document again. The response uses `Cache-Control: no-store`. The download name is `document.pdf`, `document.jpg`, or `document.png`.
+
+## Review, replacement, and audit
+
+A review is `APPROVED` or `REJECTED`. A rejected review cannot be previewed. A replacement leaves the earlier version in place and links the new row with `previous_document_id`.
+
+Successful reads and reviews write `audit_events` rows. The metadata is empty for a read and `{ "decision": "APPROVED" }` or `{ "decision": "REJECTED" }` for a review. Those rows do not contain the file, the document number, or the object key. Denied reads are not audited. Logs do not contain file bytes, storage credentials, or full document numbers.
+
+`app_runtime` cannot change a document or a grant unless a document function has opened the write. The functions are the path that stores bytes, applies a scan, and records a review.

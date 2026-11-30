@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Remittance platform",
-  description: "Development template for the remittance application.",
+  description: "Operator desk for customer service, transfers, payouts, and private documents.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

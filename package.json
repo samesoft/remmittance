@@ -11,8 +11,11 @@
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
+    "test:ci": "node scripts/ci-test.mjs",
+    "test:security": "node scripts/test-security.mjs",
     "db:generate": "pnpm --filter @remit/db generate",
     "db:migrate": "pnpm --filter @remit/db migrate",
+    "db:seed": "pnpm --filter @remit/db seed",
     "db:migrate:dev": "pnpm --filter @remit/db migrate:dev",
     "supabase:start": "supabase start",
     "supabase:stop": "supabase stop"

@@ -1,6 +1,6 @@
 # Domain rules
 
-These rules are binding for every later module. Module 1 records them and does not create the accounts, balances, transfers, or documents they describe.
+These rules are binding for every later module. The tables that store them are specified in `docs/database.md`.
 
 ## 1. Main agent
 

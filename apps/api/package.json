@@ -7,16 +7,20 @@
     "dev": "node --env-file=.env --watch --import tsx src/index.ts",
     "start": "node --env-file=.env --import tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/env.test.ts src/server.test.ts"
+    "test": "tsx --test src/env.test.ts src/server.test.ts src/authenticate.test.ts src/documents.test.ts src/authorization.integration.test.ts src/customer.integration.test.ts src/finance.integration.test.ts src/document.integration.test.ts src/transfer.integration.test.ts src/control.integration.test.ts"
   },
   "dependencies": {
     "@remit/contracts": "workspace:*",
     "@remit/db": "workspace:*",
     "fastify": "5.12.8",
+    "jose": "6.2.18",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "22.20.7",
+    "@types/pg": "8.23.1",
+    "@playwright/test": "1.56.1",
+    "pg": "8.23.1",
     "tsx": "4.23.15",
     "typescript": "5.9.3"
   }

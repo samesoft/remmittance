@@ -1,0 +1,204 @@
+import { PrismaClient } from "./generated/prisma/client";
+import { mapFinanceError, type FinanceResult } from "./finance";
+
+export type TransferDraft = {
+  id: string;
+  transferReference: string;
+  status: string;
+  replayed?: boolean;
+};
+
+export type TransferRepository = {
+  draft(input: {
+    actorUserId: string;
+    senderCustomerId: string;
+    receiverCustomerId: string;
+    sourceAmountMinor: number;
+    feeMinor: number;
+    idempotencyKey: string;
+  }): Promise<FinanceResult<TransferDraft>>;
+  readDraft(input: { actorUserId: string; remittanceId: string }): Promise<FinanceResult<Record<string, unknown>>>;
+  review(input: { actorUserId: string; remittanceId: string }): Promise<FinanceResult<Record<string, unknown>>>;
+  commit(input: {
+    actorUserId: string;
+    remittanceId: string;
+    idempotencyKey: string;
+  }): Promise<FinanceResult<Record<string, unknown>>>;
+  cancel(input: {
+    actorUserId: string;
+    remittanceId: string;
+    idempotencyKey: string;
+  }): Promise<FinanceResult<Record<string, unknown>>>;
+  submit(input: {
+    actorUserId: string;
+    remittanceId: string;
+    idempotencyKey: string;
+  }): Promise<FinanceResult<Record<string, unknown>>>;
+  claim(input: { actorUserId: string; remittanceId: string }): Promise<FinanceResult<Record<string, unknown>>>;
+  recordAttempt(input: {
+    actorUserId: string;
+    remittanceId: string;
+    outcome: "accepted" | "rejected" | "unknown";
+  }): Promise<FinanceResult<Record<string, unknown>>>;
+  previewPayout(input: { actorUserId: string; remittanceId: string }): Promise<FinanceResult<Record<string, unknown>>>;
+  performPayout(input: { actorUserId: string; remittanceId: string }): Promise<FinanceResult<Record<string, unknown>>>;
+  applyCallback(input: {
+    idempotencyKey: string;
+    eventId: string;
+    outcome: "succeeded" | "failed" | "unknown";
+    amountMinor: number;
+  }): Promise<FinanceResult<Record<string, unknown>>>;
+  reconciliation(input: { actorUserId: string }): Promise<FinanceResult<Record<string, unknown>[]>>;
+};
+
+function jsonValue<T>(value: T | string | undefined): T | undefined {
+  if (typeof value === "string") {
+    return JSON.parse(value) as T;
+  }
+  return value;
+}
+
+async function call<T>(run: () => Promise<T | undefined>): Promise<FinanceResult<T>> {
+  try {
+    const value = await run();
+    if (value === undefined) {
+      return { status: "invalid" };
+    }
+    return { status: "ok", value };
+  } catch (error) {
+    const mapped = mapFinanceError(error);
+    if (mapped) {
+      return mapped;
+    }
+    throw error;
+  }
+}
+
+export function createTransfers(prisma: PrismaClient): TransferRepository {
+  return {
+    draft(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: TransferDraft | string }>>`
+          SELECT app.transfer_draft(
+            ${input.actorUserId}::uuid,
+            ${input.senderCustomerId}::uuid,
+            ${input.receiverCustomerId}::uuid,
+            ${input.sourceAmountMinor}::bigint,
+            ${input.feeMinor}::bigint,
+            ${input.idempotencyKey}
+          ) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    readDraft(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
+          SELECT app.transfer_read_draft(${input.actorUserId}::uuid, ${input.remittanceId}::uuid) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    review(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
+          SELECT app.transfer_review(${input.actorUserId}::uuid, ${input.remittanceId}::uuid) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    commit(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
+          SELECT app.transfer_commit(
+            ${input.actorUserId}::uuid,
+            ${input.remittanceId}::uuid,
+            ${input.idempotencyKey}
+          ) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    cancel(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
+          SELECT app.transfer_cancel(
+            ${input.actorUserId}::uuid,
+            ${input.remittanceId}::uuid,
+            ${input.idempotencyKey}
+          ) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    submit(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
+          SELECT app.transfer_submit(
+            ${input.actorUserId}::uuid,
+            ${input.remittanceId}::uuid,
+            ${input.idempotencyKey}
+          ) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    claim(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
+          SELECT app.transfer_claim_submission(${input.actorUserId}::uuid, ${input.remittanceId}::uuid) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    recordAttempt(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
+          SELECT app.transfer_record_attempt(
+            ${input.actorUserId}::uuid,
+            ${input.remittanceId}::uuid,
+            ${input.outcome}
+          ) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    previewPayout(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
+          SELECT app.transfer_preview_payout(${input.actorUserId}::uuid, ${input.remittanceId}::uuid) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    performPayout(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
+          SELECT app.transfer_perform_payout(${input.actorUserId}::uuid, ${input.remittanceId}::uuid) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    applyCallback(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
+          SELECT app.transfer_apply_callback(
+            ${input.idempotencyKey},
+            ${input.eventId},
+            ${input.outcome},
+            ${input.amountMinor}::bigint
+          ) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    reconciliation(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown>[] | string }>>`
+          SELECT app.transfer_reconciliation(${input.actorUserId}::uuid) AS result
+        `;
+        return jsonValue(rows[0]?.result) ?? [];
+      });
+    },
+  };
+}

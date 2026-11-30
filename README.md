@@ -1,6 +1,6 @@
 # Remittance platform
 
-Development template for an enterprise remittance application. Module 1 starts the monorepo, the local Supabase stack, and health checks. Business features are not implemented. The domain rules for later modules are in `docs/domain.md`.
+Development template for an enterprise remittance application. The database schema is in `docs/database.md`. Domain rules are in `docs/domain.md`. The API still exposes only health checks.
 
 ## Prerequisites
 
@@ -33,6 +33,7 @@ Copy-Item packages\db\.env.example packages\db\.env
 pnpm db:generate
 pnpm exec supabase start
 pnpm db:migrate
+pnpm db:seed
 pnpm dev
 ```
 
@@ -69,6 +70,7 @@ curl.exe -i http://127.0.0.1:3001/health/ready
 | `pnpm test` | Unit tests. They do not need a database |
 | `pnpm db:generate` | Generate the Prisma client |
 | `pnpm db:migrate` | Apply committed SQL migrations |
+| `pnpm db:seed` | Load the fictional two-tenant seed |
 | `pnpm exec supabase start` | Start the local Supabase stack |
 | `pnpm exec supabase stop` | Stop the local Supabase stack |
 

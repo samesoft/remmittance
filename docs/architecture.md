@@ -13,7 +13,7 @@ supabase          Local Supabase CLI configuration
 docs              Domain rules, this architecture note, and test instructions
 ```
 
-The web app and the API are separate processes. The web app does not open a database connection. The API checks the database only from `GET /health/ready`.
+The web app and the API are separate processes. The web app does not open a database connection. It sends the caller's Supabase access token to the API and renders only what that API returns. The API checks the database from `GET /health/ready` and from the authenticated desk routes. In development the API allows browser calls from `http://127.0.0.1` and `http://localhost`. In production the allowed browser origin is `WEB_ORIGIN`.
 
 ## Local Supabase stack
 
@@ -33,15 +33,21 @@ Prisma and the API use the direct Postgres port `54322`. Do not point migrations
 
 ## Who owns which tables
 
-Supabase owns Auth, Storage, and its internal schemas. Prisma owns application tables. The local config is `supabase/config.jsonc` (Supabase CLI 3.4). `auto_expose_new_tables` is false, so a new application table is not granted to the Data API. The Fastify app is the application API.
+Supabase owns Auth, Storage, and its internal schemas. Prisma owns application tables in the PostgreSQL schema `app`. That schema is not listed in the Data API `schemas` array. The local config is `supabase/config.jsonc` (Supabase CLI 3.4). `auto_expose_new_tables` is false. The Fastify app is the application API.
 
 - Application SQL belongs only in `packages/db/prisma/migrations`.
 - Do not add application tables under `supabase/migrations`. Those files run with the Supabase CLI and would become a second source of truth.
 - Do not introspect the Auth or Storage schemas into `schema.prisma`.
 
-Module 1 has a baseline migration and no business tables. Later modules add application tables by adding Prisma migrations.
+The checked-in migrations are the baseline plus the `app` schema. `docs/database.md` defines the entities, the money columns, and which balances are projections.
 
-`prisma migrate dev` compares the Prisma schema with the `public` schema. If it proposes dropping extensions or Supabase-owned objects, do not apply that SQL.
+`DATABASE_URL` is the privileged migration connection. `DATABASE_URL_RUNTIME` is the API connection. The API pool runs `SET ROLE app_runtime` before it uses the connection. That role cannot write `app.platform_grants`, and it cannot write journal rows, holds, receipts, or balance projections directly. Financial commands are `app.finance_*` functions.
+
+`prisma migrate diff` does not model the checks, the exclusion constraint, the triggers, the financial functions, the document functions, the transfer functions, the reconciliation functions, the adjustment table grants, or the role grants in the application migration. If a later diff proposes dropping those objects, do not apply that drop. Do not apply a diff that drops Auth or Storage objects. Document buckets are private and are configured for local Supabase Storage. Application SQL does not create them.
+
+## Authentication
+
+The API verifies a Supabase Auth access token with `SUPABASE_JWT_SECRET` (HS256, audience `authenticated`). It uses the `sub` claim only. Role names in the token are ignored. `docs/permissions.md` is the role and action matrix. Health checks stay unauthenticated.
 
 ## Health checks
 
@@ -57,11 +63,12 @@ This deletes the local Supabase database volume, creates a new PostgreSQL, Auth,
 pnpm exec supabase stop --no-backup
 pnpm exec supabase start
 pnpm db:migrate
+pnpm db:seed
 ```
 
 `pnpm db:migrate` runs `prisma migrate deploy`. It applies the SQL files already committed under `packages/db/prisma/migrations`. It does not invent a schema from the database.
 
-`supabase db reset` also drops application tables, because they live in the same database. After a reset, run `pnpm db:migrate` again. Do not copy Prisma SQL into `supabase/migrations` to make reset apply them.
+`supabase db reset` also drops application tables, because they live in the same database. After a reset, run `pnpm db:migrate` and `pnpm db:seed` again. Do not copy Prisma SQL into `supabase/migrations` to make reset apply them.
 
 Confirm the rebuilt database:
 
