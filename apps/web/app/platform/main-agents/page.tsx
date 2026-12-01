@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 import { ButtonLink, DataTable, EmptyState, FilterBar, PageHeader, StatusBadge } from "../../ui/components";
+import { AgentTemplateActions } from "../../ui/agent-template-actions";
+import { AgentImportPanel, onboardingHref } from "../../ui/agent-import-panel";
 import { ListPage } from "../../ui/patterns";
 import { ErrorState, LoadingState } from "../../ui/states";
 
@@ -27,10 +29,7 @@ export default function MainAgentsPage() {
   const [error, setError] = useState("");
   const [phase, setPhase] = useState<"loading" | "ready" | "error">(preview ? "ready" : "loading");
 
-  useEffect(() => {
-    if (preview) {
-      return;
-    }
+  function load(): void {
     if (!session.token || !session.principal?.platformRoles.includes("PLATFORM_ADMIN")) {
       return;
     }
@@ -44,6 +43,13 @@ export default function MainAgentsPage() {
         setPhase("error");
       }
     });
+  }
+
+  useEffect(() => {
+    if (preview) {
+      return;
+    }
+    load();
   }, [session.token, session.principal]);
 
   const filtered = agents.filter((agent) => {
@@ -66,7 +72,12 @@ export default function MainAgentsPage() {
               <li aria-current="page">Main agents</li>
             </ol>
           }
-          action={<ButtonLink href="/platform/main-agents/new">Create main agent</ButtonLink>}
+          action={
+            <div className="ui-page-action">
+              <ButtonLink href="/platform/main-agents/new">Create main agent</ButtonLink>
+              <AgentTemplateActions kind="main-agent" />
+            </div>
+          }
         />
       }
       filters={
@@ -75,6 +86,9 @@ export default function MainAgentsPage() {
         ) : null
       }
     >
+      {session.principal?.platformRoles.includes("PLATFORM_ADMIN") ? (
+        <AgentImportPanel kind="main-agent" onImported={load} />
+      ) : null}
       {phase === "loading" ? <LoadingState label="Loading main agents." /> : null}
       {phase === "error" ? <ErrorState title="Main agents could not be loaded" detail={error} /> : null}
       {phase === "ready" && agents.length === 0 ? (
@@ -100,7 +114,17 @@ export default function MainAgentsPage() {
               id: agent.id,
               cells: {
                 code: <Link href={`/platform/main-agents/${agent.id}`}>{agent.code}</Link>,
-                legalName: agent.legalName,
+                legalName: (
+                  <>
+                    {agent.legalName}
+                    {agent.status === "DRAFT" ? (
+                      <>
+                        {" "}
+                        <Link href={onboardingHref("main-agent", agent.id)}>Complete onboarding</Link>
+                      </>
+                    ) : null}
+                  </>
+                ),
                 country: agent.countryCode || "—",
                 status: <StatusBadge tone={funding.tone}>{funding.text}</StatusBadge>,
                 invite: <StatusBadge tone={invite.tone}>{invite.text}</StatusBadge>,

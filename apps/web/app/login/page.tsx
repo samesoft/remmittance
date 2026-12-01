@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { apiRequest, clearToken, readToken, saveToken, type Principal } from "../lib/api";
 import { signInWithPassword, workspaceChoices, type WorkspaceChoice } from "../lib/staff-session";
 import { saveMembershipId } from "../lib/workspace";
+import { releaseMark } from "../lib/release";
 import { StaffPortalLayout } from "../ui/staff-portal-layout";
 
 type Phase =
@@ -85,7 +86,8 @@ export default function LoginPage() {
         setPhase({ kind: "unavailable" });
         return;
       }
-      setPhase({ kind: "denied" });
+      clearToken();
+      setPhase(result.status === 403 ? { kind: "denied" } : { kind: "form" });
       return;
     }
     routePrincipal(result.data);
@@ -131,7 +133,6 @@ export default function LoginPage() {
 
   const signedIn =
     phase.kind === "choose" ||
-    phase.kind === "denied" ||
     phase.kind === "unassigned" ||
     (phase.kind === "unavailable" && Boolean(readToken()));
 
@@ -161,12 +162,17 @@ export default function LoginPage() {
             ))}
           </ul>
         </section>
+        <p className="entry-release">{releaseMark}</p>
       </main>
       </StaffPortalLayout>
     );
   }
 
-  const showForm = phase.kind === "form" || phase.kind === "credentials" || (phase.kind === "unavailable" && !readToken());
+  const showForm =
+    phase.kind === "form" ||
+    phase.kind === "credentials" ||
+    phase.kind === "denied" ||
+    (phase.kind === "unavailable" && !readToken());
 
   return (
     <StaffPortalLayout>
@@ -213,6 +219,7 @@ export default function LoginPage() {
                 </button>
               </div>
               {phase.kind === "credentials" ? <p className="error">The email or password is incorrect.</p> : null}
+              {phase.kind === "denied" ? <p className="error">This account cannot open the staff app.</p> : null}
               {phase.kind === "unavailable" ? <p className="error">The sign-in service is unavailable.</p> : null}
               <button type="submit" disabled={pending}>
                 {pending ? "Signing in..." : "Sign in"}
@@ -227,16 +234,6 @@ export default function LoginPage() {
               </button>
             </>
           ) : null}
-          {phase.kind === "denied" ? (
-            <>
-              <p className="error">Access denied.</p>
-              {signedIn ? (
-                <button type="button" className="entry-quiet" onClick={signOut}>
-                  Sign out
-                </button>
-              ) : null}
-            </>
-          ) : null}
           {phase.kind === "unassigned" ? (
             <>
               <p>This account is signed in and has no active membership.</p>
@@ -245,6 +242,7 @@ export default function LoginPage() {
               </button>
             </>
           ) : null}
+          <p className="entry-release">{releaseMark}</p>
         </div>
       </section>
     </main>

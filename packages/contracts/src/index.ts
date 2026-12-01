@@ -54,6 +54,48 @@ export {
   agentSetupUploadSchema,
 } from "./agent-setup";
 export { platformCompanySchema, registerMainAgentSchema } from "./platform";
+export {
+  agentTemplateColumns,
+  agentTemplateDefinition,
+  agentTemplateInstructions,
+  agentTemplateKinds,
+  agentTemplateVersion,
+  authorizeAgentTemplateDownload,
+  countryReferenceRows,
+  legalRelationshipChoices,
+  registrationTypeFormat,
+  registrationTypePattern,
+  requirementLabel,
+} from "./agent-templates";
+export type {
+  AgentTemplateDefinition,
+  AgentTemplateKind,
+  TemplateColumn,
+  TemplateRequirement,
+} from "./agent-templates";
+export {
+  agentImportMaxBytes,
+  agentImportMaxRows,
+  agentImportRetentionDays,
+  classifyAgentImport,
+  importAuditMetadata,
+  matchPublishedRequirement,
+  onboardingBasis,
+  readyToImport,
+} from "./agent-import";
+export type {
+  AgentImportPayload,
+  AgentImportPreview,
+  AgentImportPreviewRow,
+  AgentImportResult,
+  AgentImportRowStatus,
+  AgentImportTotals,
+  ClassifiedImportRow,
+  ParsedCell,
+  ParsedImportRow,
+  PublishedRequirementVersion,
+  RequirementScope,
+} from "./agent-import";
 export type { PlatformCompanyInput, RegisterMainAgentInput } from "./platform";
 export { adjustmentProposeSchema } from "./controls";
 export {

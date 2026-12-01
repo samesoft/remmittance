@@ -67,6 +67,12 @@ export default function MainAgentDetailPage() {
     }
   }, [session.token, session.principal, params.id]);
 
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("onboarding") === "1") {
+      setTab("Legal profile & documents");
+    }
+  }, []);
+
   async function post(path: string): Promise<void> {
     setPending(true);
     setError("");

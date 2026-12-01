@@ -16,6 +16,7 @@
     "test": "tsx --test src/check-database.test.ts src/schema-constraints.test.ts"
   },
   "dependencies": {
+    "@remit/contracts": "workspace:*",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "dotenv": "18.0.10",

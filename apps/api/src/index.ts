@@ -49,6 +49,7 @@ const app = buildApp({
   compliance: database.compliance,
   agentLegal: database.agentLegal,
   agentSetup: database.agentSetup,
+  agentImports: database.agentImports,
   receiptIssuers: database.receiptIssuers,
   extraction: env.documentExtraction === "fake" ? createFakeExtractionProvider() : createUnavailableExtractionProvider(),
   whatsapp:

@@ -810,8 +810,6 @@ function toReceipt(row: ReceiptRow): TransferReceipt {
     currencyCode: row.currency_code.trim(),
     status: row.status,
     customerRole: row.customer_role,
-    senderName: `${row.sender_given_name} ${row.sender_family_name}`,
-    receiverName: `${row.receiver_given_name} ${row.receiver_family_name}`,
   };
 }
 

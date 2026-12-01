@@ -19,6 +19,7 @@ import type {
   DocumentRepository,
   ControlRepository,
   FinanceRepository,
+  AgentImportRepository,
   PlatformRepository,
   TransferRepository,
 } from "@remit/db";
@@ -45,6 +46,8 @@ import type { DocumentExtractionProvider } from "./extraction";
 import { registerFundingSetupRoutes } from "./funding-setup-routes";
 import type { InvitationDelivery } from "./invitation-mail";
 import { registerPlatformRoutes } from "./platform-routes";
+import { registerAgentTemplateRoutes } from "./agent-template-routes";
+import { registerAgentImportRoutes } from "./agent-import-routes";
 import { registerTransferRoutes } from "./transfer-routes";
 import type { Authenticated } from "./authenticate";
 import type { PayoutProvider } from "./payout-provider";
@@ -75,6 +78,7 @@ export type BuildAppOptions = {
   agentLegal?: AgentLegalRepository;
   agentSetup?: AgentSetupRepository;
   receiptIssuers?: ReceiptIssuerRepository;
+  agentImports?: AgentImportRepository;
   extraction?: DocumentExtractionProvider;
   whatsapp?: WhatsAppSender;
   webOrigin?: string;
@@ -308,6 +312,14 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       platform: options.platform,
       deliverInvitation: options.deliverInvitation ?? (async () => ({ delivered: false })),
     });
+  }
+
+  if (options.authenticate) {
+    registerAgentTemplateRoutes(app, { authenticate: options.authenticate });
+  }
+
+  if (options.authenticate && options.agentImports) {
+    registerAgentImportRoutes(app, { authenticate: options.authenticate, agentImports: options.agentImports });
   }
 
   if (options.authenticate && options.customers) {

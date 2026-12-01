@@ -12,6 +12,7 @@ import { createDocumentCapture, type DocumentCaptureRepository } from "./documen
 import { createIntakeReview, type IntakeReviewRepository } from "./intake-review";
 import { createAgentLegal, type AgentLegalRepository } from "./agent-legal";
 import { createAgentSetup, type AgentSetupRepository } from "./agent-setup";
+import { createAgentImport, type AgentImportRepository } from "./agent-import";
 import { createReceiptIssuers, type ReceiptIssuerRepository } from "./receipt-issuers";
 import { createCompliance, type ComplianceRepository } from "./compliance";
 import { createSendingRules, type SendingRulesRepository } from "./sending-rules";
@@ -44,6 +45,7 @@ export type Database = {
   compliance: ComplianceRepository;
   agentLegal: AgentLegalRepository;
   agentSetup: AgentSetupRepository;
+  agentImports: AgentImportRepository;
   receiptIssuers: ReceiptIssuerRepository;
 };
 
@@ -140,6 +142,7 @@ export function createDatabase(
     compliance: createCompliance(prisma),
     agentLegal: createAgentLegal(prisma),
     agentSetup: createAgentSetup(prisma),
+    agentImports: createAgentImport(prisma),
     receiptIssuers: createReceiptIssuers(prisma),
     check(): Promise<boolean> {
       return checkDatabase(prisma as unknown as DatabaseProbe);

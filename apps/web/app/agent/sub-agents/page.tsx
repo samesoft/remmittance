@@ -6,6 +6,8 @@ import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 import { readMembershipId } from "../../lib/workspace";
 import { Button, DataTable, EmptyState, InlineAlert, PageHeader, StatusBadge } from "../../ui/components";
+import { AgentTemplateActions } from "../../ui/agent-template-actions";
+import { AgentImportPanel, onboardingHref } from "../../ui/agent-import-panel";
 import { ListPage } from "../../ui/patterns";
 import { entryPreview } from "../../ui/preview-principals";
 import { statusTone } from "../../ui/status";
@@ -147,21 +149,25 @@ export default function SubAgentsPage() {
           title="Sub-agents"
           description={listed ? listed.mainAgentName : "Branches for this main agent."}
           action={
-            <Button
-              onClick={() => {
-                registrationKey.current = crypto.randomUUID();
-                setForm(empty);
-                setCopyAddress(false);
-                setCreating(true);
-                setNotice("");
-              }}
-            >
-              Create sub-agent
-            </Button>
+            <div className="ui-page-action">
+              <Button
+                onClick={() => {
+                  registrationKey.current = crypto.randomUUID();
+                  setForm(empty);
+                  setCopyAddress(false);
+                  setCreating(true);
+                  setNotice("");
+                }}
+              >
+                Create sub-agent
+              </Button>
+              <AgentTemplateActions kind="sub-agent" />
+            </div>
           }
         />
       }
     >
+      <AgentImportPanel kind="sub-agent" onImported={() => void load()} />
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       {listed && listed.branches.length > 0 ? (
         <DataTable
@@ -176,7 +182,17 @@ export default function SubAgentsPage() {
             id: branch.id,
             cells: {
               code: <Link href={`/agent/sub-agents/${branch.id}`}>{branch.code}</Link>,
-              name: branch.name,
+              name: (
+                <>
+                  {branch.name}
+                  {branch.status === "DRAFT" ? (
+                    <>
+                      {" "}
+                      <Link href={onboardingHref("sub-agent", branch.id)}>Complete onboarding</Link>
+                    </>
+                  ) : null}
+                </>
+              ),
               status: <StatusBadge tone={statusTone(branch.status)}>{branch.status}</StatusBadge>,
               invitation: <StatusBadge tone={statusTone(branch.invitationStatus)}>{branch.invitationStatus}</StatusBadge>,
             },

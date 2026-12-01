@@ -43,6 +43,8 @@ export { createIntakeReview } from "./intake-review";
 export type { IntakeReviewRepository } from "./intake-review";
 export { createAgentLegal } from "./agent-legal";
 export { createAgentSetup } from "./agent-setup";
+export { createAgentImport, runImportCommit } from "./agent-import";
+export type { AgentImportRepository, ImportCommitTx, StoredBatch } from "./agent-import";
 export { createReceiptIssuers } from "./receipt-issuers";
 export type { AgentSetupRepository, AgentSetupView } from "./agent-setup";
 export type {

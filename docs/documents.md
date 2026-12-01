@@ -52,3 +52,9 @@ Intake capture uses the same private quarantine bucket. A phone camera or a file
 Abandoned intake photos are not kept indefinitely. A rejected scan, a rejected intake, and an expired draft set `retain_until` to 14 days. After that, the owning operator’s purge deletes the quarantine object and clears unconfirmed extraction text. Approval copies an accepted clean capture into `customer-documents-final` and drops the quarantine copy. The file route remains limited to a document reviewer, a clean scan, the final bucket, and a review that is not rejected. Approval does not grant that read.
 
 Agent evidence uses the same private buckets, size limit, magic-byte check, quarantine, and clean-scan promotion. The rows live in `agent_documents`, and the read check is the agent legal reviewer for that tenant. A customer document reviewer, an operator, and another tenant do not receive the file. The response has no public URL, object key, or stored file name. A replacement is a new row. The previous row stays.
+
+## Agent Excel import
+
+A platform administrator can upload a main-agent workbook. A main-agent administrator can upload a sub-agent workbook for the active main agent. The API keeps the workbook only so the same validated batch can be confirmed. Confirmation writes the drafts and then clears the workbook bytes. The row-error report is built from the batch rows, with every user-supplied value stored as text.
+
+`agent_import_batches.retain_until` is 7 days after validation. A purge deletes the batch, its row payloads, and any remaining workbook bytes. After that, the error report is no longer available. Audit events record who confirmed the import, when, which workspace, and which agent ids were created. They do not contain registration numbers or spreadsheet rows.
