@@ -6,8 +6,8 @@ Staging-shaped host deploy for one Ubuntu VPS. This is not a live-money go-live.
 
 | Role | URL | Upstream |
 | --- | --- | --- |
-| Web | `https://remit.samesoftware.app` | `127.0.0.1:3000` |
-| API | `https://remit-api.samesoftware.app` | `127.0.0.1:3001` |
+| Web | `https://remit.samesoftware.app` | `127.0.0.1:4065` |
+| API | `https://remit-api.samesoftware.app` | `127.0.0.1:5065` |
 
 TLS uses the existing Let’s Encrypt wildcard for `*.samesoftware.app`. Do not run Certbot issuance as part of this deploy.
 
@@ -144,6 +144,6 @@ Database rollback is a restore, not a migrate reverse. Follow `docs/backup-resto
 | Command | What it runs |
 | --- | --- |
 | `pnpm build` | `next build` for `@remit/web` |
-| `pnpm start:web` | Next on `127.0.0.1:3000` |
+| `pnpm start:web` | Next on `127.0.0.1:4065` |
 | `pnpm start:api` | API via `tsx` |
 | `pnpm deploy:migrate` | Prisma generate + migrate deploy |
