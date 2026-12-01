@@ -6,6 +6,7 @@ import type {
   AuthorizationRepository,
   BranchAdminRepository,
   FundingSetupRepository,
+  DashboardRepository,
   CustomerFormRepository,
   IntakeLinkRepository,
   DocumentCaptureRepository,
@@ -44,6 +45,7 @@ import { registerComplianceRoutes } from "./compliance-routes";
 import type { WhatsAppSender } from "./whatsapp";
 import type { DocumentExtractionProvider } from "./extraction";
 import { registerFundingSetupRoutes } from "./funding-setup-routes";
+import { registerDashboardRoutes } from "./dashboard-routes";
 import type { InvitationDelivery } from "./invitation-mail";
 import { registerPlatformRoutes } from "./platform-routes";
 import { registerAgentTemplateRoutes } from "./agent-template-routes";
@@ -69,6 +71,7 @@ export type BuildAppOptions = {
   platform?: PlatformRepository;
   branches?: BranchAdminRepository;
   funding?: FundingSetupRepository;
+  dashboard?: DashboardRepository;
   customerForms?: CustomerFormRepository;
   intakeLinks?: IntakeLinkRepository;
   documentCapture?: DocumentCaptureRepository;
@@ -219,6 +222,13 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     registerFundingSetupRoutes(app, {
       authenticate: options.authenticate,
       funding: options.funding,
+    });
+  }
+
+  if (options.authenticate && options.dashboard) {
+    registerDashboardRoutes(app, {
+      authenticate: options.authenticate,
+      dashboard: options.dashboard,
     });
   }
 

@@ -115,6 +115,14 @@ export {
 export { receiptIssuerDraftSchema, receiptTypeQuerySchema } from "./receipt-issuers";
 export { providerCallbackSchema, transferDraftSchema } from "./transfers";
 export {
+  dashboardPermission,
+  dashboardPermissions,
+  dashboardQuerySchema,
+  dashboardReportNames,
+  dashboardResponseSchema,
+} from "./dashboard";
+export type { DashboardPermissionName, DashboardReportName } from "./dashboard";
+export {
   healthLiveResponseSchema,
   healthReadyResponseSchema,
 } from "./health";

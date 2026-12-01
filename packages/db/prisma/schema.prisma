@@ -215,6 +215,7 @@ model Currency {
   journalEntries    JournalEntry[]
   receipts          Receipt[]
   remittances       Remittance[]
+  completedSendFacts CompletedSendFact[]
   platformCompanies PlatformCompany[]
   sendingAgents     MainAgent[]
   sendingRules      SendingRuleVersion[]
@@ -319,6 +320,7 @@ model MainAgent {
   intakeSessions       CustomerIntakeSession[]
   sendingRules         SendingRuleVersion[]
   customerSendingLimits CustomerSendingLimit[]
+  completedSendFacts   CompletedSendFact[]
 
   @@unique([code])
   @@map("main_agents")
@@ -359,6 +361,7 @@ model SubAgent {
   memberships  Membership[]
   limits       SubAgentLimit[]
   fundingHolds FundingHold[]
+  completedSendFacts CompletedSendFact[]
 
   @@unique([id, mainAgentId])
   @@unique([mainAgentId, code])
@@ -418,6 +421,7 @@ model Membership {
   participations RemittanceAgentParticipation[]
   verificationSessions CustomerVerificationSession[]
   intakeSessions       CustomerIntakeSession[]
+  completedSendFacts CompletedSendFact[]
 
   @@unique([id, mainAgentId, subAgentId])
   @@unique([mainAgentId, subAgentId, appUserId, role])
@@ -1083,6 +1087,7 @@ model Remittance {
   outboxEvents OutboxEvent[]
   financialAdjustments FinancialAdjustment[]
   intakeSessions       CustomerIntakeSession[]
+  completedSendFacts   CompletedSendFact[]
 
   @@unique([id, mainAgentId])
   @@unique([mainAgentId, transferReference])
@@ -1195,8 +1200,33 @@ model AuditEvent {
 
   mainAgent MainAgent? @relation(fields: [mainAgentId], references: [id])
   actor     AppUser?   @relation(fields: [actorUserId], references: [id])
+  completedSendFact CompletedSendFact?
 
   @@map("audit_events")
+  @@schema("app")
+}
+
+model CompletedSendFact {
+  auditEventId   String @id @map("audit_event_id") @db.Uuid
+  mainAgentId    String @map("main_agent_id") @db.Uuid
+  remittanceId   String @map("remittance_id") @db.Uuid
+  subAgentId     String @map("sub_agent_id") @db.Uuid
+  membershipId   String @map("membership_id") @db.Uuid
+  principalMinor BigInt @map("principal_minor")
+  currencyCode   String @map("currency_code") @db.Char(3)
+  kind           String
+
+  auditEvent AuditEvent @relation(fields: [auditEventId], references: [id])
+  mainAgent  MainAgent  @relation(fields: [mainAgentId], references: [id])
+  remittance Remittance @relation(fields: [remittanceId], references: [id])
+  subAgent   SubAgent   @relation(fields: [subAgentId], references: [id])
+  membership Membership @relation(fields: [membershipId], references: [id])
+  currency   Currency   @relation(fields: [currencyCode], references: [code])
+
+  @@unique([remittanceId, kind])
+  @@index([mainAgentId, subAgentId, kind])
+  @@index([mainAgentId, membershipId, kind])
+  @@map("completed_send_facts")
   @@schema("app")
 }
 

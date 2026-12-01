@@ -3,6 +3,7 @@ import process from "node:process";
 
 const steps = [
   ["pnpm", ["--filter", "@remit/db", "exec", "tsx", "--test", "src/check-database.test.ts"]],
+  ["pnpm", ["--filter", "@remit/db", "exec", "tsx", "--test", "src/dashboard-capacity.test.ts"]],
   ["pnpm", ["--filter", "@remit/db", "exec", "tsx", "--test", "src/schema-constraints.test.ts"]],
   [
     "pnpm",
@@ -24,6 +25,7 @@ const steps = [
   ["pnpm", ["--filter", "@remit/api", "exec", "tsx", "--test", "src/document.integration.test.ts"]],
   ["pnpm", ["--filter", "@remit/api", "exec", "tsx", "--test", "src/transfer.integration.test.ts"]],
   ["pnpm", ["--filter", "@remit/api", "exec", "tsx", "--test", "src/control.integration.test.ts"]],
+  ["pnpm", ["--filter", "@remit/api", "exec", "tsx", "--test", "src/dashboard.integration.test.ts"]],
   ["pnpm", ["--filter", "@remit/api", "exec", "playwright", "test"]],
 ];
 

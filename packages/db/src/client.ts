@@ -16,6 +16,7 @@ import { createAgentImport, type AgentImportRepository } from "./agent-import";
 import { createReceiptIssuers, type ReceiptIssuerRepository } from "./receipt-issuers";
 import { createCompliance, type ComplianceRepository } from "./compliance";
 import { createSendingRules, type SendingRulesRepository } from "./sending-rules";
+import { createDashboard, type DashboardRepository } from "./dashboard";
 import { createFundingSetup, type FundingSetupRepository } from "./funding-setup";
 import { createPlatform, type PlatformRepository } from "./platform";
 import { createTransfers, type TransferRepository } from "./transfers";
@@ -37,6 +38,7 @@ export type Database = {
   platform: PlatformRepository;
   branches: BranchAdminRepository;
   funding: FundingSetupRepository;
+  dashboard: DashboardRepository;
   customerForms: CustomerFormRepository;
   intakeLinks: IntakeLinkRepository;
   documentCapture: DocumentCaptureRepository;
@@ -134,6 +136,7 @@ export function createDatabase(
     platform: createPlatform(prisma),
     branches: createBranchAdmin(prisma),
     funding: createFundingSetup(prisma),
+    dashboard: createDashboard(prisma),
     customerForms: createCustomerForms(prisma),
     intakeLinks: createIntakeLinks(prisma),
     documentCapture: createDocumentCapture(prisma),

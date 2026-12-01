@@ -77,6 +77,8 @@ export type {
   IntakeView,
   SubmittedCustomer,
 } from "./customer-forms";
+export { createDashboard, decodeDashboardCursor, encodeDashboardCursor } from "./dashboard";
+export type { Capacity, DashboardBody, DashboardRead, DashboardRepository, DashboardResult } from "./dashboard";
 export { createFundingSetup } from "./funding-setup";
 export type {
   BranchFunding,

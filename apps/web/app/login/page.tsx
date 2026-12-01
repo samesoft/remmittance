@@ -162,7 +162,6 @@ export default function LoginPage() {
             ))}
           </ul>
         </section>
-        <p className="entry-release">{releaseMark}</p>
       </main>
       </StaffPortalLayout>
     );

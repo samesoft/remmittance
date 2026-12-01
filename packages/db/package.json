@@ -13,7 +13,7 @@
     "seed": "prisma db execute --file prisma/seed.sql",
     "bootstrap:platform-admin": "tsx src/bootstrap-platform-admin.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/check-database.test.ts src/schema-constraints.test.ts"
+    "test": "tsx --test src/check-database.test.ts src/dashboard-capacity.test.ts src/schema-constraints.test.ts"
   },
   "dependencies": {
     "@remit/contracts": "workspace:*",

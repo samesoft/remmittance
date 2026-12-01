@@ -113,6 +113,8 @@ Available to spend is computed when a posting routine runs. Main available is pr
 
 Journal lines and open holds are the authoritative money facts. Approved credit and the two caps are authoritative policy limits. Prepaid, drawn credit, outstanding usage, held totals, and available-to-spend are projections. Do not store those projections as columns.
 
+`completed_send_facts` is a reporting attribution of `record_payout` and `reverse_funding`. It keeps the originating branch, the sending membership, and the principal at that event. It is not a balance, a cap, or a funding hold. Dashboard totals read it. They do not replace `finance_snapshot`. The same migration grants `app_runtime` execute on `app.finance_usage` and `app.finance_holds` so branch and operator headroom can be read in one grouped query. Those two functions remain read-only.
+
 ## Constraints the database enforces
 
 - Amounts that represent money are nonnegative: approved credit, caps, holds, receipt amounts, allocations, source amount, fee, and total debit.
