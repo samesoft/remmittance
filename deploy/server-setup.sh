@@ -94,13 +94,29 @@ ensure_pm2() {
 
 require_env_files() {
   local missing=0
-  local f
-  for f in apps/api/.env apps/web/.env.production packages/db/.env; do
-    if [[ ! -f "${ROOT}/${f}" ]]; then
-      echo "Missing ${f}" >&2
-      missing=1
-    fi
-  done
+  local web_env=""
+
+  if [[ ! -f "${ROOT}/apps/api/.env" ]]; then
+    echo "Missing apps/api/.env" >&2
+    missing=1
+  fi
+  if [[ ! -f "${ROOT}/packages/db/.env" ]]; then
+    echo "Missing packages/db/.env" >&2
+    missing=1
+  fi
+
+  if [[ -f "${ROOT}/apps/web/.env.production" ]]; then
+    web_env="apps/web/.env.production"
+  elif [[ -f "${ROOT}/apps/web/.env" ]]; then
+    # Accept apps/web/.env and mirror it for Next production builds.
+    cp "${ROOT}/apps/web/.env" "${ROOT}/apps/web/.env.production"
+    web_env="apps/web/.env.production"
+    echo "Using apps/web/.env → copied to apps/web/.env.production for next build."
+  else
+    echo "Missing apps/web/.env.production (or apps/web/.env)" >&2
+    missing=1
+  fi
+
   if [[ "${missing}" -eq 1 ]]; then
     echo >&2
     echo "Create and fill production env files first:" >&2
@@ -112,15 +128,15 @@ require_env_files() {
     exit 1
   fi
 
-  if grep -R -n -E 'replace-with' -- \
+  if grep -n -E 'replace-with' -- \
     apps/api/.env \
-    apps/web/.env.production \
+    "${web_env}" \
     packages/db/.env >/dev/null 2>&1; then
     echo "Env files still contain replace-with-* placeholders." >&2
     echo "NODE_ENV=production refuses those values. Fill real secrets, then re-run." >&2
-    grep -R -n -E 'replace-with' -- \
+    grep -n -E 'replace-with' -- \
       apps/api/.env \
-      apps/web/.env.production \
+      "${web_env}" \
       packages/db/.env >&2 || true
     exit 1
   fi

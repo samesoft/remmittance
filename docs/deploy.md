@@ -39,12 +39,14 @@ Clone to a stable path, for example `/var/www/remittance`.
 Copy the production examples and fill real secrets. Never commit the filled files.
 
 ```bash
-cd /var/www/remittance
+cd /apps/remmittance
 cp deploy/env/api.env.example apps/api/.env
 cp deploy/env/web.env.example apps/web/.env.production
 cp deploy/env/db.env.example packages/db/.env
 chmod 600 apps/api/.env packages/db/.env
 ```
+
+`apps/web/.env` is also accepted; the deploy script copies it to `apps/web/.env.production` for `next build`.
 
 Required production values:
 
