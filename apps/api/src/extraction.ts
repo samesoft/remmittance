@@ -1,0 +1,99 @@
+import type { CaptureExtraction, CaptureField } from "@remit/db";
+
+export type DocumentExtractionProvider = {
+  extract(input: { documentType: string; fixtureKey: string }): Promise<CaptureExtraction>;
+};
+
+const supported = new Set(["given_names", "surname", "date_of_birth", "document_number", "issuing_country", "expiry"]);
+
+type FixtureField = {
+  fieldKey: string;
+  value: string | null;
+  confidence: CaptureField["confidence"];
+};
+
+const fixtures: Record<string, { status: CaptureExtraction["status"]; fields: FixtureField[] }> = {
+  "multiword-given": {
+    status: "extracted",
+    fields: [
+      { fieldKey: "given_names", value: "Ana Lucía", confidence: "high" },
+      { fieldKey: "surname", value: "Mwangi", confidence: "high" },
+      { fieldKey: "date_of_birth", value: "1990-03-15", confidence: "high" },
+      { fieldKey: "document_number", value: "ZX998877", confidence: "high" },
+      { fieldKey: "issuing_country", value: "KE", confidence: "high" },
+      { fieldKey: "expiry", value: "2030-01-01", confidence: "high" },
+      { fieldKey: "employer_name", value: "Northwind", confidence: "high" },
+      { fieldKey: "nationality", value: "KE", confidence: "high" },
+      { fieldKey: "residence", value: "Nairobi", confidence: "high" },
+    ],
+  },
+  "accented-name": {
+    status: "extracted",
+    fields: [
+      { fieldKey: "given_names", value: "José", confidence: "high" },
+      { fieldKey: "surname", value: "Álvarez López", confidence: "high" },
+      { fieldKey: "date_of_birth", value: "1988-11-02", confidence: "high" },
+      { fieldKey: "document_number", value: "ZX998877", confidence: "high" },
+      { fieldKey: "issuing_country", value: "ES", confidence: "high" },
+      { fieldKey: "expiry", value: "2031-11-02", confidence: "high" },
+    ],
+  },
+  "unclear-surname": {
+    status: "extracted",
+    fields: [
+      { fieldKey: "given_names", value: "Amina", confidence: "high" },
+      { fieldKey: "surname", value: null, confidence: "low" },
+      { fieldKey: "date_of_birth", value: "1992-01-20", confidence: "high" },
+      { fieldKey: "document_number", value: "ZX998877", confidence: "low" },
+      { fieldKey: "issuing_country", value: "KE", confidence: "high" },
+      { fieldKey: "expiry", value: "2029-01-20", confidence: "high" },
+    ],
+  },
+  "ambiguous-date": {
+    status: "extracted",
+    fields: [
+      { fieldKey: "given_names", value: "Samir", confidence: "high" },
+      { fieldKey: "surname", value: "Hassan", confidence: "high" },
+      { fieldKey: "date_of_birth", value: "04/05/1990", confidence: "ambiguous" },
+      { fieldKey: "document_number", value: "ZX998877", confidence: "high" },
+      { fieldKey: "issuing_country", value: "GB", confidence: "high" },
+      { fieldKey: "expiry", value: "2030-05-04", confidence: "high" },
+    ],
+  },
+  "ocr-failure": { status: "failed", fields: [] },
+  blurry: { status: "blurry", fields: [] },
+  "unsupported-layout": { status: "unsupported_layout", fields: [] },
+};
+
+export function createFakeExtractionProvider(): DocumentExtractionProvider {
+  return {
+    async extract(input) {
+      const fixture = fixtures[input.fixtureKey];
+      if (!fixture) {
+        return { status: "failed", fields: [] };
+      }
+      return {
+        status: fixture.status,
+        fields: fixture.fields.flatMap((field) => {
+          if (!supported.has(field.fieldKey)) {
+            return [];
+          }
+          const ambiguousDate = field.fieldKey === "date_of_birth" && (field.confidence === "ambiguous" || (field.value !== null && field.value.includes("/")));
+          return [{
+            fieldKey: field.fieldKey as CaptureField["fieldKey"],
+            value: ambiguousDate ? null : field.value,
+            confidence: ambiguousDate ? "ambiguous" : field.confidence,
+          }];
+        }),
+      };
+    },
+  };
+}
+
+export function createUnavailableExtractionProvider(): DocumentExtractionProvider {
+  return {
+    async extract() {
+      return { status: "failed", fields: [] };
+    },
+  };
+}

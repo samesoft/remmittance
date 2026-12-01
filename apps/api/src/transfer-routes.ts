@@ -52,7 +52,8 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
             ? 400
             : 403;
     const error =
-      result.status === "inactive"
+      result.reason ??
+      (result.status === "inactive"
         ? "inactive"
         : result.status === "not_found"
           ? "not_found"
@@ -60,7 +61,7 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
             ? "conflict"
             : result.status === "invalid"
               ? "invalid_request"
-              : "forbidden";
+              : "forbidden");
     reply.code(status).send({ error });
   }
 
@@ -156,6 +157,22 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
     await keyed(request, reply, (actorUserId, remittanceId, key) =>
       options.transfers.cancel({ actorUserId, remittanceId, idempotencyKey: key }),
     );
+  });
+
+  app.get("/transfers/:remittanceId/sender-limit-evaluation", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const remittanceId = routeId(request.params);
+    if (!remittanceId) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    sendResult(reply, await options.transfers.readLimitEvaluation({
+      actorUserId: caller.appUserId,
+      remittanceId,
+    }));
   });
 
   app.post("/transfers/:remittanceId/submission", async (request, reply) => {

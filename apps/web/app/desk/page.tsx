@@ -2,20 +2,28 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { apiRequest, useSessionToken } from "../lib/use-session-token";
+import { apiRequest } from "../lib/api";
+import { useSession } from "../lib/session";
+import { readMembershipId } from "../lib/workspace";
 
 type Handled = { transfers: Array<{ id: string; transferReference: string }> };
 
 export default function DeskPage() {
-  const token = useSessionToken();
+  const session = useSession();
   const [transfers, setTransfers] = useState<Handled["transfers"]>([]);
   const [error, setError] = useState("");
+  const selected = session.principal?.memberships.find((membership) => membership.id === readMembershipId());
+  const operatorWorkspace = selected?.role === "OPERATOR" ? selected.id : "";
 
   useEffect(() => {
-    if (!token) {
+    if (!session.token || !session.principal) {
       return;
     }
-    void apiRequest<Handled>("/me/transfers", token).then((result) => {
+    if (session.principal.memberships.length > 1 && !operatorWorkspace) {
+      return;
+    }
+    const path = operatorWorkspace ? `/me/transfers?membershipId=${operatorWorkspace}` : "/me/transfers";
+    void apiRequest<Handled>(path, session.token).then((result) => {
       if (!result.ok) {
         setError(result.error);
         return;
@@ -23,7 +31,7 @@ export default function DeskPage() {
       setTransfers(result.data.transfers);
       setError("");
     });
-  }, [token]);
+  }, [session.token, session.principal, operatorWorkspace]);
 
   return (
     <section>

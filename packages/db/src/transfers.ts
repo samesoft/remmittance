@@ -1,5 +1,5 @@
 import { PrismaClient } from "./generated/prisma/client";
-import { mapFinanceError, type FinanceResult } from "./finance";
+import { errorText, mapFinanceError, type FinanceResult } from "./finance";
 
 export type TransferDraft = {
   id: string;
@@ -34,6 +34,10 @@ export type TransferRepository = {
     remittanceId: string;
     idempotencyKey: string;
   }): Promise<FinanceResult<Record<string, unknown>>>;
+  readLimitEvaluation(input: {
+    actorUserId: string;
+    remittanceId: string;
+  }): Promise<FinanceResult<Record<string, unknown>>>;
   claim(input: { actorUserId: string; remittanceId: string }): Promise<FinanceResult<Record<string, unknown>>>;
   recordAttempt(input: {
     actorUserId: string;
@@ -66,6 +70,13 @@ async function call<T>(run: () => Promise<T | undefined>): Promise<FinanceResult
     }
     return { status: "ok", value };
   } catch (error) {
+    const text = errorText(error);
+    if (text.includes("issuer_setup_required")) {
+      return { status: "conflict", reason: "issuer_setup_required" };
+    }
+    if (text.includes("issuer_not_approved")) {
+      return { status: "conflict", reason: "issuer_not_approved" };
+    }
     const mapped = mapFinanceError(error);
     if (mapped) {
       return mapped;
@@ -139,6 +150,14 @@ export function createTransfers(prisma: PrismaClient): TransferRepository {
             ${input.remittanceId}::uuid,
             ${input.idempotencyKey}
           ) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    readLimitEvaluation(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
+          SELECT app.sender_limit_read(${input.actorUserId}::uuid, ${input.remittanceId}::uuid) AS result
         `;
         return jsonValue(rows[0]?.result);
       });

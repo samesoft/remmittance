@@ -21,7 +21,7 @@ These figures are computed. They are not stored as editable columns.
 | Operator usage | The same captured spend, limited to that operator's holds, minus allocations attributed to those holds |
 | Operator headroom | Operator cap − operator usage − that operator's active holds |
 
-A missing operator cap means the operator has no extra ceiling. The branch cap and the main-agent funding still apply. A missing branch cap means the branch has no extra ceiling. The main-agent funding still applies.
+A missing operator cap means the operator has no extra ceiling. The branch cap and the main-agent funding still apply. An operator cap of zero means that operator cannot spend. A missing branch cap means the branch is not configured and cannot spend. A branch cap of zero is an intentional ceiling of zero.
 
 The branch and the operator record one spend. Capture does not post a second debit for the branch or the operator.
 

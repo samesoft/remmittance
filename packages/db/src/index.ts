@@ -36,6 +36,74 @@ export type {
   ReconciliationReport,
 } from "./controls";
 export { createFinance } from "./finance";
+export { createCustomerForms } from "./customer-forms";
+export { createIntakeLinks } from "./intake-links";
+export { createDocumentCapture } from "./document-capture";
+export { createIntakeReview } from "./intake-review";
+export type { IntakeReviewRepository } from "./intake-review";
+export { createAgentLegal } from "./agent-legal";
+export { createAgentSetup } from "./agent-setup";
+export { createReceiptIssuers } from "./receipt-issuers";
+export type { AgentSetupRepository, AgentSetupView } from "./agent-setup";
+export type {
+  IssuedReceipt,
+  ReceiptIssuerRepository,
+  ReceiptIssuerResult,
+  ReceiptIssuerVersion,
+  ReceiptOutlet,
+} from "./receipt-issuers";
+export type {
+  AgentLegalRepository,
+  AgentLegalResult,
+  ChecklistItem,
+  ChecklistPreview,
+  LegalProfile,
+  RegistrationView,
+  RequirementView,
+} from "./agent-legal";
+export { createCompliance } from "./compliance";
+export type { ComplianceCase, ComplianceDecision, ComplianceRepository } from "./compliance";
+export { createSendingRules } from "./sending-rules";
+export type { SendingEvaluation, SendingRulesRepository, SendingRuleView } from "./sending-rules";
+export type { CaptureExtraction, CaptureField, CaptureReview, DocumentCaptureRepository } from "./document-capture";
+export type { IntakeLinkRepository, IssuedLink, OperatorIntake, PublicIntake } from "./intake-links";
+export type {
+  CustomerFormRepository,
+  FormFieldView,
+  FormResult,
+  FormView,
+  IntakeView,
+  SubmittedCustomer,
+} from "./customer-forms";
+export { createFundingSetup } from "./funding-setup";
+export type {
+  BranchFunding,
+  DepositRecord,
+  FundingFigures,
+  FundingSetupRepository,
+  MainFunding,
+  OperatorFunding,
+  Readiness,
+} from "./funding-setup";
 export type { FinanceRepository, FinanceResult, FundingPosition } from "./finance";
+export { createBranchAdmin } from "./branch-admin";
+export type {
+  AcceptedInvitation,
+  BranchAdminRepository,
+  BranchDetail,
+  BranchList,
+  BranchSummary,
+  IssuedInvitation,
+  StaffRow,
+} from "./branch-admin";
+export { createPlatform } from "./platform";
+export type {
+  AgentDetail,
+  AgentSummary,
+  CompanyProfile,
+  InvitationIssue,
+  PlatformRepository,
+  RegistrationReceipt,
+} from "./platform";
 export { createDatabase } from "./client";
 export type { CreateDatabaseOptions, Database } from "./client";

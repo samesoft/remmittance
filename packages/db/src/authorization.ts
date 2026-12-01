@@ -3,7 +3,9 @@ import { queryFinance } from "./finance";
 
 export type MembershipRoleName =
   | "MAIN_ADMIN"
+  | "MAIN_AGENT_ADMIN"
   | "BRANCH_ADMIN"
+  | "SUB_AGENT_ADMIN"
   | "OPERATOR"
   | "DOCUMENT_REVIEWER";
 
@@ -11,13 +13,16 @@ export type ActiveMembership = {
   id: string;
   mainAgentId: string;
   subAgentId: string;
+  businessName: string;
+  branchName: string;
   role: MembershipRoleName;
 };
 
 export type Principal = {
   appUserId: string;
   authUserId: string;
-  platformRoles: Array<"PLATFORM_FINANCE">;
+  platformRoles: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE">;
+  platformCompanyName?: string;
   memberships: ActiveMembership[];
 };
 
@@ -26,7 +31,13 @@ export type PrincipalLookup =
   | { status: "disabled" }
   | { status: "unknown" };
 
-export type WriteStatus = "not_found" | "inactive" | "conflict" | "forbidden" | "invalid";
+export type WriteStatus =
+  | "not_found"
+  | "inactive"
+  | "conflict"
+  | "forbidden"
+  | "invalid"
+  | "expired";
 
 export type WriteResult<T> = { status: "ok"; value: T } | { status: WriteStatus };
 
@@ -45,6 +56,31 @@ export type MoneyLimit = {
 export type AuthorizationRepository = {
   loadPrincipal(authUserId: string): Promise<PrincipalLookup>;
   provisionMainAgent(input: { code: string; name: string }): Promise<WriteResult<{ id: string }>>;
+  seatMainAdmin(input: {
+    mainAgentId: string;
+    authUserId: string;
+    displayName: string;
+    branchCode: string;
+    branchName: string;
+  }): Promise<WriteResult<{ membershipId: string; subAgentId: string; appUserId: string }>>;
+  listMainAgents(): Promise<Array<{ id: string; code: string; name: string }>>;
+  listBranches(
+    mainAgentIds: readonly string[],
+  ): Promise<Array<{ id: string; mainAgentId: string; mainAgentName: string; code: string; name: string }>>;
+  readWorkplace(
+    appUserId: string,
+    membershipId: string,
+  ): Promise<{
+    businessName: string;
+    branchName: string;
+    role: string;
+    currencyCode: string | null;
+    currencyExponent: number | null;
+  } | null>;
+  listOperators(
+    mainAgentId: string,
+    subAgentId: string,
+  ): Promise<Array<{ membershipId: string; displayName: string; authUserId: string }>>;
   deactivateMainAgent(mainAgentId: string): Promise<WriteResult<{ id: string }>>;
   setApprovedCredit(
     input: { actorUserId: string; mainAgentId: string } & MoneyLimit,
@@ -55,6 +91,10 @@ export type AuthorizationRepository = {
   setOperatorCap(
     input: { actorUserId: string; membershipId: string } & MoneyLimit,
   ): Promise<WriteResult<{ id: string }>>;
+  clearOperatorCap(input: {
+    actorUserId: string;
+    membershipId: string;
+  }): Promise<WriteResult<{ cleared: boolean }>>;
   createBranch(input: {
     mainAgentId: string;
     code: string;
@@ -113,6 +153,8 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
               mainAgentId: true,
               subAgentId: true,
               role: true,
+              mainAgent: { select: { name: true, legalName: true, tradingName: true } },
+              subAgent: { select: { name: true } },
             },
           },
         },
@@ -125,18 +167,29 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
         return { status: "disabled" };
       }
 
+      const platformRoles = user.platformGrants.flatMap((grant) =>
+        grant.role === "PLATFORM_ADMIN" || grant.role === "PLATFORM_FINANCE" ? [grant.role] : [],
+      );
+      const company = platformRoles.length
+        ? await prisma.platformCompany.findFirst({ select: { legalName: true, tradingName: true } })
+        : null;
+      const platformCompanyName = company?.legalName.trim() || company?.tradingName?.trim() || "";
       return {
         status: "active",
         principal: {
           appUserId: user.id,
           authUserId: user.authUserId,
-          platformRoles: user.platformGrants
-            .filter((grant) => grant.role === "PLATFORM_FINANCE")
-            .map(() => "PLATFORM_FINANCE" as const),
+          platformRoles,
+          ...(platformCompanyName ? { platformCompanyName } : {}),
           memberships: user.memberships.map((membership) => ({
             id: membership.id,
             mainAgentId: membership.mainAgentId,
             subAgentId: membership.subAgentId,
+            businessName:
+              membership.mainAgent.legalName?.trim() ||
+              membership.mainAgent.tradingName?.trim() ||
+              membership.mainAgent.name.trim(),
+            branchName: membership.subAgent.name.trim(),
             role: membership.role,
           })),
         },
@@ -156,6 +209,141 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
         }
         throw error;
       }
+    },
+
+    async seatMainAdmin(input) {
+      const tenant = await prisma.mainAgent.findUnique({
+        where: { id: input.mainAgentId },
+        select: { id: true, deactivatedAt: true },
+      });
+      if (!tenant) {
+        return { status: "not_found" };
+      }
+      if (tenant.deactivatedAt) {
+        return { status: "inactive" };
+      }
+      const existing = await prisma.subAgent.findFirst({
+        where: { mainAgentId: tenant.id, code: input.branchCode },
+        select: { id: true, deactivatedAt: true },
+      });
+      if (existing?.deactivatedAt) {
+        return { status: "inactive" };
+      }
+      let subAgentId = existing?.id;
+      if (!subAgentId) {
+        try {
+          const created = await prisma.subAgent.create({
+            data: {
+              mainAgentId: tenant.id,
+              code: input.branchCode,
+              name: input.branchName,
+            },
+            select: { id: true },
+          });
+          subAgentId = created.id;
+        } catch (error) {
+          if (isUniqueViolation(error)) {
+            return { status: "conflict" };
+          }
+          throw error;
+        }
+      }
+      const granted = await grantMembership(
+        prisma,
+        {
+          mainAgentId: tenant.id,
+          subAgentId,
+          authUserId: input.authUserId,
+          displayName: input.displayName,
+        },
+        "MAIN_ADMIN",
+      );
+      if (granted.status !== "ok") {
+        return granted;
+      }
+      return {
+        status: "ok",
+        value: {
+          membershipId: granted.value.membershipId,
+          subAgentId,
+          appUserId: granted.value.appUserId,
+        },
+      };
+    },
+
+    async listMainAgents() {
+      return prisma.mainAgent.findMany({
+        where: { deactivatedAt: null },
+        select: { id: true, code: true, name: true },
+        orderBy: { code: "asc" },
+      });
+    },
+
+    async readWorkplace(appUserId, membershipId) {
+      const membership = await prisma.membership.findFirst({
+        where: { id: membershipId, appUserId, deactivatedAt: null },
+        select: {
+          role: true,
+          subAgent: { select: { name: true } },
+          mainAgent: {
+            select: {
+              name: true,
+              sendingCurrencyCode: true,
+              sendingCurrency: { select: { minorUnitExponent: true } },
+            },
+          },
+        },
+      });
+      if (!membership) {
+        return null;
+      }
+      return {
+        businessName: membership.mainAgent.name,
+        branchName: membership.subAgent.name,
+        role: membership.role,
+        currencyCode: membership.mainAgent.sendingCurrencyCode?.trim() ?? null,
+        currencyExponent: membership.mainAgent.sendingCurrency?.minorUnitExponent ?? null,
+      };
+    },
+
+    async listBranches(mainAgentIds) {
+      if (mainAgentIds.length === 0) {
+        return [];
+      }
+      const rows = await prisma.subAgent.findMany({
+        where: { mainAgentId: { in: [...mainAgentIds] }, deactivatedAt: null },
+        select: {
+          id: true,
+          mainAgentId: true,
+          code: true,
+          name: true,
+          mainAgent: { select: { name: true } },
+        },
+        orderBy: { code: "asc" },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        mainAgentId: row.mainAgentId,
+        mainAgentName: row.mainAgent.name,
+        code: row.code,
+        name: row.name,
+      }));
+    },
+
+    async listOperators(mainAgentId, subAgentId) {
+      const rows = await prisma.membership.findMany({
+        where: { mainAgentId, subAgentId, role: "OPERATOR", deactivatedAt: null },
+        select: {
+          id: true,
+          appUser: { select: { displayName: true, authUserId: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      });
+      return rows.map((row) => ({
+        membershipId: row.id,
+        displayName: row.appUser.displayName,
+        authUserId: row.appUser.authUserId,
+      }));
     },
 
     async deactivateMainAgent(mainAgentId) {
@@ -207,6 +395,16 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
           ${input.membershipId}::uuid,
           ${input.amountMinor}::bigint,
           ${input.currencyCode ?? null}::text
+        ) AS result`,
+      );
+    },
+
+    clearOperatorCap(input) {
+      return queryFinance<{ cleared: boolean }>(
+        prisma,
+        Prisma.sql`SELECT app.finance_clear_operator_cap(
+          ${input.actorUserId}::uuid,
+          ${input.membershipId}::uuid
         ) AS result`,
       );
     },

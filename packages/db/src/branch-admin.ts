@@ -1,0 +1,670 @@
+import { createHash, randomBytes } from "node:crypto";
+import { Prisma, PrismaClient } from "./generated/prisma/client";
+import type { WriteResult } from "./authorization";
+
+const invitationDays = 7;
+
+export type BranchAddress = {
+  addressLine1: string;
+  addressLine2: string;
+  locality: string;
+  region: string;
+  postalCode: string;
+  countryCode: string;
+};
+
+export type BranchSummary = {
+  id: string;
+  code: string;
+  name: string;
+  status: "DRAFT" | "ACTIVE" | "SUSPENDED";
+  invitationStatus: string;
+};
+
+export type StaffRow = {
+  name: string;
+  email: string;
+  role: string;
+  membershipStatus: string;
+  invitationStatus: string;
+  membershipId: string;
+};
+
+export type BranchDetail = BranchSummary &
+  BranchAddress & {
+    email: string;
+    phone: string;
+    timezone: string;
+    staff: StaffRow[];
+  };
+
+export type BranchList = {
+  mainAgentName: string;
+  mainAgentAddress: BranchAddress;
+  branches: BranchSummary[];
+};
+
+export type IssuedInvitation = {
+  invitationId: string;
+  token: string | null;
+  email: string;
+  agentName: string;
+  deliveryStatus: string;
+  replay: boolean;
+};
+
+export type AcceptedInvitation = {
+  membershipId: string;
+  role: string;
+  mainAgentId: string;
+  subAgentId: string;
+};
+
+export type CreateSubAgentInput = {
+  code: string;
+  name: string;
+  email: string;
+  phone: string;
+  timezone: string;
+  addressLine1?: string;
+  addressLine2?: string;
+  locality?: string;
+  region?: string;
+  postalCode?: string;
+  countryCode?: string;
+  copyMainAgentAddress: boolean;
+  administratorName: string;
+  administratorEmail: string;
+};
+
+export type UpdateSubAgentInput = {
+  name: string;
+  email: string;
+  phone: string;
+  timezone: string;
+  addressLine1: string;
+  addressLine2?: string;
+  locality: string;
+  region?: string;
+  postalCode?: string;
+  countryCode: string;
+};
+
+export type BranchAdminRepository = {
+  listBranches(mainAgentId: string): Promise<BranchList | null>;
+  readBranch(mainAgentId: string, subAgentId: string): Promise<BranchDetail | null>;
+  createBranch(
+    actorUserId: string,
+    mainAgentId: string,
+    registrationKey: string,
+    input: CreateSubAgentInput,
+  ): Promise<WriteResult<IssuedInvitation & { branch: BranchSummary }>>;
+  updateBranch(
+    actorUserId: string,
+    mainAgentId: string,
+    subAgentId: string,
+    input: UpdateSubAgentInput,
+  ): Promise<WriteResult<BranchDetail>>;
+  setBranchStatus(
+    actorUserId: string,
+    mainAgentId: string,
+    subAgentId: string,
+    status: "ACTIVE" | "SUSPENDED",
+  ): Promise<WriteResult<BranchSummary>>;
+  inviteOperator(
+    actorUserId: string,
+    mainAgentId: string,
+    subAgentId: string,
+    idempotencyKey: string,
+    input: { name: string; email: string },
+  ): Promise<WriteResult<IssuedInvitation>>;
+  reissueInvitation(
+    mainAgentId: string,
+    subAgentId: string,
+    invitationId?: string,
+  ): Promise<WriteResult<IssuedInvitation>>;
+  recordDelivery(invitationId: string, delivered: boolean): Promise<string>;
+  disableOperator(
+    actorUserId: string,
+    mainAgentId: string,
+    subAgentId: string,
+    membershipId: string,
+  ): Promise<WriteResult<{ id: string }>>;
+  acceptInvitation(input: {
+    authUserId: string;
+    email: string;
+    token: string;
+  }): Promise<WriteResult<AcceptedInvitation>>;
+};
+
+export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
+  return {
+    async listBranches(mainAgentId) {
+      const tenant = await prisma.mainAgent.findUnique({ where: { id: mainAgentId } });
+      if (!tenant) {
+        return null;
+      }
+      const branches = await prisma.subAgent.findMany({
+        where: { mainAgentId },
+        orderBy: { code: "asc" },
+      });
+      const invitations = await prisma.staffInvitation.findMany({
+        where: { mainAgentId, membershipRole: "SUB_AGENT_ADMIN" },
+        orderBy: { createdAt: "desc" },
+        select: { subAgentId: true, status: true, deliveryStatus: true },
+      });
+      return {
+        mainAgentName: tenant.legalName ?? tenant.name,
+        mainAgentAddress: addressOf(tenant),
+        branches: branches.map((branch) => ({
+          id: branch.id,
+          code: branch.code,
+          name: branch.name,
+          status: branch.status,
+          invitationStatus: invitationLabel(
+            invitations.find((invitation) => invitation.subAgentId === branch.id),
+          ),
+        })),
+      };
+    },
+
+    async readBranch(mainAgentId, subAgentId) {
+      const branch = await prisma.subAgent.findUnique({ where: { id: subAgentId } });
+      if (!branch || branch.mainAgentId !== mainAgentId) {
+        return null;
+      }
+      const staff = await staffRows(prisma, branch.id);
+      const invitation = staff.find((row) => row.role === "SUB_AGENT_ADMIN");
+      return {
+        id: branch.id,
+        code: branch.code,
+        name: branch.name,
+        status: branch.status,
+        invitationStatus: invitation?.invitationStatus ?? "none",
+        email: branch.email ?? "",
+        phone: branch.phone ?? "",
+        timezone: branch.timezone ?? "",
+        ...addressOf(branch),
+        staff,
+      };
+    },
+
+    async createBranch(actorUserId, mainAgentId, registrationKey, input) {
+      const hash = createHash("sha256").update(canonical(input)).digest("hex");
+      try {
+        return await prisma.$transaction(async (tx) => {
+          const existing = await tx.subAgent.findUnique({ where: { registrationKey } });
+          if (existing) {
+            if (existing.mainAgentId !== mainAgentId || existing.registrationHash !== hash) {
+              return { status: "conflict" as const };
+            }
+            const invitation = await pendingAdminInvite(tx, existing.id);
+            return {
+              status: "ok" as const,
+              value: issued(invitation, existing.name, true, null, summary(existing, invitation)),
+            };
+          }
+          const tenant = await tx.mainAgent.findUnique({ where: { id: mainAgentId } });
+          if (!tenant || tenant.deactivatedAt) {
+            return { status: "inactive" as const };
+          }
+          const copied = input.copyMainAgentAddress ? addressOf(tenant) : null;
+          if (copied && (!copied.addressLine1 || !copied.locality || !copied.countryCode)) {
+            return { status: "invalid" as const };
+          }
+          const created = await tx.subAgent.create({
+            data: {
+              mainAgentId,
+              code: input.code,
+              name: input.name,
+              legalName: input.name,
+              email: input.email,
+              phone: input.phone,
+              timezone: input.timezone,
+              addressLine1: blank(copied?.addressLine1 || input.addressLine1),
+              addressLine2: copied ? blank(copied.addressLine2) : blank(input.addressLine2),
+              locality: blank(copied?.locality || input.locality),
+              region: copied ? blank(copied.region) : blank(input.region),
+              postalCode: copied ? blank(copied.postalCode) : blank(input.postalCode),
+              countryCode: blank((copied?.countryCode || input.countryCode || "").toUpperCase()),
+              status: "DRAFT",
+              createdById: actorUserId,
+              registrationKey,
+              registrationHash: hash,
+            },
+          });
+          const token = randomBytes(32).toString("hex");
+          const invitation = await tx.staffInvitation.create({
+            data: {
+              email: input.administratorEmail,
+              inviteeName: input.administratorName,
+              membershipRole: "SUB_AGENT_ADMIN",
+              mainAgentId,
+              subAgentId: created.id,
+              status: "PENDING",
+              expiresAt: new Date(Date.now() + invitationDays * 24 * 60 * 60 * 1000),
+              tokenSha256: createHash("sha256").update(token).digest("hex"),
+              deliveryStatus: "PENDING",
+              invitedById: actorUserId,
+            },
+          });
+          return {
+            status: "ok" as const,
+            value: issued(invitation, created.name, false, token, summary(created, invitation)),
+          };
+        });
+      } catch (error) {
+        if (!isUnique(error)) {
+          throw error;
+        }
+        const existing = await prisma.subAgent.findUnique({ where: { registrationKey } });
+        if (
+          existing &&
+          existing.mainAgentId === mainAgentId &&
+          existing.registrationHash === hash
+        ) {
+          const invitation = await pendingAdminInvite(prisma, existing.id);
+          return {
+            status: "ok",
+            value: issued(invitation, existing.name, true, null, summary(existing, invitation)),
+          };
+        }
+        return { status: "conflict" };
+      }
+    },
+
+    async updateBranch(actorUserId, mainAgentId, subAgentId, input) {
+      const branch = await prisma.subAgent.findUnique({ where: { id: subAgentId } });
+      if (!branch || branch.mainAgentId !== mainAgentId) {
+        return { status: "not_found" };
+      }
+      await prisma.subAgent.update({
+        where: { id: subAgentId },
+        data: {
+          name: input.name,
+          legalName: input.name,
+          email: input.email,
+          phone: input.phone,
+          timezone: input.timezone,
+          addressLine1: input.addressLine1,
+          addressLine2: blank(input.addressLine2),
+          locality: input.locality,
+          region: blank(input.region),
+          postalCode: blank(input.postalCode),
+          countryCode: input.countryCode,
+          updatedById: actorUserId,
+        },
+      });
+      const detail = await this.readBranch(mainAgentId, subAgentId);
+      return detail ? { status: "ok", value: detail } : { status: "not_found" };
+    },
+
+    async setBranchStatus(actorUserId, mainAgentId, subAgentId, status) {
+      const branch = await prisma.subAgent.findUnique({ where: { id: subAgentId } });
+      if (!branch || branch.mainAgentId !== mainAgentId) {
+        return { status: "not_found" };
+      }
+      const updated =
+        branch.status === status
+          ? branch
+          : await prisma.subAgent.update({
+              where: { id: subAgentId },
+              data: {
+                status,
+                updatedById: actorUserId,
+                ...(status === "ACTIVE"
+                  ? { activatedById: actorUserId }
+                  : { suspendedById: actorUserId }),
+              },
+            });
+      const invitation = await pendingAdminInvite(prisma, updated.id);
+      return { status: "ok", value: summary(updated, invitation) };
+    },
+
+    async inviteOperator(actorUserId, mainAgentId, subAgentId, idempotencyKey, input) {
+      const branch = await prisma.subAgent.findUnique({
+        where: { id: subAgentId },
+        select: { id: true, mainAgentId: true, name: true, deactivatedAt: true },
+      });
+      if (!branch || branch.mainAgentId !== mainAgentId) {
+        return { status: "not_found" };
+      }
+      if (branch.deactivatedAt) {
+        return { status: "inactive" };
+      }
+      const existing = await prisma.staffInvitation.findUnique({ where: { idempotencyKey } });
+      if (existing) {
+        if (
+          existing.mainAgentId !== mainAgentId ||
+          existing.subAgentId !== subAgentId ||
+          existing.email !== input.email ||
+          existing.membershipRole !== "OPERATOR"
+        ) {
+          return { status: "conflict" };
+        }
+        return { status: "ok", value: issued(existing, branch.name, true, null) };
+      }
+      const token = randomBytes(32).toString("hex");
+      try {
+        const invitation = await prisma.staffInvitation.create({
+          data: {
+            email: input.email,
+            inviteeName: input.name,
+            membershipRole: "OPERATOR",
+            mainAgentId,
+            subAgentId,
+            status: "PENDING",
+            expiresAt: new Date(Date.now() + invitationDays * 24 * 60 * 60 * 1000),
+            tokenSha256: createHash("sha256").update(token).digest("hex"),
+            deliveryStatus: "PENDING",
+            idempotencyKey,
+            invitedById: actorUserId,
+          },
+        });
+        return { status: "ok", value: issued(invitation, branch.name, false, token) };
+      } catch (error) {
+        if (!isUnique(error)) {
+          throw error;
+        }
+        return { status: "conflict" };
+      }
+    },
+
+    async reissueInvitation(mainAgentId, subAgentId, invitationId) {
+      const invitation = await prisma.staffInvitation.findFirst({
+        where: {
+          mainAgentId,
+          subAgentId,
+          status: "PENDING",
+          ...(invitationId ? { id: invitationId } : { membershipRole: "SUB_AGENT_ADMIN" }),
+        },
+        orderBy: { createdAt: "desc" },
+      });
+      if (!invitation) {
+        return { status: "not_found" };
+      }
+      const branch = await prisma.subAgent.findUnique({
+        where: { id: subAgentId },
+        select: { name: true },
+      });
+      const token = randomBytes(32).toString("hex");
+      await prisma.staffInvitation.update({
+        where: { id: invitation.id },
+        data: {
+          tokenSha256: createHash("sha256").update(token).digest("hex"),
+          deliveryStatus: "PENDING",
+          expiresAt: new Date(Date.now() + invitationDays * 24 * 60 * 60 * 1000),
+        },
+      });
+      return {
+        status: "ok",
+        value: {
+          invitationId: invitation.id,
+          token,
+          email: invitation.email,
+          agentName: branch?.name ?? "",
+          deliveryStatus: "PENDING",
+          replay: false,
+        },
+      };
+    },
+
+    async recordDelivery(invitationId, delivered) {
+      const updated = await prisma.staffInvitation.update({
+        where: { id: invitationId },
+        data: { deliveryStatus: delivered ? "SENT" : "FAILED" },
+        select: { deliveryStatus: true },
+      });
+      return updated.deliveryStatus;
+    },
+
+    async disableOperator(actorUserId, mainAgentId, subAgentId, membershipId) {
+      const membership = await prisma.membership.findUnique({ where: { id: membershipId } });
+      if (
+        !membership ||
+        membership.mainAgentId !== mainAgentId ||
+        membership.subAgentId !== subAgentId
+      ) {
+        return { status: "not_found" };
+      }
+      if (membership.role !== "OPERATOR") {
+        return { status: "forbidden" };
+      }
+      if (!membership.deactivatedAt) {
+        await prisma.membership.update({
+          where: { id: membership.id },
+          data: { accessStatus: "DISABLED", updatedById: actorUserId },
+        });
+      }
+      return { status: "ok", value: { id: membership.id } };
+    },
+
+    async acceptInvitation(input) {
+      const tokenSha256 = createHash("sha256").update(input.token).digest("hex");
+      try {
+        return await prisma.$transaction(async (tx) => {
+          const invitation = await tx.staffInvitation.findFirst({ where: { tokenSha256 } });
+          if (!invitation || !invitation.membershipRole || !invitation.subAgentId || !invitation.mainAgentId) {
+            return { status: "not_found" as const };
+          }
+          if (invitation.status === "ACCEPTED") {
+            return { status: "conflict" as const };
+          }
+          if (invitation.status !== "PENDING") {
+            return { status: "forbidden" as const };
+          }
+          const clock = await tx.$queryRaw<Array<{ expired: boolean }>>`
+            SELECT expires_at <= clock_timestamp() AS expired
+            FROM app.staff_invitations
+            WHERE id = ${invitation.id}::uuid
+          `;
+          if (clock[0]?.expired === true) {
+            await tx.staffInvitation.update({
+              where: { id: invitation.id },
+              data: { status: "EXPIRED" },
+            });
+            return { status: "expired" as const };
+          }
+          if (invitation.email !== input.email.trim().toLowerCase()) {
+            return { status: "forbidden" as const };
+          }
+          const existingUser = await tx.appUser.findUnique({
+            where: { authUserId: input.authUserId },
+            select: { id: true, disabledAt: true },
+          });
+          if (existingUser?.disabledAt) {
+            return { status: "forbidden" as const };
+          }
+          const user = existingUser ?? (await ensureUser(tx, input.authUserId, invitation.inviteeName ?? input.email));
+          const claimed = await tx.staffInvitation.updateMany({
+            where: { id: invitation.id, status: "PENDING" },
+            data: {
+              status: "ACCEPTED",
+              acceptedAt: new Date(),
+              acceptedAppUserId: user.id,
+            },
+          });
+          if (claimed.count !== 1) {
+            return { status: "conflict" as const };
+          }
+          const membership = await tx.membership.create({
+            data: {
+              mainAgentId: invitation.mainAgentId,
+              subAgentId: invitation.subAgentId,
+              appUserId: user.id,
+              role: invitation.membershipRole,
+              createdById: invitation.invitedById,
+            },
+            select: { id: true },
+          });
+          return {
+            status: "ok" as const,
+            value: {
+              membershipId: membership.id,
+              role: invitation.membershipRole,
+              mainAgentId: invitation.mainAgentId,
+              subAgentId: invitation.subAgentId,
+            },
+          };
+        });
+      } catch (error) {
+        if (isUnique(error)) {
+          return { status: "conflict" };
+        }
+        throw error;
+      }
+    },
+  };
+}
+
+async function staffRows(prisma: PrismaClient, subAgentId: string): Promise<StaffRow[]> {
+  const [invitations, memberships] = await Promise.all([
+    prisma.staffInvitation.findMany({
+      where: { subAgentId },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.membership.findMany({
+      where: { subAgentId },
+      include: { appUser: { select: { id: true, displayName: true, disabledAt: true } } },
+    }),
+  ]);
+  const rows: StaffRow[] = invitations.map((invitation) => {
+    const membership = memberships.find(
+      (item) =>
+        item.appUserId === invitation.acceptedAppUserId && item.role === invitation.membershipRole,
+    );
+    return {
+      name: invitation.inviteeName ?? membership?.appUser.displayName ?? "",
+      email: invitation.email,
+      role: invitation.membershipRole ?? "",
+      membershipStatus: membership
+        ? membership.deactivatedAt || membership.appUser.disabledAt
+          ? "DISABLED"
+          : "ACTIVE"
+        : "none",
+      invitationStatus: `${invitation.status} · ${invitation.deliveryStatus}`,
+      membershipId: membership?.id ?? "",
+    };
+  });
+  for (const membership of memberships) {
+    if (rows.some((row) => row.membershipId === membership.id)) {
+      continue;
+    }
+    rows.push({
+      name: membership.appUser.displayName,
+      email: "",
+      role: membership.role,
+      membershipStatus: membership.deactivatedAt || membership.appUser.disabledAt ? "DISABLED" : "ACTIVE",
+      invitationStatus: "none",
+      membershipId: membership.id,
+    });
+  }
+  return rows;
+}
+
+async function pendingAdminInvite(
+  db: PrismaClient | Prisma.TransactionClient,
+  subAgentId: string,
+) {
+  return db.staffInvitation.findFirst({
+    where: { subAgentId, membershipRole: "SUB_AGENT_ADMIN", status: "PENDING" },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+async function ensureUser(
+  db: PrismaClient | Prisma.TransactionClient,
+  authUserId: string,
+  displayName: string,
+): Promise<{ id: string }> {
+  const existing = await db.appUser.findUnique({ where: { authUserId }, select: { id: true } });
+  if (existing) {
+    return existing;
+  }
+  return db.appUser.create({
+    data: { authUserId, displayName },
+    select: { id: true },
+  });
+}
+
+function issued(
+  invitation: { id: string; email: string; status: string; deliveryStatus: string } | null,
+  agentName: string,
+  replay: boolean,
+  token: string | null,
+  branch?: BranchSummary,
+): IssuedInvitation & { branch: BranchSummary } {
+  return {
+    invitationId: invitation?.id ?? "",
+    token,
+    email: invitation?.email ?? "",
+    agentName,
+    deliveryStatus: invitation?.deliveryStatus ?? "PENDING",
+    replay,
+    branch: branch ?? {
+      id: "",
+      code: "",
+      name: agentName,
+      status: "DRAFT",
+      invitationStatus: invitationLabel(invitation),
+    },
+  };
+}
+
+function summary(
+  branch: { id: string; code: string; name: string; status: "DRAFT" | "ACTIVE" | "SUSPENDED" },
+  invitation: { status: string; deliveryStatus: string } | null,
+): BranchSummary {
+  return {
+    id: branch.id,
+    code: branch.code,
+    name: branch.name,
+    status: branch.status,
+    invitationStatus: invitationLabel(invitation),
+  };
+}
+
+function invitationLabel(
+  invitation: { status: string; deliveryStatus: string } | null | undefined,
+): string {
+  if (!invitation) {
+    return "none";
+  }
+  return `${invitation.status} · ${invitation.deliveryStatus}`;
+}
+
+function addressOf(source: {
+  addressLine1: string | null;
+  addressLine2: string | null;
+  locality: string | null;
+  region: string | null;
+  postalCode: string | null;
+  countryCode: string | null;
+}): BranchAddress {
+  return {
+    addressLine1: source.addressLine1 ?? "",
+    addressLine2: source.addressLine2 ?? "",
+    locality: source.locality ?? "",
+    region: source.region ?? "",
+    postalCode: source.postalCode ?? "",
+    countryCode: (source.countryCode ?? "").trim(),
+  };
+}
+
+function blank(value: string | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function canonical(value: CreateSubAgentInput): string {
+  return JSON.stringify(value, Object.keys(value).sort());
+}
+
+function isUnique(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: string }).code === "P2002"
+  );
+}

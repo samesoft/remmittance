@@ -22,7 +22,7 @@ export type FinanceCommand = {
 
 export type FinanceStatus = "not_found" | "inactive" | "conflict" | "forbidden" | "invalid";
 
-export type FinanceResult<T> = { status: "ok"; value: T } | { status: FinanceStatus };
+export type FinanceResult<T> = { status: "ok"; value: T } | { status: FinanceStatus; reason?: string };
 
 export type FinanceRepository = {
   topUp(
@@ -38,7 +38,7 @@ export type FinanceRepository = {
   ): Promise<FinanceResult<FundingPosition>>;
 };
 
-function errorText(error: unknown): string {
+export function errorText(error: unknown): string {
   const parts: string[] = [];
   const seen = new Set<unknown>();
   const visit = (current: unknown): void => {

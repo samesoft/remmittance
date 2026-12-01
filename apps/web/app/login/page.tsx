@@ -1,0 +1,302 @@
+"use client";
+
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { apiRequest, clearToken, readToken, saveToken, type Principal } from "../lib/api";
+import { signInWithPassword, workspaceChoices, type WorkspaceChoice } from "../lib/staff-session";
+import { saveMembershipId } from "../lib/workspace";
+import { StaffPortalLayout } from "../ui/staff-portal-layout";
+
+type Phase =
+  | { kind: "form" }
+  | { kind: "checking" }
+  | { kind: "credentials" }
+  | { kind: "unavailable" }
+  | { kind: "denied" }
+  | { kind: "unassigned" }
+  | { kind: "choose"; choices: WorkspaceChoice[] };
+
+const preview = process.env.NEXT_PUBLIC_ENTRY_PREVIEW === "demo";
+
+const demoChoices: WorkspaceChoice[] = [
+  {
+    id: "demo-operator",
+    kind: "operator",
+    label: "Operator desk",
+    summary: "Customers, transfers, and payouts.",
+    detail: "Harbor Exchange · Northwind Correspondent Services and International Settlement Desk Limited",
+    href: "/desk",
+    membershipId: null,
+  },
+  {
+    id: "demo-main",
+    kind: "main-agent",
+    label: "Main-agent administration",
+    summary: "Branches, legal profile, and agent setup.",
+    detail: "Harbor Exchange · Central Branch",
+    href: "/agent/sub-agents",
+    membershipId: null,
+  },
+  {
+    id: "demo-branch",
+    kind: "branch",
+    label: "Branch administration",
+    summary: "People who work at this branch.",
+    detail: "Harbor Exchange · Westlands Desk",
+    href: "/branch/users",
+    membershipId: null,
+  },
+];
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [phase, setPhase] = useState<Phase>({ kind: "checking" });
+
+  function openWorkspace(choice: WorkspaceChoice): void {
+    if (choice.membershipId) {
+      saveMembershipId(choice.membershipId);
+    }
+    router.replace(choice.href);
+  }
+
+  function routePrincipal(principal: Principal): void {
+    const choices = workspaceChoices(principal);
+    const only = choices.length === 1 ? choices[0] : undefined;
+    if (only) {
+      openWorkspace(only);
+      return;
+    }
+    if (choices.length === 0) {
+      setPhase({ kind: "unassigned" });
+      return;
+    }
+    setPhase({ kind: "choose", choices });
+  }
+
+  async function continueWithToken(accessToken: string): Promise<void> {
+    saveToken(accessToken);
+    const result = await apiRequest<Principal>("/me", accessToken);
+    if (!result.ok) {
+      if (result.status === 0 || result.status >= 500) {
+        setPhase({ kind: "unavailable" });
+        return;
+      }
+      setPhase({ kind: "denied" });
+      return;
+    }
+    routePrincipal(result.data);
+  }
+
+  useEffect(() => {
+    if (preview) {
+      const view = new URLSearchParams(window.location.search).get("view");
+      if (view === "workspaces") {
+        setPhase({ kind: "choose", choices: demoChoices });
+        return;
+      }
+      setPhase(view === "error" ? { kind: "credentials" } : { kind: "form" });
+      return;
+    }
+    const existing = readToken();
+    if (!existing) {
+      setPhase({ kind: "form" });
+      return;
+    }
+    void continueWithToken(existing);
+  }, []);
+
+  async function signIn(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setPending(true);
+    const signedIn = await signInWithPassword(email, password);
+    setPassword("");
+    setPending(false);
+    if (!signedIn.ok) {
+      setPhase(signedIn.reason === "invalid_credentials" ? { kind: "credentials" } : { kind: "unavailable" });
+      return;
+    }
+    await continueWithToken(signedIn.accessToken);
+  }
+
+  function signOut(): void {
+    clearToken();
+    setEmail("");
+    setPassword("");
+    setPhase({ kind: "form" });
+  }
+
+  const signedIn =
+    phase.kind === "choose" ||
+    phase.kind === "denied" ||
+    phase.kind === "unassigned" ||
+    (phase.kind === "unavailable" && Boolean(readToken()));
+
+  if (phase.kind === "choose") {
+    return (
+      <StaffPortalLayout>
+      <main className="entry entry-workspaces">
+        <header className="entry-top">
+          <Brand />
+          <button type="button" className="entry-quiet" onClick={signOut}>
+            Sign out
+          </button>
+        </header>
+        <section className="entry-workspace-body">
+          <h1>Choose your workspace</h1>
+          <ul className="workspace-list">
+            {phase.choices.map((choice) => (
+              <li key={choice.id}>
+                <button type="button" onClick={() => openWorkspace(choice)}>
+                  <RoleIcon kind={choice.kind} />
+                  <span className="workspace-title">{choice.label}</span>
+                  <span className="workspace-place">{choice.detail}</span>
+                  <span className="workspace-summary">{choice.summary}</span>
+                  <span className="workspace-open">Open workspace →</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </main>
+      </StaffPortalLayout>
+    );
+  }
+
+  const showForm = phase.kind === "form" || phase.kind === "credentials" || (phase.kind === "unavailable" && !readToken());
+
+  return (
+    <StaffPortalLayout>
+    <main className="entry">
+      <section className="entry-brand-panel">
+        <Brand />
+        <div className="entry-brand-copy">
+          <h1>Remittance operations</h1>
+          <p>Manage agents, transfers, and payouts in one place.</p>
+        </div>
+        <RouteMark />
+      </section>
+      <section className="entry-sign">
+        <div className="entry-form">
+          <h2>Staff sign-in</h2>
+          {phase.kind === "checking" ? <p>Checking the session.</p> : null}
+          {showForm ? (
+            <form onSubmit={signIn}>
+              <label htmlFor="staff-email">Email</label>
+              <input
+                id="staff-email"
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                autoComplete="username"
+                required
+              />
+              <label htmlFor="staff-password">Password</label>
+              <div className="entry-password">
+                <input
+                  id="staff-password"
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((current) => !current)}
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+              {phase.kind === "credentials" ? <p className="error">The email or password is incorrect.</p> : null}
+              {phase.kind === "unavailable" ? <p className="error">The sign-in service is unavailable.</p> : null}
+              <button type="submit" disabled={pending}>
+                {pending ? "Signing in..." : "Sign in"}
+              </button>
+            </form>
+          ) : null}
+          {phase.kind === "unavailable" && readToken() ? (
+            <>
+              <h2>The service is unavailable.</h2>
+              <button type="button" onClick={() => void continueWithToken(readToken())}>
+                Retry
+              </button>
+            </>
+          ) : null}
+          {phase.kind === "denied" ? (
+            <>
+              <p className="error">Access denied.</p>
+              {signedIn ? (
+                <button type="button" className="entry-quiet" onClick={signOut}>
+                  Sign out
+                </button>
+              ) : null}
+            </>
+          ) : null}
+          {phase.kind === "unassigned" ? (
+            <>
+              <p>This account is signed in and has no active membership.</p>
+              <button type="button" className="entry-quiet" onClick={signOut}>
+                Sign out
+              </button>
+            </>
+          ) : null}
+        </div>
+      </section>
+    </main>
+    </StaffPortalLayout>
+  );
+}
+
+function Brand() {
+  return (
+    <div className="entry-brand">
+      <span className="entry-mark" aria-hidden="true">
+        S
+      </span>
+      <span>Same Soft</span>
+    </div>
+  );
+}
+
+function RouteMark() {
+  return (
+    <svg className="entry-route" viewBox="0 0 360 180" aria-hidden="true" focusable="false">
+      <path d="M28 128 C 88 128, 108 42, 176 52 S 268 146, 332 78" fill="none" stroke="#087F76" strokeWidth="2" />
+      <path d="M48 150 H 312" fill="none" stroke="#1E3346" strokeWidth="1" />
+      <circle cx="28" cy="128" r="5" fill="#F5F7F8" />
+      <circle cx="176" cy="52" r="5" fill="#087F76" />
+      <circle cx="332" cy="78" r="5" fill="#F5F7F8" />
+    </svg>
+  );
+}
+
+function RoleIcon({ kind }: { kind: WorkspaceChoice["kind"] }) {
+  const props = {
+    viewBox: "0 0 24 24",
+    width: 24,
+    height: 24,
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.7,
+    "aria-hidden": true as const,
+    focusable: false as const,
+  };
+  const paths: Record<WorkspaceChoice["kind"], ReactNode> = {
+    organization: <path d="M4 20h16M6 20V6h8v14M14 10h4v10M9 9h2M9 13h2" />,
+    "main-agent": <path d="M4 19h16M7 19V8l5-3 5 3v11M10 19v-4h4v4" />,
+    branch: <path d="M4 20h16M6 20V9l6-4 6 4v11M10 20v-5h4v5" />,
+    operator: <path d="M4 18h16M7 18V8h10v10M9 11h6M12 8V5" />,
+    review: <path d="M7 3h7l4 4v14H7zM14 3v5h5M9 13h6M9 17h4" />,
+    funding: <path d="M4 8h16v10H4zM4 12h16M8 8V6h8v2" />,
+  };
+  return (
+    <span className="workspace-icon" aria-hidden="true">
+      <svg {...props}>{paths[kind]}</svg>
+    </span>
+  );
+}

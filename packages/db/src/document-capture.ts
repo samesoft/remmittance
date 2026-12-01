@@ -1,0 +1,452 @@
+import { createHash, randomBytes } from "node:crypto";
+import { PrismaClient } from "./generated/prisma/client";
+import type { FormResult } from "./customer-forms";
+
+const fieldKeys = ["given_names", "surname", "date_of_birth", "document_number", "issuing_country", "expiry"] as const;
+const supportedByDocument: Record<string, ReadonlyArray<(typeof fieldKeys)[number]>> = {
+  PASSPORT: fieldKeys,
+  NATIONAL_ID: fieldKeys,
+  RESIDENCE_PERMIT: fieldKeys,
+  OTHER: ["document_number", "issuing_country", "expiry"],
+};
+
+export type CaptureField = {
+  fieldKey: (typeof fieldKeys)[number];
+  value: string | null;
+  confidence: "high" | "low" | "missing" | "ambiguous";
+};
+
+export type CaptureExtraction = {
+  status: "extracted" | "failed" | "blurry" | "unsupported_layout";
+  fields: CaptureField[];
+};
+
+export type CaptureSlot = {
+  captureId: string;
+  documentType: string;
+  side: "FRONT" | "BACK";
+  quality: string;
+  feedback: string | null;
+};
+
+export type CaptureSuggestion = {
+  fieldKey: string;
+  value: string | null;
+  confidence: string;
+  source: string;
+  corrected: boolean;
+};
+
+export type CaptureReview = {
+  rules: Array<{ documentType: string; requirement: "REQUIRED" | "OPTIONAL"; sides: "FRONT" | "FRONT_AND_BACK" }>;
+  slots: CaptureSlot[];
+  suggestions: CaptureSuggestion[];
+  needsOperatorReview: boolean;
+};
+
+export type DocumentCaptureRepository = {
+  review(intakeId: string): Promise<CaptureReview>;
+  reviewForOperator(input: { actorUserId: string; membershipId: string; intakeId: string }): Promise<FormResult<CaptureReview>>;
+  begin(input: {
+    actorUserId: string;
+    membershipId: string;
+    intakeId: string;
+    documentType: string;
+    side: "FRONT" | "BACK";
+    contentType: string;
+    byteSize: number;
+  }): Promise<FormResult<{ captureId: string; objectKey: string }>>;
+  beginForIntake(input: {
+    intakeId: string;
+    documentType: string;
+    side: "FRONT" | "BACK";
+    contentType: string;
+    byteSize: number;
+  }): Promise<FormResult<{ captureId: string; objectKey: string }>>;
+  slot(intakeId: string, captureId: string): Promise<{ objectKey: string; contentType: string; byteSize: number; documentType: string } | null>;
+  finish(input: {
+    intakeId: string;
+    captureId: string;
+    byteSize: number;
+    detectedType: string | null;
+    sha256: string;
+    scan: "clean" | "rejected" | "unavailable";
+    extraction: CaptureExtraction | null;
+  }): Promise<FormResult<CaptureReview>>;
+  prepareSubmit(input: {
+    intakeId: string;
+    confirmNames?: boolean;
+    firstName?: string | null;
+    lastName?: string | null;
+    dateOfBirth?: string | null;
+  }): Promise<FormResult<{ needsOperatorReview: boolean }>>;
+};
+
+export function createDocumentCapture(prisma: PrismaClient): DocumentCaptureRepository {
+  return {
+    async review(intakeId) {
+      return readReview(prisma, intakeId);
+    },
+
+    async reviewForOperator(input) {
+      const owned = await prisma.customerIntakeSession.findFirst({
+        where: { id: input.intakeId, membershipId: input.membershipId, createdById: input.actorUserId },
+        select: { id: true },
+      });
+      if (!owned) {
+        return { status: "not_found" };
+      }
+      return { status: "ok", value: await readReview(prisma, input.intakeId) };
+    },
+
+    async begin(input) {
+      const owned = await prisma.customerIntakeSession.findFirst({
+        where: {
+          id: input.intakeId,
+          membershipId: input.membershipId,
+          createdById: input.actorUserId,
+          status: "DRAFT",
+          membership: { appUserId: input.actorUserId, role: "OPERATOR", deactivatedAt: null },
+        },
+        select: { id: true },
+      });
+      if (!owned) {
+        return { status: "not_found" };
+      }
+      return openSlot(prisma, input);
+    },
+
+    async beginForIntake(input) {
+      const session = await prisma.customerIntakeSession.findFirst({
+        where: { id: input.intakeId, status: "DRAFT" },
+        select: { id: true },
+      });
+      if (!session) {
+        return { status: "not_found" };
+      }
+      return openSlot(prisma, input);
+    },
+
+    async slot(intakeId, captureId) {
+      const capture = await prisma.intakeDocumentCapture.findFirst({
+        where: { id: captureId, intakeSessionId: intakeId },
+        select: { objectKey: true, contentType: true, byteSize: true, documentType: true },
+      });
+      if (!capture) {
+        return null;
+      }
+      return {
+        objectKey: capture.objectKey.trim(),
+        contentType: capture.contentType,
+        byteSize: Number(capture.byteSize),
+        documentType: capture.documentType,
+      };
+    },
+
+    async finish(input) {
+      const capture = await prisma.intakeDocumentCapture.findFirst({
+        where: { id: input.captureId, intakeSessionId: input.intakeId },
+      });
+      if (!capture || Number(capture.byteSize) !== input.byteSize) {
+        return { status: "not_found" };
+      }
+      const typeMatches = input.detectedType === capture.contentType;
+      let quality = "FAILED";
+      if (!typeMatches || input.scan === "rejected") {
+        quality = "FAILED";
+      } else if (input.scan === "unavailable") {
+        quality = "PENDING";
+      } else if (input.extraction?.status === "blurry") {
+        quality = "BLURRY";
+      } else if (input.extraction?.status === "unsupported_layout") {
+        quality = "UNSUPPORTED";
+      } else if (input.extraction?.status === "extracted") {
+        quality = "ACCEPTED";
+      }
+      await prisma.intakeDocumentCapture.update({
+        where: { id: capture.id },
+        data: {
+          sha256: input.sha256,
+          scanStatus: input.scan === "clean" ? "CLEAN" : input.scan === "rejected" ? "REJECTED" : "PENDING",
+          quality,
+        },
+      });
+      if (input.scan === "rejected") {
+        await prisma.$executeRaw`
+          UPDATE app.intake_document_captures
+          SET retain_until = clock_timestamp() + interval '14 days'
+          WHERE id = ${capture.id}::uuid AND retain_until IS NULL
+        `;
+      }
+      if (quality === "ACCEPTED" && input.extraction) {
+        await storeSuggestions(prisma, input.intakeId, capture.documentType, input.extraction.fields);
+      } else if (quality !== "PENDING") {
+        await prisma.intakeExtractionField.deleteMany({
+          where: { intakeSessionId: input.intakeId, confirmedValue: null },
+        });
+      }
+      return { status: "ok", value: await readReview(prisma, input.intakeId) };
+    },
+
+    async prepareSubmit(input) {
+      const session = await prisma.customerIntakeSession.findUnique({
+        where: { id: input.intakeId },
+        include: { captures: true, extractionFields: true, formVersion: { include: { documents: true } } },
+      });
+      if (!session || session.status !== "DRAFT") {
+        return { status: "not_found" };
+      }
+      const blocker = blockerFor(session.formVersion.documents, session.captures);
+      if (blocker) {
+        return { status: "invalid", reason: blocker };
+      }
+      if (session.captures.length > 0 && input.confirmNames !== true) {
+        return { status: "invalid", reason: "name_confirmation_required" };
+      }
+      if (session.captures.length > 0) {
+        await confirmFields(prisma, input);
+      }
+      const needsOperatorReview = session.captures.some((capture) => capture.quality === "FAILED" || capture.quality === "UNSUPPORTED")
+        || session.extractionFields.some((field) => field.confidence !== "high");
+      if (needsOperatorReview) {
+        await prisma.customerIntakeSession.update({
+          where: { id: session.id },
+          data: { needsOperatorReview: true },
+        });
+      }
+      return { status: "ok", value: { needsOperatorReview } };
+    },
+  };
+}
+
+async function openSlot(
+  prisma: PrismaClient,
+  input: { intakeId: string; documentType: string; side: "FRONT" | "BACK"; contentType: string; byteSize: number },
+): Promise<FormResult<{ captureId: string; objectKey: string }>> {
+  const session = await prisma.customerIntakeSession.findUnique({
+    where: { id: input.intakeId },
+    include: { formVersion: { include: { documents: true } } },
+  });
+  const rule = session?.formVersion.documents.find((document) => document.documentType === input.documentType);
+  if (!session || session.status !== "DRAFT" || !rule || rule.requirement === "HIDDEN") {
+    return { status: "not_found" };
+  }
+  if (input.side === "BACK" && rule.sides !== "FRONT_AND_BACK") {
+    return { status: "invalid", reason: "back_not_required" };
+  }
+  if (input.byteSize < 1 || input.byteSize > 10_485_760) {
+    return { status: "invalid", reason: "invalid" };
+  }
+  if (!["application/pdf", "image/jpeg", "image/png"].includes(input.contentType)) {
+    return { status: "invalid", reason: "invalid" };
+  }
+  const objectKey = randomBytes(16).toString("hex");
+  const capture = await prisma.intakeDocumentCapture.upsert({
+    where: {
+      intakeSessionId_documentType_side: {
+        intakeSessionId: input.intakeId,
+        documentType: input.documentType,
+        side: input.side,
+      },
+    },
+    create: {
+      intakeSessionId: input.intakeId,
+      documentType: input.documentType,
+      side: input.side,
+      objectKey,
+      contentType: input.contentType,
+      byteSize: input.byteSize,
+      scanStatus: "PENDING",
+      quality: "PENDING",
+    },
+    update: {
+      objectKey,
+      contentType: input.contentType,
+      byteSize: input.byteSize,
+      sha256: null,
+      scanStatus: "PENDING",
+      quality: "PENDING",
+    },
+  });
+  return { status: "ok", value: { captureId: capture.id, objectKey } };
+}
+
+async function storeSuggestions(
+  prisma: PrismaClient,
+  intakeId: string,
+  documentType: string,
+  fields: CaptureField[],
+): Promise<void> {
+  const allowed = new Set(supportedByDocument[documentType] ?? []);
+  await prisma.intakeExtractionField.deleteMany({
+    where: { intakeSessionId: intakeId, confirmedValue: null },
+  });
+  for (const field of fields) {
+    if (!allowed.has(field.fieldKey)) {
+      continue;
+    }
+    const suggestedValue = field.confidence === "high" ? cleanSuggestion(field) : null;
+    const confidence = field.fieldKey === "date_of_birth" && field.confidence !== "high" ? ambiguousOr(field.confidence) : field.confidence;
+    const existing = await prisma.intakeExtractionField.findUnique({
+      where: { intakeSessionId_fieldKey: { intakeSessionId: intakeId, fieldKey: field.fieldKey } },
+    });
+    if (existing?.confirmedValue) {
+      await prisma.intakeExtractionField.update({
+        where: { id: existing.id },
+        data: { suggestedValue, confidence },
+      });
+      continue;
+    }
+    await prisma.intakeExtractionField.create({
+      data: {
+        intakeSessionId: intakeId,
+        fieldKey: field.fieldKey,
+        suggestedValue,
+        confidence,
+        source: "ocr",
+        corrected: false,
+      },
+    });
+  }
+}
+
+function cleanSuggestion(field: CaptureField): string | null {
+  if (field.confidence !== "high" || !field.value) {
+    return null;
+  }
+  if (field.fieldKey === "date_of_birth") {
+    return /^\d{4}-\d{2}-\d{2}$/.test(field.value) ? field.value : null;
+  }
+  return field.value;
+}
+
+function ambiguousOr(confidence: CaptureField["confidence"]): CaptureField["confidence"] {
+  return confidence === "ambiguous" ? "ambiguous" : confidence;
+}
+
+async function confirmFields(
+  prisma: PrismaClient,
+  input: { intakeId: string; firstName?: string | null; lastName?: string | null; dateOfBirth?: string | null },
+): Promise<void> {
+  await confirmOne(prisma, input.intakeId, "given_names", input.firstName);
+  await confirmOne(prisma, input.intakeId, "surname", input.lastName);
+  if (input.dateOfBirth && /^\d{4}-\d{2}-\d{2}$/.test(input.dateOfBirth)) {
+    await confirmOne(prisma, input.intakeId, "date_of_birth", input.dateOfBirth);
+  }
+}
+
+async function confirmOne(prisma: PrismaClient, intakeId: string, fieldKey: string, value: string | null | undefined): Promise<void> {
+  if (!value) {
+    return;
+  }
+  const existing = await prisma.intakeExtractionField.findUnique({
+    where: { intakeSessionId_fieldKey: { intakeSessionId: intakeId, fieldKey } },
+  });
+  const corrected = existing?.suggestedValue !== value;
+  if (!existing) {
+    await prisma.intakeExtractionField.create({
+      data: {
+        intakeSessionId: intakeId,
+        fieldKey,
+        suggestedValue: null,
+        confidence: "missing",
+        source: "manual",
+        corrected: true,
+        confirmedValue: value,
+      },
+    });
+    return;
+  }
+  await prisma.intakeExtractionField.update({
+    where: { id: existing.id },
+    data: { confirmedValue: value, corrected, source: corrected ? "manual" : existing.source },
+  });
+}
+
+function blockerFor(
+  documents: Array<{ documentType: string; requirement: string; sides: string }>,
+  captures: Array<{ documentType: string; side: string; quality: string }>,
+): string | null {
+  for (const capture of captures) {
+    if (capture.quality === "BLURRY") {
+      return "image_blurry";
+    }
+    if (capture.quality === "PENDING") {
+      return "retry";
+    }
+  }
+  for (const document of documents) {
+    if (document.requirement !== "REQUIRED") {
+      continue;
+    }
+    const front = captures.find((capture) => capture.documentType === document.documentType && capture.side === "FRONT");
+    if (!front || front.quality === "BLURRY" || front.quality === "PENDING") {
+      return front?.quality === "BLURRY" ? "image_blurry" : "document_required";
+    }
+    if (document.sides === "FRONT_AND_BACK") {
+      const back = captures.find((capture) => capture.documentType === document.documentType && capture.side === "BACK");
+      if (!back) {
+        return "back_missing";
+      }
+      if (back.quality === "BLURRY") {
+        return "image_blurry";
+      }
+      if (back.quality === "PENDING") {
+        return "retry";
+      }
+    }
+  }
+  return null;
+}
+
+async function readReview(prisma: PrismaClient, intakeId: string): Promise<CaptureReview> {
+  const session = await prisma.customerIntakeSession.findUnique({
+    where: { id: intakeId },
+    include: { captures: { orderBy: { createdAt: "asc" } }, extractionFields: true, formVersion: { include: { documents: true } } },
+  });
+  const slots = (session?.captures ?? []).map((capture) => ({
+    captureId: capture.id,
+    documentType: capture.documentType,
+    side: capture.side === "BACK" ? "BACK" as const : "FRONT" as const,
+    quality: capture.quality,
+    feedback: feedbackFor(capture.quality, session?.formVersion.documents ?? [], session?.captures ?? []),
+  }));
+  return {
+    rules: (session?.formVersion.documents ?? [])
+      .filter((document) => document.requirement === "REQUIRED" || document.requirement === "OPTIONAL")
+      .map((document) => ({
+        documentType: document.documentType,
+        requirement: document.requirement === "REQUIRED" ? "REQUIRED" as const : "OPTIONAL" as const,
+        sides: document.sides === "FRONT_AND_BACK" ? "FRONT_AND_BACK" as const : "FRONT" as const,
+      })),
+    slots,
+    suggestions: (session?.extractionFields ?? []).map((field) => ({
+      fieldKey: field.fieldKey,
+      value: field.confidence === "high" ? field.suggestedValue : null,
+      confidence: field.confidence,
+      source: field.source,
+      corrected: field.corrected,
+    })),
+    needsOperatorReview: session?.needsOperatorReview ?? false,
+  };
+}
+
+function feedbackFor(
+  quality: string,
+  documents: Array<{ documentType: string; sides: string }>,
+  captures: Array<{ documentType: string; side: string }>,
+): string | null {
+  if (quality === "BLURRY") {
+    return "image blurry";
+  }
+  if (quality === "PENDING") {
+    return "Retry the upload.";
+  }
+  const missingBack = documents.some((document) => document.sides === "FRONT_AND_BACK"
+    && !captures.some((capture) => capture.documentType === document.documentType && capture.side === "BACK"));
+  return missingBack ? "back of document missing" : null;
+}
+
+export function captureSha256(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}

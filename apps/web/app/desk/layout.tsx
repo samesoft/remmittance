@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { SessionProvider } from "../lib/session";
-import { DeskShell } from "./desk-shell";
+import { mainAgentPreviewPrincipal } from "../ui/preview-principals";
+import { DeskFrame } from "./desk-frame";
 
 export default function DeskLayout({ children }: { children: ReactNode }) {
   return (
-    <SessionProvider>
-      <DeskShell>{children}</DeskShell>
+    <SessionProvider previewPrincipal={mainAgentPreviewPrincipal}>
+      <DeskFrame>{children}</DeskFrame>
     </SessionProvider>
   );
 }

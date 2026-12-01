@@ -1,6 +1,7 @@
 import {
   fakeDecisionSchema,
   mobileChangeSchema,
+  servedCustomerQuerySchema,
   transferQuerySchema,
   verificationSessionSchema,
 } from "@remit/contracts";
@@ -177,6 +178,36 @@ export function registerCustomerRoutes(app: FastifyInstance, options: CustomerRo
         asActive: body.asActive === true,
       });
     });
+  });
+
+  app.get("/served-customers", async (request, reply) => {
+    const caller = await callerOf(request, reply);
+    if (!caller) {
+      return;
+    }
+    const parsed = servedCustomerQuerySchema.safeParse(request.query);
+    if (!parsed.success || parsed.data.customerId) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (rejectsOperator(caller, parsed.data)) {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const scope = operatorScope(caller, parsed.data.membershipId);
+    if (!scope) {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const result = await options.customers.lookupServedCustomer({ ...scope, e164: parsed.data.e164 });
+    if (result.status !== "ok") {
+      const status = result.status === "not_found" ? 404 : result.status === "invalid" ? 400 : 403;
+      reply.code(status).send({
+        error: result.status === "not_found" ? "not_found" : result.status === "invalid" ? "invalid_request" : "forbidden",
+      });
+      return;
+    }
+    reply.code(200).send(result.value);
   });
 
   app.get("/customers/:customerId", async (request, reply) => {
@@ -413,7 +444,7 @@ function toCsv(page: TransferPage): string {
         transfer.transferReference,
         String(transfer.sourceAmountMinor),
         transfer.currencyCode,
-        transfer.status,
+        transfer.notice ?? transfer.status,
         transfer.customerRole,
       ].join(","),
     );

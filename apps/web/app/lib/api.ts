@@ -15,12 +15,21 @@ export type ApiResult<T> = ApiSuccess<T> | ApiFailure;
 export type Principal = {
   appUserId: string;
   authUserId: string;
-  platformRoles: Array<"PLATFORM_FINANCE">;
+  platformRoles: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE">;
+  platformCompanyName?: string;
   memberships: Array<{
     id: string;
     mainAgentId: string;
     subAgentId: string;
-    role: "MAIN_ADMIN" | "BRANCH_ADMIN" | "OPERATOR" | "DOCUMENT_REVIEWER";
+    businessName: string;
+    branchName: string;
+    role:
+      | "MAIN_ADMIN"
+      | "MAIN_AGENT_ADMIN"
+      | "BRANCH_ADMIN"
+      | "SUB_AGENT_ADMIN"
+      | "OPERATOR"
+      | "DOCUMENT_REVIEWER";
   }>;
 };
 
@@ -38,7 +47,7 @@ export function readToken(): string {
 }
 
 export function saveToken(token: string): void {
-  window.sessionStorage.setItem(tokenKey, token.trim());
+  window.sessionStorage.setItem(tokenKey, token.replace(/\s+/g, ""));
 }
 
 export function clearToken(): void {
@@ -47,6 +56,16 @@ export function clearToken(): void {
 
 export function idempotencyKey(): string {
   return crypto.randomUUID();
+}
+
+export function dollarsToMinor(input: string): number | undefined {
+  const trimmed = input.trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) {
+    return undefined;
+  }
+  const [whole = "0", fraction = ""] = trimmed.split(".");
+  const minor = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  return Number.isSafeInteger(minor) ? minor : undefined;
 }
 
 export function formatMinor(amount: number, currency = "USD"): string {

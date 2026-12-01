@@ -72,6 +72,13 @@ export async function seedSecurityWorld(admin: pg.Client): Promise<void> {
     [branch, otherBranch, foreignBranch, tenant, otherTenant],
   );
   await admin.query(
+    `INSERT INTO app.sub_agent_limits (main_agent_id, sub_agent_id, currency_code, cap_minor) VALUES
+       ($1, $2, 'USD', 5000000),
+       ($1, $3, 'USD', 5000000),
+       ($4, $5, 'USD', 5000000)`,
+    [tenant, branch, otherBranch, otherTenant, foreignBranch],
+  );
+  await admin.query(
     `INSERT INTO app.app_users (id, auth_user_id, display_name, disabled_at) VALUES
        ($1, $2, 'Amina', NULL),
        ($3, $4, 'Bashir', NULL),
@@ -128,5 +135,38 @@ export async function seedSecurityWorld(admin: pg.Client): Promise<void> {
        ($2, $4, 'CUS-NORA', 'Nora', 'Santos'),
        ($3, $5, 'CUS-FOREIGN', 'Other', 'Person')`,
     [maria, nora, foreignCustomer, tenant, otherTenant],
+  );
+  await admin.query(
+    `UPDATE app.main_agents
+     SET sending_currency_code = 'USD', compliance_timezone = 'Africa/Nairobi'
+     WHERE id = $1`,
+    [tenant],
+  );
+  await admin.query(`UPDATE app.customers SET residence_country = 'US' WHERE id = $1`, [maria]);
+  await admin.query(
+    `INSERT INTO app.sending_rule_versions (
+       main_agent_id, scope_country, version_number, status, single_mode, monthly_mode,
+       currency_code, timezone, effective_on, created_by, published_by, published_at
+     ) VALUES (
+       $1, 'US', 1, 'PUBLISHED', 'NO_THRESHOLD', 'NO_THRESHOLD',
+       'USD', 'Africa/Nairobi', DATE '2026-01-01', $2, $3, clock_timestamp()
+     )`,
+    [tenant, aminaUser, bashirUser],
+  );
+  await admin.query(
+    `INSERT INTO app.agent_legal_cases (main_agent_id, status, approved_legal_name, approved_at)
+     SELECT id, 'APPROVED', name, clock_timestamp() FROM app.main_agents`,
+  );
+  await admin.query(
+    `INSERT INTO app.receipt_issuer_versions (
+       main_agent_id, outlet_sub_agent_id, receipt_type, version_number, status,
+       show_legal_name, show_trading_name, show_issuer_address, show_outlet_name, show_outlet_address,
+       registration_codes, created_by, published_by, published_at
+     )
+     SELECT s.main_agent_id, s.id, kind.receipt_type, 1, 'PUBLISHED',
+            true, false, false, true, false, '{}', $1, $2, clock_timestamp()
+     FROM app.sub_agents s
+     CROSS JOIN (VALUES ('SEND'), ('PAYOUT')) AS kind(receipt_type)`,
+    [aminaUser, bashirUser],
   );
 }

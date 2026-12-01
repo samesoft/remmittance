@@ -1,4 +1,4 @@
-import { jwtVerify } from "jose";
+import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify, type JWTVerifyGetKey } from "jose";
 import type { Principal, PrincipalLookup } from "@remit/db";
 
 const authUserIdPattern =
@@ -11,23 +11,27 @@ export type Authenticated =
 
 export function createRequestAuthenticator(options: {
   secret: string;
+  jwksUrl?: string;
   loadPrincipal: (authUserId: string) => Promise<PrincipalLookup>;
 }): (authorizationHeader: string | undefined) => Promise<Authenticated> {
-  const key = new TextEncoder().encode(options.secret);
+  const hmacKey = new TextEncoder().encode(options.secret);
+  const jwks = options.jwksUrl ? createRemoteJWKSet(new URL(options.jwksUrl)) : undefined;
 
   return async (authorizationHeader) => {
     if (!authorizationHeader?.startsWith("Bearer ")) {
       return { status: "unauthorized" };
     }
-    const token = authorizationHeader.slice("Bearer ".length).trim();
+    const token = authorizationHeader.slice("Bearer ".length).replace(/\s+/g, "");
     if (token.length === 0) {
       return { status: "unauthorized" };
     }
 
     let authUserId: string;
     try {
+      const header = decodeProtectedHeader(token);
+      const key: Uint8Array | JWTVerifyGetKey = header.alg === "ES256" && jwks ? jwks : hmacKey;
       const verified = await jwtVerify(token, key, {
-        algorithms: ["HS256"],
+        algorithms: [header.alg === "ES256" && jwks ? "ES256" : "HS256"],
         audience: "authenticated",
       });
       const subject = verified.payload.sub;
@@ -45,4 +49,54 @@ export function createRequestAuthenticator(options: {
     }
     return { status: "forbidden" };
   };
+}
+
+export type VerifiedAccessToken = {
+  authUserId: string;
+  email: string;
+  emailVerified: boolean;
+  algorithm: string;
+};
+
+export async function readVerifiedAccessToken(
+  options: { secret: string; jwksUrl?: string },
+  authorizationHeader: string | undefined,
+): Promise<VerifiedAccessToken | undefined> {
+  if (!authorizationHeader?.startsWith("Bearer ")) {
+    return undefined;
+  }
+  const token = authorizationHeader.slice("Bearer ".length).replace(/\s+/g, "");
+  if (token.length === 0) {
+    return undefined;
+  }
+  try {
+    const header = decodeProtectedHeader(token);
+    const jwks = options.jwksUrl ? createRemoteJWKSet(new URL(options.jwksUrl)) : undefined;
+    const algorithm = header.alg === "ES256" && jwks ? "ES256" : "HS256";
+    const key: Uint8Array | JWTVerifyGetKey =
+      algorithm === "ES256" && jwks ? jwks : new TextEncoder().encode(options.secret);
+    const verified = await jwtVerify(token, key, {
+      algorithms: [algorithm],
+      audience: "authenticated",
+    });
+    const subject = verified.payload.sub;
+    if (typeof subject !== "string" || !authUserIdPattern.test(subject)) {
+      return undefined;
+    }
+    const email = typeof verified.payload.email === "string" ? verified.payload.email : "";
+    const metadata = verified.payload.user_metadata;
+    const metadataVerified =
+      typeof metadata === "object" &&
+      metadata !== null &&
+      "email_verified" in metadata &&
+      metadata.email_verified === true;
+    return {
+      authUserId: subject,
+      email,
+      emailVerified: verified.payload.email_verified === true || metadataVerified,
+      algorithm,
+    };
+  } catch {
+    return undefined;
+  }
 }

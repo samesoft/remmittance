@@ -10,6 +10,7 @@ export default function FundingPage() {
   const mainAgentId = session.principal?.memberships[0]?.mainAgentId ?? "";
   const [tenantId, setTenantId] = useState("");
   const [amount, setAmount] = useState("");
+  const [reference, setReference] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   useEffect(() => {
@@ -56,6 +57,10 @@ export default function FundingPage() {
             <input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="numeric" required />
           </label>
           <button type="submit">Propose top-up</button>
+          <label>
+            Receipt reference
+            <input value={reference} onChange={(event) => setReference(event.target.value)} />
+          </label>
         </form>
       ) : (
         <p>Top-up stays with platform finance. Your signed-in roles do not include it.</p>

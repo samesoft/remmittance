@@ -1,10 +1,22 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool, type PoolClient } from "pg";
 import { createAuthorization, type AuthorizationRepository } from "./authorization";
+import { createBranchAdmin, type BranchAdminRepository } from "./branch-admin";
 import { createCustomers, type CustomerRepository } from "./customers";
 import { createDocuments, type DocumentRepository } from "./documents";
 import { createControls, type ControlRepository } from "./controls";
 import { createFinance, type FinanceRepository } from "./finance";
+import { createCustomerForms, type CustomerFormRepository } from "./customer-forms";
+import { createIntakeLinks, type IntakeLinkRepository } from "./intake-links";
+import { createDocumentCapture, type DocumentCaptureRepository } from "./document-capture";
+import { createIntakeReview, type IntakeReviewRepository } from "./intake-review";
+import { createAgentLegal, type AgentLegalRepository } from "./agent-legal";
+import { createAgentSetup, type AgentSetupRepository } from "./agent-setup";
+import { createReceiptIssuers, type ReceiptIssuerRepository } from "./receipt-issuers";
+import { createCompliance, type ComplianceRepository } from "./compliance";
+import { createSendingRules, type SendingRulesRepository } from "./sending-rules";
+import { createFundingSetup, type FundingSetupRepository } from "./funding-setup";
+import { createPlatform, type PlatformRepository } from "./platform";
 import { createTransfers, type TransferRepository } from "./transfers";
 import { PrismaClient } from "./generated/prisma/client";
 import { checkDatabase, type DatabaseProbe } from "./check-database";
@@ -21,6 +33,18 @@ export type Database = {
   controls: ControlRepository;
   documents: DocumentRepository;
   transfers: TransferRepository;
+  platform: PlatformRepository;
+  branches: BranchAdminRepository;
+  funding: FundingSetupRepository;
+  customerForms: CustomerFormRepository;
+  intakeLinks: IntakeLinkRepository;
+  documentCapture: DocumentCaptureRepository;
+  intakeReview: IntakeReviewRepository;
+  sendingRules: SendingRulesRepository;
+  compliance: ComplianceRepository;
+  agentLegal: AgentLegalRepository;
+  agentSetup: AgentSetupRepository;
+  receiptIssuers: ReceiptIssuerRepository;
 };
 
 export type CreateDatabaseOptions = {
@@ -67,12 +91,21 @@ function restrictPoolToRuntimeRole(pool: Pool): void {
   }) as Pool["connect"];
 }
 
+function connectionStringForNodePg(connectionString: string): string {
+  const url = new URL(connectionString);
+  const sslmode = url.searchParams.get("sslmode");
+  if (sslmode === "require" || sslmode === "prefer" || sslmode === "verify-ca") {
+    url.searchParams.set("uselibpqcompat", "true");
+  }
+  return url.toString();
+}
+
 export function createDatabase(
   connectionString: string,
   options: CreateDatabaseOptions = {},
 ): Database {
   const pool = new Pool({
-    connectionString,
+    connectionString: connectionStringForNodePg(connectionString),
     connectionTimeoutMillis,
     max: 5,
   });
@@ -96,6 +129,18 @@ export function createDatabase(
     controls: createControls(prisma),
     documents: createDocuments(prisma),
     transfers: createTransfers(prisma),
+    platform: createPlatform(prisma),
+    branches: createBranchAdmin(prisma),
+    funding: createFundingSetup(prisma),
+    customerForms: createCustomerForms(prisma),
+    intakeLinks: createIntakeLinks(prisma),
+    documentCapture: createDocumentCapture(prisma),
+    intakeReview: createIntakeReview(prisma),
+    sendingRules: createSendingRules(prisma),
+    compliance: createCompliance(prisma),
+    agentLegal: createAgentLegal(prisma),
+    agentSetup: createAgentSetup(prisma),
+    receiptIssuers: createReceiptIssuers(prisma),
     check(): Promise<boolean> {
       return checkDatabase(prisma as unknown as DatabaseProbe);
     },

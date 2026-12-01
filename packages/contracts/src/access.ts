@@ -16,6 +16,13 @@ export const provisionMainAgentSchema = z.object({
   name: z.string().trim().min(1).max(200),
 });
 
+export const seatMainAdminSchema = z.object({
+  authUserId: z.uuid(),
+  displayName: z.string().trim().min(1).max(200),
+  branchCode: z.string().trim().min(1).max(64),
+  branchName: z.string().trim().min(1).max(200),
+});
+
 export const createBranchSchema = z.object({
   code: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(200),
@@ -58,13 +65,23 @@ export const sessionQuerySchema = z.object({
 export const principalResponseSchema = z.object({
   appUserId: z.uuid(),
   authUserId: z.uuid(),
-  platformRoles: z.array(z.literal("PLATFORM_FINANCE")),
+  platformRoles: z.array(z.enum(["PLATFORM_ADMIN", "PLATFORM_FINANCE"])),
+  platformCompanyName: z.string().trim().min(1).optional(),
   memberships: z.array(
     z.object({
       id: z.uuid(),
       mainAgentId: z.uuid(),
       subAgentId: z.uuid(),
-      role: z.enum(["MAIN_ADMIN", "BRANCH_ADMIN", "OPERATOR", "DOCUMENT_REVIEWER"]),
+      businessName: z.string().trim().min(1),
+      branchName: z.string().trim().min(1),
+      role: z.enum([
+        "MAIN_ADMIN",
+        "MAIN_AGENT_ADMIN",
+        "BRANCH_ADMIN",
+        "SUB_AGENT_ADMIN",
+        "OPERATOR",
+        "DOCUMENT_REVIEWER",
+      ]),
     }),
   ),
 });
@@ -79,6 +96,38 @@ export const handledTransfersResponseSchema = z.object({
 });
 
 export type AccessError = z.infer<typeof accessErrorSchema>;
+export const mainAgentListSchema = z.object({
+  mainAgents: z.array(
+    z.object({
+      id: z.uuid(),
+      code: z.string(),
+      name: z.string(),
+    }),
+  ),
+});
+
+export const branchListSchema = z.object({
+  branches: z.array(
+    z.object({
+      id: z.uuid(),
+      mainAgentId: z.uuid(),
+      mainAgentName: z.string(),
+      code: z.string(),
+      name: z.string(),
+    }),
+  ),
+});
+
+export const operatorListSchema = z.object({
+  operators: z.array(
+    z.object({
+      membershipId: z.uuid(),
+      displayName: z.string(),
+      authUserId: z.uuid(),
+    }),
+  ),
+});
+
 export type ProvisionMainAgent = z.infer<typeof provisionMainAgentSchema>;
 export type CreateBranch = z.infer<typeof createBranchSchema>;
 export type StaffGrant = z.infer<typeof staffGrantSchema>;

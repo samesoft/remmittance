@@ -1,0 +1,168 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { apiBaseUrl } from "../lib/api";
+
+type Rule = { documentType: string; requirement: string; sides: "FRONT" | "FRONT_AND_BACK" };
+type Slot = { captureId: string; documentType: string; side: "FRONT" | "BACK"; quality: string; feedback: string | null };
+type Suggestion = { fieldKey: string; value: string | null; confidence: string; corrected: boolean };
+type Review = { rules: Rule[]; slots: Slot[]; suggestions: Suggestion[]; needsOperatorReview: boolean };
+
+type CaptureProps = {
+  intakeToken?: string;
+  operatorToken?: string;
+  membershipId?: string;
+  intakeId?: string;
+  onReview?: (review: Review) => void;
+};
+
+export function DocumentCapture(props: CaptureProps) {
+  const [review, setReview] = useState<Review | null>(null);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [files, setFiles] = useState<Record<string, File>>({});
+  const [feedback, setFeedback] = useState("");
+  const [pending, setPending] = useState(false);
+
+  function headers(): Record<string, string> {
+    if (props.intakeToken) {
+      return { "x-intake-token": props.intakeToken };
+    }
+    return { authorization: `Bearer ${props.operatorToken ?? ""}`, "x-membership-id": props.membershipId ?? "" };
+  }
+
+  function reviewPath(): string {
+    return props.intakeToken ? "/intake-links/review" : `/customer-intakes/${props.intakeId}/review`;
+  }
+
+  function capturePath(): string {
+    return props.intakeToken ? "/intake-links/captures" : `/customer-intakes/${props.intakeId}/captures`;
+  }
+
+  async function load(): Promise<void> {
+    const response = await fetch(`${apiBaseUrl()}${reviewPath()}`, { headers: headers(), cache: "no-store" });
+    if (!response.ok) {
+      return;
+    }
+    const body = (await response.json()) as Review;
+    setReview(body);
+    props.onReview?.(body);
+  }
+
+  useEffect(() => {
+    void load();
+  }, [props.intakeToken, props.intakeId, props.operatorToken]);
+
+  async function upload(rule: Rule, side: "FRONT" | "BACK", file: File): Promise<void> {
+    setPending(true);
+    setFeedback("");
+    const key = `${rule.documentType}-${side}`;
+    setFiles((current) => ({ ...current, [key]: file }));
+    setPreviews((current) => ({ ...current, [key]: URL.createObjectURL(file) }));
+    const contentType = file.type === "image/png" ? "image/png" : file.type === "application/pdf" ? "application/pdf" : "image/jpeg";
+    const opened = await fetch(`${apiBaseUrl()}${capturePath()}`, {
+      method: "POST",
+      headers: { ...headers(), "content-type": "application/json" },
+      body: JSON.stringify({ documentType: rule.documentType, side, contentType, byteSize: file.size }),
+      cache: "no-store",
+    });
+    if (!opened.ok) {
+      setFeedback("Retry the upload.");
+      setPending(false);
+      return;
+    }
+    const created = (await opened.json()) as { captureId: string };
+    const stored = await fetch(`${apiBaseUrl()}${capturePath()}/${created.captureId}`, {
+      method: "PUT",
+      headers: { ...headers(), "content-type": contentType },
+      body: file,
+      cache: "no-store",
+    });
+    setPending(false);
+    if (!stored.ok) {
+      const failed = (await stored.json()) as { feedback?: string };
+      setFeedback(failed.feedback ?? "Retry the upload.");
+      return;
+    }
+    const body = (await stored.json()) as Review;
+    setReview(body);
+    props.onReview?.(body);
+    const message = body.slots.find((slot) => slot.feedback)?.feedback;
+    setFeedback(message ?? "");
+  }
+
+  const rules = review?.rules ?? [];
+
+  return (
+    <section>
+      <h2>Document</h2>
+      {rules.map((rule) => {
+        const sides: Array<"FRONT" | "BACK"> = rule.sides === "FRONT_AND_BACK" ? ["FRONT", "BACK"] : ["FRONT"];
+        return sides.map((side) => {
+          const key = `${rule.documentType}-${side}`;
+          const slot = review?.slots.find((item) => item.documentType === rule.documentType && item.side === side);
+          return (
+            <div key={key}>
+              <p>{rule.documentType} · {side === "FRONT" ? "Front" : "Back"}{rule.requirement === "REQUIRED" ? " · Required" : ""}</p>
+              {previews[key] && !previews[key].endsWith(".pdf") ? <img src={previews[key]} alt="" /> : null}
+              <label>
+                Phone camera
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) {
+                      void upload(rule, side, file);
+                    }
+                  }}
+                />
+              </label>
+              <label>
+                Upload a file
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,application/pdf"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) {
+                      void upload(rule, side, file);
+                    }
+                  }}
+                />
+              </label>
+              {files[key] ? (
+                <button type="button" disabled={pending} onClick={() => void upload(rule, side, files[key] as File)}>
+                  Retry
+                </button>
+              ) : null}
+              {previews[key] ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviews((current) => {
+                      const next = { ...current };
+                      delete next[key];
+                      return next;
+                    });
+                    setFiles((current) => {
+                      const next = { ...current };
+                      delete next[key];
+                      return next;
+                    });
+                  }}
+                >
+                  Retake
+                </button>
+              ) : null}
+              {slot?.quality === "BLURRY" ? <p>image blurry</p> : null}
+              {slot?.quality === "UNSUPPORTED" || slot?.quality === "FAILED" ? <p>Enter the details yourself. Another photo is not required.</p> : null}
+            </div>
+          );
+        });
+      })}
+      {feedback ? <p>{feedback}</p> : null}
+      {review?.needsOperatorReview ? <p>This intake is waiting for operator review.</p> : null}
+    </section>
+  );
+}

@@ -609,7 +609,8 @@ test("concurrent reservations stop at the main, branch, and operator ceilings", 
     ]);
     await world.admin.query(
       `INSERT INTO app.sub_agent_limits (main_agent_id, sub_agent_id, currency_code, cap_minor)
-       VALUES ($1, $2, 'USD', 1000000)`,
+       VALUES ($1, $2, 'USD', 1000000)
+       ON CONFLICT (sub_agent_id, currency_code) DO UPDATE SET cap_minor = EXCLUDED.cap_minor`,
       [tenant, branch],
     );
     await world.admin.query(
@@ -748,6 +749,12 @@ test("duplicate payout commands and a timeout followed by success capture once",
         payload: { senderCustomerId: maria, receiverCustomerId: nora, sourceAmountMinor: amount, feeMinor: 0 },
       });
       const id = (draft.json() as { id: string }).id;
+      await admin.query(
+        `UPDATE app.remittances
+         SET purpose_code = 'FAMILY_SUPPORT', purpose_label = 'Family support'
+         WHERE id = $1`,
+        [id],
+      );
       await accepted.inject({ method: "POST", url: `/transfers/${id}/review`, headers: auth(amina) });
       await accepted.inject({
         method: "POST",

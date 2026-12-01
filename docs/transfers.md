@@ -16,7 +16,8 @@ The fake payout provider does not call a bank. `PAYOUT_PROVIDER=fake` is refused
 | `FUNDED` | `CONFIRMED` | The success callback captured the open hold. This is brief: the same transaction then records payout |
 | `PAID` | `CONFIRMED` | Payout is recorded. Headroom is not restored |
 | `CANCELLED` | `NONE` | Cancelled before submission. An open hold was released. No journal |
-| `FAILED` | `FAILED` | The provider definitively rejected the payout before capture. The open hold was released |
+| `PENDING_COMPLIANCE` | `NONE` | The sender limit was exceeded. The operator sees “Pending compliance review”. A compliance reviewer sees the case. The receiver cannot collect |
+| `FAILED` | `FAILED` | The provider definitively rejected the payout before capture. The open hold and the usage reservation were released |
 | `CANCELLED` | `CONFIRMED` or later | A controlled reversal after capture. A reversal journal restores the original prepaid and credit split |
 
 `FUNDED` is the captured state from the funding engine. The lifecycle enters it only from a confirmed payout, in the same transaction that records `PAID`.
@@ -30,7 +31,13 @@ The fake payout provider does not call a bank. `PAYOUT_PROVIDER=fake` is refused
 | `DRAFT`, reviewed, no hold | Commit | `DRAFT` with an open hold | That operator | `finance_reserve`. Inserts `SEND` participation |
 | `DRAFT`, no hold | Cancel | `CANCELLED` | That operator | None |
 | `DRAFT`, open hold, not submitted | Cancel | `CANCELLED` | The operator who reserved | `finance_release`. One hold released |
-| `DRAFT`, open hold | Submit | `PAYOUT_PENDING` / `SUBMITTED` | The operator who reserved | None. One outbox row and one stable provider key |
+| `DRAFT`, open hold | Submit, within the effective sender limits | `PAYOUT_PENDING` / `SUBMITTED` | The operator who reserved | None. One outbox row and one stable provider key. The principal is reserved once against that sender's calendar month |
+| `DRAFT`, open hold | Submit, over a single or monthly sender limit | `PENDING_COMPLIANCE` | The operator who reserved | No payout instruction, no cash collection, and no ready-to-collect notice. One compliance case holds every trigger. The usage reservation stays |
+| `PENDING_COMPLIANCE` | Cancel | `CANCELLED` | The operator who reserved | The open hold and the usage reservation are released once |
+| `PENDING_COMPLIANCE` | Request information | `PENDING_COMPLIANCE` | A compliance reviewer who is not required to be a different operator | No payout. The usage reservation and the open hold stay. The case records the request |
+| `PENDING_COMPLIANCE` | Reject | `CANCELLED` | A compliance reviewer | The open hold and the usage reservation are released once. A second rejection does not release them again |
+| `PENDING_COMPLIANCE` | Approve, funding still available, terms unchanged | `PAYOUT_PENDING` / `SUBMITTED` | A compliance reviewer other than the submitting operator | One payout instruction. The usage reservation stays. The regional rule and any individual limit stay unchanged. Approval is not payment |
+| `PENDING_COMPLIANCE` | Approve, funding unavailable | `PENDING_COMPLIANCE` | A compliance reviewer other than the submitting operator | No payout. The case is approved and the screen says “Compliance approved — awaiting funding” |
 | `PAYOUT_PENDING` | Dispatch | same status | The operator who reserved | The provider is called only while the outbox row is `PENDING`. Accepted waits for a callback. Rejected is a definitive failure. Unknown sets `UNKNOWN` |
 | `PAYOUT_PENDING` | Payout | same status, `PAYOUT` participation | An operator who is serving the receiver | None. Opening the payout screen does not write participation |
 | `PAYOUT_PENDING`, open hold | Success callback | `PAID` / `CONFIRMED` | Signed provider callback | `finance_capture` once, then `finance_payout` once |
@@ -52,7 +59,11 @@ Customer history is still the participation rule in `docs/database.md`. These ac
 
 ## Receipts and the outbox
 
+The desk starts that draft from the sender's mobile. It shows the sender's name and the receivers on transfers that operator already sent for that person. A missing sender or receiver goes to registration. The operator does not type a customer id. The draft still stores the system ids after that lookup.
+
 The draft stores the sender and receiver names and the agreed source, fee, and total. Commit refreshes those names once, then they are frozen. A later change to the customer profile does not change the receipt. Amounts on the transfer cannot be edited.
+
+A send receipt is resolved from the sending outlet's published issuer template. A payout receipt is resolved from the payout outlet's published template, which can name a different legal issuer. Commit stores that display snapshot and template version before funds are reserved. Recording a payout stores the payout snapshot before the payout participation is written. Print and PDF both read that stored snapshot. A later change to an approved name, address, or registration does not rewrite it. A missing template returns `issuer_setup_required` and does not substitute the platform company.
 
 The outbox has one `payout.submit` row per transfer. Its payload is the stable idempotency key, the amount, the currency, and the transfer reference. The provider key is `payout-` plus the transfer id with the dashes removed. Callbacks are HMAC-SHA256 over the canonical callback fields, using `PAYOUT_CALLBACK_SECRET`. The raw secret is not logged. Provider events are unique on `(provider, provider_event_id)`.
 

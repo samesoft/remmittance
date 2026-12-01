@@ -1,0 +1,67 @@
+# UI map
+
+The web app is Next.js with plain global CSS. There is no component library. New screens use the shared tokens and components in `apps/web/app/ui` and `apps/web/app/globals.css`. Receipt printing stays on the transfer page and the local-issuer settings page. It does not use these layouts.
+
+`StaffPortalLayout` wraps sign-in. `WorkspaceLayout` now wraps platform, main-agent, and branch routes, plus `/desk/organization`. `CustomerCaptureLayout` wraps public intake. Desk, transfer, payout, compliance, reconciliation, and funding pages still use the desk shell.
+
+The public intake session does not include an approved agent name. `CustomerCaptureLayout` shows the Same Soft wordmark and renders a brand name only when one is passed in. It does not invent one.
+
+## Layouts
+
+| Layout | Chrome | Routes |
+| --- | --- | --- |
+| StaffPortalLayout | No sidebar. Sign-in and workspace choice fill the viewport. | `/login` |
+| WorkspaceLayout | One sidebar, one top bar, active business or branch name, workspace switcher, account menu. Menu comes from the active workspace only. | Authenticated staff routes below |
+| CustomerCaptureLayout | Mobile-first header, approved agent name when the page has one, no staff controls. | `/intake/open` |
+
+## Page patterns
+
+| Pattern | Shape |
+| --- | --- |
+| List | Heading, then search or filters, then a table or an empty state |
+| Form | Sections or freely reachable tabs, then review and save |
+| Detail | Title and status, key facts, then related tabs or activity |
+| Transaction | Entry fields, amount and fee summary, then review and submit |
+
+## Routes
+
+| Route | Intended layout | Pattern | This pass |
+| --- | --- | --- | --- |
+| `/` | Redirects to sign-in or the only workspace | — | Unchanged |
+| `/login` | StaffPortalLayout | Sign-in, then workspace choice | Wrapped |
+| `/invitations/accept` | StaffPortalLayout | Form | Unchanged |
+| `/platform/company` | WorkspaceLayout | Form | Migrated |
+| `/platform/main-agents` | WorkspaceLayout | List | Pilot |
+| `/platform/main-agents/new` | WorkspaceLayout | Form | Pilot |
+| `/platform/main-agents/[id]` | WorkspaceLayout | Detail | Migrated |
+| `/platform/settings/customer-forms` | WorkspaceLayout | List | Migrated |
+| `/platform/settings/customer-forms/[id]` | WorkspaceLayout | Form | Migrated |
+| `/platform/settings/agent-requirements` | WorkspaceLayout | List | Migrated |
+| `/platform/settings/agent-requirements/[id]` | WorkspaceLayout | Detail | Migrated |
+| `/platform/settings/local-issuer` | WorkspaceLayout | Form. Receipt setup, not a receipt layout | Migrated |
+| `/platform/settings/sending-rules` | WorkspaceLayout | Form | Migrated |
+| `/platform/settings/transfer-purposes` | WorkspaceLayout | List | Migrated |
+| `/agent/sub-agents` | WorkspaceLayout | List | Migrated |
+| `/agent/sub-agents/[id]` | WorkspaceLayout | Detail | Migrated |
+| `/agent/legal-profile` | WorkspaceLayout | Form | Migrated |
+| `/branch/users` | WorkspaceLayout | List | Migrated |
+| `/branch/users/[membershipId]` | WorkspaceLayout | Detail | Migrated |
+| `/branch/legal-profile` | WorkspaceLayout | Form | Migrated |
+| `/desk` | WorkspaceLayout | List | Old desk shell |
+| `/desk/transfers/new` | WorkspaceLayout | Transaction | Old desk shell |
+| `/desk/transfers/[transferId]` | WorkspaceLayout | Detail. Print stays on this page | Old desk shell |
+| `/desk/intake` | WorkspaceLayout | List | Old desk shell |
+| `/desk/intake/[intakeId]` | WorkspaceLayout | Form | Old desk shell |
+| `/desk/payout` | WorkspaceLayout | Transaction | Old desk shell |
+| `/desk/customers` | WorkspaceLayout | List | Old desk shell |
+| `/desk/customers/[customerId]` | WorkspaceLayout | Detail | Old desk shell |
+| `/desk/compliance` | WorkspaceLayout | List | Old desk shell |
+| `/desk/funding` | WorkspaceLayout | Detail | Old desk shell |
+| `/desk/reconciliation` | WorkspaceLayout | List | Old desk shell |
+| `/desk/controls` | WorkspaceLayout | Detail | Old desk shell |
+| `/desk/organization` | WorkspaceLayout | Form | Migrated |
+| `/intake/open` | CustomerCaptureLayout | Form | Header only |
+
+## Active workspace menu
+
+The sidebar lists tasks for the workspace that owns the current route. A person who is both a platform administrator and an operator sees platform tasks on `/platform` and operator tasks on `/desk`. The switcher lists every authorized workspace by its display name. Membership ids are not shown. If the platform company has no saved name, the organization workspace says “Name unavailable”.

@@ -10,6 +10,7 @@ type Preview = {
   status: string;
   sourceAmountMinor: number;
   receiverName: string;
+  payoutReceiptReady?: boolean;
 };
 
 export default function PayoutPage() {
@@ -59,7 +60,12 @@ export default function PayoutPage() {
             {preview.transferReference} · {preview.receiverName} · {formatMinor(preview.sourceAmountMinor)} ·{" "}
             {preview.status}
           </p>
-          <button type="button" onClick={() => void perform()}>
+          {preview.payoutReceiptReady === false ? (
+            <p className="error">
+              This payout outlet has no published payout-receipt issuer. Recording the payout stays blocked.
+            </p>
+          ) : null}
+          <button type="button" disabled={preview.payoutReceiptReady === false} onClick={() => void perform()}>
             Record payout
           </button>
         </div>

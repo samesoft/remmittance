@@ -76,6 +76,11 @@ test("transfer workflow keeps one payout and private history", { skip }, async (
       [branch, tenant],
     );
     await admin.query(
+      `INSERT INTO app.sub_agent_limits (main_agent_id, sub_agent_id, currency_code, cap_minor)
+       VALUES ($1, $2, 'USD', 5000000)`,
+      [tenant, branch],
+    );
+    await admin.query(
       `INSERT INTO app.app_users (id, auth_user_id, display_name) VALUES
          ($1, $2, 'Amina'), ($3, $4, 'Bashir'), ($5, $6, 'Cara'),
          ($7, $8, 'Daniel'), ($9, $10, 'Fiona')`,
@@ -98,6 +103,37 @@ test("transfer workflow keeps one payout and private history", { skip }, async (
     await admin.query(
       `INSERT INTO app.platform_grants (app_user_id, role) VALUES ($1, 'PLATFORM_FINANCE')`,
       [financeUser],
+    );
+    await admin.query(
+      `UPDATE app.main_agents
+       SET sending_currency_code = 'USD', compliance_timezone = 'Africa/Nairobi'
+       WHERE id = $1`,
+      [tenant],
+    );
+    await admin.query(
+      `INSERT INTO app.sending_rule_versions (
+         main_agent_id, scope_country, version_number, status, single_mode, monthly_mode,
+         currency_code, timezone, effective_on, created_by, published_by, published_at
+       ) VALUES (
+         $1, 'US', 1, 'PUBLISHED', 'NO_THRESHOLD', 'NO_THRESHOLD',
+         'USD', 'Africa/Nairobi', DATE '2026-01-01', $2, $3, clock_timestamp()
+       )`,
+      [tenant, aminaUser, bashirUser],
+    );
+    await admin.query(
+      `INSERT INTO app.agent_legal_cases (main_agent_id, status, approved_legal_name, approved_at)
+       VALUES ($1, 'APPROVED', 'Harbor', clock_timestamp())`,
+      [tenant],
+    );
+    await admin.query(
+      `INSERT INTO app.receipt_issuer_versions (
+         main_agent_id, outlet_sub_agent_id, receipt_type, version_number, status,
+         show_legal_name, show_trading_name, show_issuer_address, show_outlet_name, show_outlet_address,
+         registration_codes, created_by, published_by, published_at
+       ) VALUES
+         ($1, $2, 'SEND', 1, 'PUBLISHED', true, false, false, true, false, '{}', $3, $4, clock_timestamp()),
+         ($1, $2, 'PAYOUT', 1, 'PUBLISHED', true, false, false, true, false, '{}', $3, $4, clock_timestamp())`,
+      [tenant, branch, aminaUser, bashirUser],
     );
 
     const amina = await sign(aminaAuth);
@@ -186,7 +222,18 @@ test("transfer workflow keeps one payout and private history", { skip }, async (
         },
       });
       expectStatus(response, 200);
-      return response.json() as { id: string; transferReference: string; status: string };
+      const created = response.json() as { id: string; transferReference: string; status: string };
+      await admin.query(
+        `UPDATE app.customers SET residence_country = 'US' WHERE main_agent_id = $1 AND residence_country IS NULL`,
+        [tenant],
+      );
+      await admin.query(
+        `UPDATE app.remittances
+         SET purpose_code = 'FAMILY_SUPPORT', purpose_label = 'Family support'
+         WHERE id = $1`,
+        [created.id],
+      );
+      return created;
     }
 
     async function commit(token: string, id: string, key: string) {

@@ -1,0 +1,419 @@
+import {
+  acceptInvitationSchema,
+  createBranchUserSchema,
+  createSubAgentSchema,
+  updateSubAgentSchema,
+} from "@remit/contracts";
+import type { BranchAdminRepository, IssuedInvitation, Principal } from "@remit/db";
+import type { FastifyInstance } from "fastify";
+import type { Authenticated } from "./authenticate";
+import type { ConfirmedIdentity } from "./identity";
+import type { InvitationDelivery } from "./invitation-mail";
+
+type BranchRouteOptions = {
+  authenticate: (authorizationHeader: string | undefined) => Promise<Authenticated>;
+  confirmIdentity: (authorizationHeader: string | undefined) => Promise<ConfirmedIdentity>;
+  branches: BranchAdminRepository;
+  deliverInvitation: InvitationDelivery;
+};
+
+const mainAdminRoles = ["MAIN_ADMIN", "MAIN_AGENT_ADMIN"] as const;
+const branchAdminRoles = ["BRANCH_ADMIN", "SUB_AGENT_ADMIN"] as const;
+const resourceId =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteOptions): void {
+  async function caller(
+    request: { headers: { authorization?: string } },
+    reply: Reply,
+  ): Promise<Principal | undefined> {
+    const authenticated = await options.authenticate(request.headers.authorization);
+    if (authenticated.status === "unauthorized") {
+      reply.code(401).send({ error: "unauthorized" });
+      return undefined;
+    }
+    if (authenticated.status === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return undefined;
+    }
+    return authenticated.principal;
+  }
+
+  function membership(
+    principal: Principal,
+    header: string | string[] | undefined,
+    roles: readonly string[],
+  ): Principal["memberships"][number] | "missing" | "forbidden" {
+    const value = Array.isArray(header) ? header[0] : header;
+    if (!value || !resourceId.test(value)) {
+      return "missing";
+    }
+    const selected = principal.memberships.find((item) => item.id === value);
+    if (!selected || !roles.includes(selected.role)) {
+      return "forbidden";
+    }
+    return selected;
+  }
+
+  function sendWrite(reply: Reply, result: { status: string; value?: unknown }, successCode: number): void {
+    if (result.status === "ok") {
+      reply.code(successCode).send(publicInvitation(result.value));
+      return;
+    }
+    const status =
+      result.status === "not_found"
+        ? 404
+        : result.status === "conflict"
+          ? 409
+          : result.status === "invalid"
+            ? 400
+            : 403;
+    const error =
+      result.status === "not_found"
+        ? "not_found"
+        : result.status === "conflict"
+          ? "conflict"
+          : result.status === "invalid"
+            ? "invalid_request"
+            : result.status === "inactive"
+              ? "inactive"
+              : result.status === "expired"
+                ? "expired"
+                : "forbidden";
+    reply.code(status).send({ error });
+  }
+
+  app.get("/agent/sub-agents", async (request, reply) => {
+    const principal = await caller(request, reply);
+    if (!principal) {
+      return;
+    }
+    const selected = membership(principal, request.headers["x-membership-id"], mainAdminRoles);
+    if (selected === "missing") {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (selected === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const listed = await options.branches.listBranches(selected.mainAgentId);
+    reply.code(listed ? 200 : 404).send(listed ?? { error: "not_found" });
+  });
+
+  app.post("/agent/sub-agents", async (request, reply) => {
+    const principal = await caller(request, reply);
+    if (!principal) {
+      return;
+    }
+    const selected = membership(principal, request.headers["x-membership-id"], mainAdminRoles);
+    const key = idempotencyKey(request.headers["idempotency-key"]);
+    const parsed = createSubAgentSchema.safeParse(request.body);
+    if (selected === "missing" || !key || !parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (selected === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const result = await options.branches.createBranch(
+      principal.appUserId,
+      selected.mainAgentId,
+      key,
+      parsed.data,
+    );
+    if (result.status !== "ok") {
+      sendWrite(reply, result, 201);
+      return;
+    }
+    const deliveryStatus = await deliver(options, result.value);
+    reply.code(result.value.replay ? 200 : 201).send({
+      ...result.value.branch,
+      invitationStatus:
+        deliveryStatus === "FAILED"
+          ? "PENDING · FAILED"
+          : deliveryStatus === "SENT"
+            ? "PENDING · SENT"
+            : result.value.branch.invitationStatus,
+      deliveryStatus,
+      replay: result.value.replay,
+    });
+  });
+
+  app.get("/agent/sub-agents/:subAgentId", async (request, reply) => {
+    const principal = await caller(request, reply);
+    if (!principal) {
+      return;
+    }
+    const selected = membership(principal, request.headers["x-membership-id"], mainAdminRoles);
+    const subAgentId = routeId(request.params, "subAgentId");
+    if (selected === "missing" || !subAgentId) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (selected === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const branch = await options.branches.readBranch(selected.mainAgentId, subAgentId);
+    if (!branch) {
+      reply.code(404).send({ error: "not_found" });
+      return;
+    }
+    reply.code(200).send(branch);
+  });
+
+  app.put("/agent/sub-agents/:subAgentId", async (request, reply) => {
+    const principal = await caller(request, reply);
+    if (!principal) {
+      return;
+    }
+    const selected = membership(principal, request.headers["x-membership-id"], mainAdminRoles);
+    const subAgentId = routeId(request.params, "subAgentId");
+    const parsed = updateSubAgentSchema.safeParse(request.body);
+    if (selected === "missing" || !subAgentId || !parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (selected === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    sendWrite(
+      reply,
+      await options.branches.updateBranch(principal.appUserId, selected.mainAgentId, subAgentId, parsed.data),
+      200,
+    );
+  });
+
+  app.post("/agent/sub-agents/:subAgentId/activation", async (request, reply) => {
+    await changeStatus(options, request, reply, "ACTIVE");
+  });
+
+  app.post("/agent/sub-agents/:subAgentId/suspension", async (request, reply) => {
+    await changeStatus(options, request, reply, "SUSPENDED");
+  });
+
+  app.post("/agent/sub-agents/:subAgentId/invitation", async (request, reply) => {
+    const principal = await caller(request, reply);
+    if (!principal) {
+      return;
+    }
+    const selected = membership(principal, request.headers["x-membership-id"], mainAdminRoles);
+    const subAgentId = routeId(request.params, "subAgentId");
+    if (selected === "missing" || !subAgentId) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (selected === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const issued = await options.branches.reissueInvitation(selected.mainAgentId, subAgentId);
+    if (issued.status !== "ok") {
+      sendWrite(reply, issued, 200);
+      return;
+    }
+    const deliveryStatus = await deliver(options, issued.value);
+    const branch = await options.branches.readBranch(selected.mainAgentId, subAgentId);
+    reply.code(200).send({ ...branch, deliveryStatus });
+  });
+
+  app.get("/branch/users", async (request, reply) => {
+    const principal = await caller(request, reply);
+    if (!principal) {
+      return;
+    }
+    const selected = membership(principal, request.headers["x-membership-id"], branchAdminRoles);
+    if (selected === "missing") {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (selected === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const branch = await options.branches.readBranch(selected.mainAgentId, selected.subAgentId);
+    if (!branch) {
+      reply.code(404).send({ error: "not_found" });
+      return;
+    }
+    reply.code(200).send({
+      branchId: branch.id,
+      branchName: branch.name,
+      branchCode: branch.code,
+      staff: branch.staff,
+    });
+  });
+
+  app.post("/branch/users", async (request, reply) => {
+    const principal = await caller(request, reply);
+    if (!principal) {
+      return;
+    }
+    const selected = membership(principal, request.headers["x-membership-id"], branchAdminRoles);
+    const key = idempotencyKey(request.headers["idempotency-key"]);
+    const parsed = createBranchUserSchema.safeParse(request.body);
+    if (selected === "missing" || !key || !parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (selected === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const result = await options.branches.inviteOperator(
+      principal.appUserId,
+      selected.mainAgentId,
+      selected.subAgentId,
+      key,
+      parsed.data,
+    );
+    if (result.status !== "ok") {
+      sendWrite(reply, result, 201);
+      return;
+    }
+    const deliveryStatus = await deliver(options, result.value);
+    reply.code(result.value.replay ? 200 : 201).send({
+      invitationId: result.value.invitationId,
+      email: result.value.email,
+      role: "OPERATOR",
+      branchId: selected.subAgentId,
+      deliveryStatus,
+      replay: result.value.replay,
+    });
+  });
+
+  app.post("/branch/users/:membershipId/disable", async (request, reply) => {
+    const principal = await caller(request, reply);
+    if (!principal) {
+      return;
+    }
+    const selected = membership(principal, request.headers["x-membership-id"], branchAdminRoles);
+    const membershipId = routeId(request.params, "membershipId");
+    if (selected === "missing" || !membershipId) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (selected === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    sendWrite(
+      reply,
+      await options.branches.disableOperator(
+        principal.appUserId,
+        selected.mainAgentId,
+        selected.subAgentId,
+        membershipId,
+      ),
+      200,
+    );
+  });
+
+  app.post("/invitations/accept", async (request, reply) => {
+    const parsed = acceptInvitationSchema.safeParse(request.body);
+    if (!parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    const identity = await options.confirmIdentity(request.headers.authorization);
+    if (identity.status === "unauthorized") {
+      reply.code(401).send({ error: "unauthorized" });
+      return;
+    }
+    if (identity.status === "unconfirmed") {
+      reply.code(403).send({ error: "unconfirmed" });
+      return;
+    }
+    sendWrite(
+      reply,
+      await options.branches.acceptInvitation({
+        authUserId: identity.authUserId,
+        email: identity.email.trim().toLowerCase(),
+        token: parsed.data.token,
+      }),
+      200,
+    );
+  });
+}
+
+async function changeStatus(
+  options: BranchRouteOptions,
+  request: { headers: { authorization?: string; "x-membership-id"?: string | string[] }; params: unknown },
+  reply: Reply,
+  status: "ACTIVE" | "SUSPENDED",
+): Promise<void> {
+  const authenticated = await options.authenticate(request.headers.authorization);
+  if (authenticated.status !== "active") {
+    reply.code(authenticated.status === "unauthorized" ? 401 : 403).send({
+      error: authenticated.status === "unauthorized" ? "unauthorized" : "forbidden",
+    });
+    return;
+  }
+  const value = Array.isArray(request.headers["x-membership-id"])
+    ? request.headers["x-membership-id"][0]
+    : request.headers["x-membership-id"];
+  const selected = authenticated.principal.memberships.find(
+    (item) => item.id === value && (item.role === "MAIN_ADMIN" || item.role === "MAIN_AGENT_ADMIN"),
+  );
+  const subAgentId = routeId(request.params, "subAgentId");
+  if (!value || !subAgentId) {
+    reply.code(400).send({ error: "invalid_request" });
+    return;
+  }
+  if (!selected) {
+    reply.code(403).send({ error: "forbidden" });
+    return;
+  }
+  const result = await options.branches.setBranchStatus(
+    authenticated.principal.appUserId,
+    selected.mainAgentId,
+    subAgentId,
+    status,
+  );
+  if (result.status !== "ok") {
+    reply.code(result.status === "not_found" ? 404 : 403).send({
+      error: result.status === "not_found" ? "not_found" : "forbidden",
+    });
+    return;
+  }
+  reply.code(200).send(result.value);
+}
+
+async function deliver(options: BranchRouteOptions, invitation: IssuedInvitation): Promise<string> {
+  if (!invitation.token) {
+    return invitation.deliveryStatus;
+  }
+  const sent = await options.deliverInvitation({
+    to: invitation.email,
+    agentName: invitation.agentName,
+    token: invitation.token,
+  });
+  return options.branches.recordDelivery(invitation.invitationId, sent.delivered);
+}
+
+function publicInvitation(value: unknown): unknown {
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+  const record = { ...(value as Record<string, unknown>) };
+  delete record.token;
+  return record;
+}
+
+function idempotencyKey(header: string | string[] | undefined): string | undefined {
+  const value = Array.isArray(header) ? header[0] : header;
+  return value && /^[A-Za-z0-9._:-]{8,200}$/.test(value) ? value : undefined;
+}
+
+function routeId(params: unknown, key: string): string | undefined {
+  if (typeof params !== "object" || params === null || !(key in params)) {
+    return undefined;
+  }
+  const value = (params as Record<string, unknown>)[key];
+  return typeof value === "string" && resourceId.test(value) ? value : undefined;
+}
+
+type Reply = { code: (status: number) => { send: (body: unknown) => unknown } };

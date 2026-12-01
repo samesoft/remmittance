@@ -1,34 +1,118 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { apiRequest } from "../lib/api";
+import { canOpenOrganization } from "../lib/staff-session";
 import { useSession } from "../lib/session";
+import { readMembershipId, saveMembershipId } from "../lib/workspace";
 
-const links = [
+const roleLabels: Record<string, string> = {
+  OPERATOR: "Operator",
+  DOCUMENT_REVIEWER: "Document reviewer",
+  MAIN_ADMIN: "Main-agent administrator",
+  MAIN_AGENT_ADMIN: "Main-agent administrator",
+  BRANCH_ADMIN: "Branch administrator",
+  SUB_AGENT_ADMIN: "Branch administrator",
+};
+
+const operatorLinks = [
   ["Desk", "/desk"],
-  ["Serve a customer", "/desk/customers"],
   ["New transfer", "/desk/transfers/new"],
+  ["Customer intake", "/desk/intake"],
   ["Payout", "/desk/payout"],
-  ["Reconciliation", "/desk/reconciliation"],
-  ["Funding", "/desk/funding"],
-  ["Controls", "/desk/controls"],
+  ["Serve a customer", "/desk/customers"],
 ] as const;
+
+type Workplace = {
+  businessName: string;
+  branchName: string;
+  role: string;
+  currencyCode: string | null;
+  currencyExponent: number | null;
+};
 
 export function DeskShell({ children }: { children: ReactNode }) {
   const session = useSession();
-  const roles = session.principal
-    ? [
-        ...session.principal.platformRoles,
-        ...session.principal.memberships.map((membership) => membership.role),
-      ]
-    : [];
+  const memberships = session.principal?.memberships ?? [];
+  const [membershipId, setMembershipId] = useState("");
+  const [workplaces, setWorkplaces] = useState<Record<string, Workplace>>({});
+  const selected = memberships.find((membership) => membership.id === membershipId);
+  const role = selected?.role ?? "";
+
+  useEffect(() => {
+    const saved = readMembershipId();
+    const current = memberships.find((membership) => membership.id === saved);
+    const operator = memberships.find((membership) => membership.role === "OPERATOR");
+    const only = memberships.length === 1 ? memberships[0] : undefined;
+    const next = current?.id ?? operator?.id ?? only?.id ?? "";
+    if (next !== saved) {
+      saveMembershipId(next);
+    }
+    setMembershipId(next);
+  }, [session.principal]);
+
+  useEffect(() => {
+    if (!session.token || memberships.length === 0) {
+      setWorkplaces({});
+      return;
+    }
+    void Promise.all(
+      memberships.map(async (membership) => {
+        const result = await apiRequest<Workplace>("/me/workplace", session.token, {
+          headers: { "x-membership-id": membership.id },
+        });
+        return [membership.id, result.ok ? result.data : null] as const;
+      }),
+    ).then((rows) => {
+      const next: Record<string, Workplace> = {};
+      for (const [id, value] of rows) {
+        if (value) {
+          next[id] = value;
+        }
+      }
+      setWorkplaces(next);
+    });
+  }, [session.token, session.principal]);
+
+  const workplace = workplaces[membershipId];
+  const roleLabel = roleLabels[role] ?? "Signed out";
+  const heading = workplace ? `${workplace.branchName} · ${roleLabel}` : roleLabel;
+  const links: ReadonlyArray<readonly [string, string]> =
+    role === "OPERATOR"
+      ? operatorLinks
+      : role === "DOCUMENT_REVIEWER"
+        ? [
+            ["Desk", "/desk"],
+            ["Customer intake", "/desk/intake"],
+            ["Compliance", "/desk/compliance"],
+          ]
+        : role === "BRANCH_ADMIN" || role === "SUB_AGENT_ADMIN"
+          ? [["Branch users", "/branch/users"]]
+          : role === "MAIN_ADMIN" || role === "MAIN_AGENT_ADMIN"
+            ? [
+                ["Sub-agents", "/agent/sub-agents"],
+                ["Funding", "/desk/funding"],
+                ["Reconciliation", "/desk/reconciliation"],
+                ["Controls", "/desk/controls"],
+                ...(canOpenOrganization(session.principal) ? [["Organization", "/desk/organization"] as const] : []),
+              ]
+            : session.principal?.platformRoles.includes("PLATFORM_ADMIN")
+              ? [["Platform", "/platform/company"]]
+              : session.principal?.platformRoles.includes("PLATFORM_FINANCE")
+                ? [
+                    ["Funding", "/desk/funding"],
+                    ["Reconciliation", "/desk/reconciliation"],
+                    ["Controls", "/desk/controls"],
+                  ]
+                : [];
 
   return (
     <div className="desk">
       <header className="topbar">
         <div>
-          <p className="eyebrow">Operator desk</p>
-          <strong>{roles.length > 0 ? roles.join(" · ") : "Signed out"}</strong>
+          <p className="eyebrow">{workplace?.businessName ?? "Desk"}</p>
+          <strong>{session.token ? heading : "Signed out"}</strong>
         </div>
         <button type="button" onClick={session.signOut}>
           Sign out
@@ -41,6 +125,29 @@ export function DeskShell({ children }: { children: ReactNode }) {
           </Link>
         ))}
       </nav>
+      {memberships.length > 1 ? (
+        <label>
+          Workspace
+          <select
+            value={membershipId}
+            onChange={(event) => {
+              saveMembershipId(event.target.value);
+              setMembershipId(event.target.value);
+            }}
+          >
+            <option value="">Choose a workspace</option>
+            {memberships.map((membership) => {
+              const place = workplaces[membership.id];
+              const label = roleLabels[membership.role] ?? "Workspace";
+              return (
+                <option key={membership.id} value={membership.id}>
+                  {place ? `${place.branchName} · ${label}` : label}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+      ) : null}
       {session.error ? <p className="error">{session.error}</p> : null}
       {children}
     </div>

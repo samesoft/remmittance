@@ -1,10 +1,14 @@
 import { createDatabase } from "@remit/db";
 import { createRequestAuthenticator } from "./authenticate";
+import { createIdentityResolver } from "./identity";
+import { createInvitationMailer } from "./invitation-mail";
 import { readEnv } from "./env";
 import { createScriptedPayoutProvider } from "./payout-provider";
 import { createFixedScanner, createUnavailableScanner } from "./scanner";
 import { buildApp } from "./server";
 import { storageFromEnv } from "./storage";
+import { createFakeWhatsAppSender, createUnavailableWhatsAppSender, createWhatsAppBusinessSender } from "./whatsapp";
+import { createFakeExtractionProvider, createUnavailableExtractionProvider } from "./extraction";
 
 const env = readEnv(process.env);
 const database = createDatabase(env.DATABASE_URL_RUNTIME, {
@@ -14,6 +18,9 @@ const app = buildApp({
   checkDatabase: () => database.check(),
   authenticate: createRequestAuthenticator({
     secret: env.SUPABASE_JWT_SECRET,
+    jwksUrl: env.SUPABASE_URL
+      ? new URL("/auth/v1/.well-known/jwks.json", env.SUPABASE_URL).toString()
+      : undefined,
     loadPrincipal: (authUserId) => database.authorization.loadPrincipal(authUserId),
   }),
   authorization: database.authorization,
@@ -31,6 +38,39 @@ const app = buildApp({
       ? createFixedScanner("clean")
       : createUnavailableScanner(),
   transfers: database.transfers,
+  platform: database.platform,
+  branches: database.branches,
+  funding: database.funding,
+  customerForms: database.customerForms,
+  intakeLinks: database.intakeLinks,
+  documentCapture: database.documentCapture,
+  intakeReview: database.intakeReview,
+  sendingRules: database.sendingRules,
+  compliance: database.compliance,
+  agentLegal: database.agentLegal,
+  agentSetup: database.agentSetup,
+  receiptIssuers: database.receiptIssuers,
+  extraction: env.documentExtraction === "fake" ? createFakeExtractionProvider() : createUnavailableExtractionProvider(),
+  whatsapp:
+    env.whatsappProvider === "whatsapp"
+      ? createWhatsAppBusinessSender({
+          token: env.WHATSAPP_TOKEN ?? "",
+          phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID ?? "",
+        })
+      : env.whatsappProvider === "fake"
+        ? createFakeWhatsAppSender()
+        : createUnavailableWhatsAppSender(),
+  webOrigin: env.WEB_ORIGIN ?? "http://127.0.0.1:3000",
+  nodeEnv: env.NODE_ENV,
+  confirmIdentity: createIdentityResolver({
+    secret: env.SUPABASE_JWT_SECRET,
+    jwksUrl: env.SUPABASE_URL
+      ? new URL("/auth/v1/.well-known/jwks.json", env.SUPABASE_URL).toString()
+      : undefined,
+    supabaseUrl: env.SUPABASE_URL,
+    supabaseKey: env.SUPABASE_SERVICE_ROLE_KEY,
+  }),
+  deliverInvitation: createInvitationMailer(),
   payoutProvider: createScriptedPayoutProvider(
     env.PAYOUT_PROVIDER === "fake" && env.NODE_ENV !== "production" ? "accepted" : "unknown",
   ),

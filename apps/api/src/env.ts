@@ -13,6 +13,11 @@ const envSchema = z
     PAYOUT_CALLBACK_SECRET: z.string().optional(),
     SUPABASE_URL: z.string().optional(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+    WHATSAPP_PROVIDER: z.enum(["off", "fake", "whatsapp"]).optional(),
+    WHATSAPP_TOKEN: z.string().optional(),
+    WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+    WEB_ORIGIN: z.string().optional(),
+    DOCUMENT_EXTRACTION: z.enum(["off", "fake"]).optional(),
   })
   .superRefine((value, context) => {
     if (value.NODE_ENV === "production" && value.CUSTOMER_VERIFIER === "fake") {
@@ -35,6 +40,39 @@ const envSchema = z
         path: ["PAYOUT_PROVIDER"],
         message: "disabled",
       });
+    }
+    const documentExtraction = value.DOCUMENT_EXTRACTION ?? (value.NODE_ENV === "production" ? "off" : "fake");
+    if (value.NODE_ENV === "production" && documentExtraction === "fake") {
+      context.addIssue({
+        code: "custom",
+        path: ["DOCUMENT_EXTRACTION"],
+        message: "disabled",
+      });
+    }
+    const whatsappProvider = value.WHATSAPP_PROVIDER ?? (value.NODE_ENV === "production" ? "off" : "fake");
+    if (value.NODE_ENV === "production" && whatsappProvider === "fake") {
+      context.addIssue({
+        code: "custom",
+        path: ["WHATSAPP_PROVIDER"],
+        message: "disabled",
+      });
+    }
+    if (whatsappProvider === "whatsapp") {
+      const token = value.WHATSAPP_TOKEN ?? "";
+      if (token.length === 0 || token.startsWith("replace-with") || !(value.WHATSAPP_PHONE_NUMBER_ID ?? "").trim()) {
+        context.addIssue({
+          code: "custom",
+          path: ["WHATSAPP_TOKEN"],
+          message: "required",
+        });
+      }
+      if (value.NODE_ENV === "production" && !(value.WEB_ORIGIN ?? "").startsWith("https://")) {
+        context.addIssue({
+          code: "custom",
+          path: ["WEB_ORIGIN"],
+          message: "https_required",
+        });
+      }
     }
     if (value.NODE_ENV === "production") {
       const callbackSecret = value.PAYOUT_CALLBACK_SECRET ?? "";
@@ -65,7 +103,10 @@ const envSchema = z
     }
   });
 
-export type ApiEnv = z.infer<typeof envSchema>;
+export type ApiEnv = z.infer<typeof envSchema> & {
+  whatsappProvider: "off" | "fake" | "whatsapp";
+  documentExtraction: "off" | "fake";
+};
 
 export function readEnv(source: Record<string, string | undefined>): ApiEnv {
   const parsed = envSchema.safeParse({
@@ -80,6 +121,11 @@ export function readEnv(source: Record<string, string | undefined>): ApiEnv {
     PAYOUT_CALLBACK_SECRET: source.PAYOUT_CALLBACK_SECRET,
     SUPABASE_URL: source.SUPABASE_URL,
     SUPABASE_SERVICE_ROLE_KEY: source.SUPABASE_SERVICE_ROLE_KEY,
+    WHATSAPP_PROVIDER: source.WHATSAPP_PROVIDER,
+    WHATSAPP_TOKEN: source.WHATSAPP_TOKEN,
+    WHATSAPP_PHONE_NUMBER_ID: source.WHATSAPP_PHONE_NUMBER_ID,
+    WEB_ORIGIN: source.WEB_ORIGIN,
+    DOCUMENT_EXTRACTION: source.DOCUMENT_EXTRACTION,
   });
 
   if (!parsed.success) {
@@ -94,5 +140,7 @@ export function readEnv(source: Record<string, string | undefined>): ApiEnv {
     );
   }
 
-  return parsed.data;
+  const whatsappProvider = parsed.data.WHATSAPP_PROVIDER ?? (parsed.data.NODE_ENV === "production" ? "off" : "fake");
+  const documentExtraction = parsed.data.DOCUMENT_EXTRACTION ?? (parsed.data.NODE_ENV === "production" ? "off" : "fake");
+  return { ...parsed.data, whatsappProvider, documentExtraction };
 }

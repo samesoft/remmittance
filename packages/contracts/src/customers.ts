@@ -27,6 +27,13 @@ export const mobileChangeSchema = z.object({
   assignedAt: z.string().optional(),
 });
 
+export const servedCustomerQuerySchema = z.object({
+  e164: z.string().trim().regex(/^\+[1-9][0-9]{1,14}$/),
+  membershipId: z.uuid().optional(),
+  operatorId: z.uuid().optional(),
+  customerId: z.uuid().optional(),
+});
+
 export const transferQuerySchema = z.object({
   q: z.string().trim().max(80).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),

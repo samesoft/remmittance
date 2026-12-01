@@ -23,8 +23,18 @@ type History = {
     sourceAmountMinor: number;
     currencyCode: string;
     status: string;
+    notice?: string;
     customerRole: string;
   }>;
+};
+
+type LimitSide = { regional: number | null; individual: number | null; effective: number | null; regionalMode: string };
+type Limits = {
+  notice: string;
+  thresholdMeaning: string;
+  single: LimitSide;
+  monthly: LimitSide;
+  drafts: Array<{ id: string; createdById: string; monthlyAmountMinor: number | null; reason: string }>;
 };
 
 type DocumentRow = {
@@ -51,6 +61,11 @@ export default function CustomerPage() {
   const [phone, setPhone] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [limits, setLimits] = useState<Limits | null>(null);
+  const [limitReason, setLimitReason] = useState("");
+  const [limitMonthly, setLimitMonthly] = useState("");
+  const [limitEffective, setLimitEffective] = useState("");
+  const compliance = session.principal?.platformRoles.includes("PLATFORM_ADMIN") === true;
 
   async function load(search = query) {
     if (!session.token) {
@@ -77,11 +92,44 @@ export default function CustomerPage() {
     if (documentResult.ok) {
       setDocuments(documentResult.data);
     }
+    const limitResult = await apiRequest<Limits>(`/customers/${customerId}/sending-limits`, session.token);
+    setLimits(limitResult.ok ? limitResult.data : null);
   }
 
   useEffect(() => {
     void load("");
   }, [session.token, customerId]);
+
+  async function proposeLimit(): Promise<void> {
+    const result = await apiRequest(`/customers/${customerId}/sending-limits`, session.token, {
+      method: "POST",
+      body: JSON.stringify({
+        singleMode: "NONE",
+        singleAmountMinor: null,
+        monthlyMode: limitMonthly.trim() ? "SET_AMOUNT" : "NONE",
+        monthlyAmountMinor: limitMonthly.trim() ? Number(limitMonthly) : null,
+        reason: limitReason,
+        effectiveOn: limitEffective,
+        expiresOn: null,
+      }),
+    });
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setNotice("Limit proposed. A different platform admin publishes it.");
+    await load();
+  }
+
+  async function publishLimit(limitId: string): Promise<void> {
+    const result = await apiRequest(`/customer-sending-limits/${limitId}/publication`, session.token, { method: "POST" });
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setNotice("Individual limit published.");
+    await load();
+  }
 
   async function addPhone(event: FormEvent) {
     event.preventDefault();
@@ -201,13 +249,78 @@ export default function CustomerPage() {
               <li key={transfer.id}>
                 <Link href={`/desk/transfers/${transfer.id}`}>{transfer.transferReference}</Link>
                 {" · "}
-                {formatMinor(transfer.sourceAmountMinor, transfer.currencyCode)} · {transfer.status} ·{" "}
+                {formatMinor(transfer.sourceAmountMinor, transfer.currencyCode)} · {transfer.notice ?? transfer.status} ·{" "}
                 {transfer.customerRole}
               </li>
             ))}
           </ul>
         </>
       ) : null}
+
+      <section>
+        <h2>Compliance · Individual sending limits</h2>
+        {limits ? (
+          <>
+            <p>{limits.notice}</p>
+            <p>{limits.thresholdMeaning}</p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Check</th>
+                  <th>Regional value</th>
+                  <th>Individual value</th>
+                  <th>Effective value</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Single transfer</td>
+                  <td>{limitText(limits.single)}</td>
+                  <td>{limits.single.individual === null ? "Uses regional policy" : limits.single.individual}</td>
+                  <td>{limitText(limits.single, true)}</td>
+                </tr>
+                <tr>
+                  <td>Calendar month</td>
+                  <td>{limitText(limits.monthly)}</td>
+                  <td>{limits.monthly.individual === null ? "Uses regional policy" : limits.monthly.individual}</td>
+                  <td>{limitText(limits.monthly, true)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </>
+        ) : null}
+        {compliance ? (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void proposeLimit();
+            }}
+          >
+            <p>A customer limit can only tighten the regional policy. Leave a check blank to keep the regional value.</p>
+            <label>
+              Stricter monthly amount in minor units
+              <input value={limitMonthly} onChange={(event) => setLimitMonthly(event.target.value)} inputMode="numeric" />
+            </label>
+            <label>
+              Reason
+              <input value={limitReason} onChange={(event) => setLimitReason(event.target.value)} required />
+            </label>
+            <label>
+              Effective date
+              <input value={limitEffective} onChange={(event) => setLimitEffective(event.target.value)} placeholder="YYYY-MM-DD" required />
+            </label>
+            <button type="submit">Propose limit</button>
+            {limits?.drafts.map((draft) => (
+              <p key={draft.id}>
+                Draft monthly {draft.monthlyAmountMinor ?? "regional"} · {draft.reason}
+                {draft.createdById === session.principal?.appUserId ? null : (
+                  <button type="button" onClick={() => void publishLimit(draft.id)}>Publish</button>
+                )}
+              </p>
+            ))}
+          </form>
+        ) : null}
+      </section>
 
       <form onSubmit={addPhone}>
         <h2>Active mobile number</h2>
@@ -269,4 +382,15 @@ export default function CustomerPage() {
       </ul>
     </section>
   );
+}
+
+function limitText(side: LimitSide, effective = false): string {
+  if (side.regionalMode === "MISSING") {
+    return "Not configured";
+  }
+  const amount = effective ? side.effective : side.regional;
+  if (side.regionalMode === "NO_THRESHOLD" && amount === null) {
+    return "No threshold";
+  }
+  return amount === null ? "No threshold" : String(amount);
 }

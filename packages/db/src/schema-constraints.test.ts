@@ -254,6 +254,116 @@ test("two current owners of one number are rejected", { skip }, async () => {
   );
 });
 
+test("a duplicate branch code in one main agent is rejected", { skip }, async () => {
+  const tenant = "f1111111-1111-4111-8111-111111111111";
+  const caught = await expectSqlState(
+    [
+      {
+        text: `INSERT INTO app.main_agents (id, code, name)
+               VALUES ($1, 'proof-dup', 'Proof Duplicate')`,
+        values: [tenant],
+      },
+      {
+        text: `INSERT INTO app.sub_agents (id, main_agent_id, code, name) VALUES
+               ('f1111111-1111-4111-8111-111111111201', $1, 'desk', 'Desk One'),
+               ('f1111111-1111-4111-8111-111111111202', $1, 'desk', 'Desk Two')`,
+        values: [tenant],
+      },
+    ],
+    ["23505"],
+  );
+  assert.equal(caught.constraint, "sub_agents_main_agent_id_code_key");
+});
+
+test("the same branch code is allowed under another main agent", { skip }, async () => {
+  await withRollback(async (query) => {
+    await query(
+      `INSERT INTO app.main_agents (id, code, name) VALUES
+         ('f2111111-1111-4111-8111-111111111111', 'proof-shared-a', 'Proof Shared A'),
+         ('f2222222-2222-4222-8222-222222222222', 'proof-shared-b', 'Proof Shared B')`,
+    );
+    await query(
+      `INSERT INTO app.sub_agents (id, main_agent_id, code, name) VALUES
+         ('f2111111-1111-4111-8111-111111111201', 'f2111111-1111-4111-8111-111111111111', 'desk', 'Desk A'),
+         ('f2222222-2222-4222-8222-222222222201', 'f2222222-2222-4222-8222-222222222222', 'desk', 'Desk B')`,
+    );
+    const result = await query(
+      `SELECT count(*)::int AS count FROM app.sub_agents WHERE code = 'desk' AND name LIKE 'Desk %'`,
+    );
+    assert.equal(result.rows[0].count, 2);
+  });
+});
+
+test("a membership cannot use a branch from another main agent", { skip }, async () => {
+  const caught = await expectSqlState(
+    [
+      {
+        text: `INSERT INTO app.main_agents (id, code, name) VALUES
+               ('f3111111-1111-4111-8111-111111111111', 'proof-scope-a', 'Proof Scope A'),
+               ('f3222222-2222-4222-8222-222222222222', 'proof-scope-b', 'Proof Scope B')`,
+      },
+      {
+        text: `INSERT INTO app.sub_agents (id, main_agent_id, code, name)
+               VALUES (
+                 'f3222222-2222-4222-8222-222222222201',
+                 'f3222222-2222-4222-8222-222222222222',
+                 'foreign',
+                 'Foreign Desk'
+               )`,
+      },
+      {
+        text: `INSERT INTO app.app_users (id, auth_user_id, display_name)
+               VALUES (
+                 'f3111111-1111-4111-8111-111111111301',
+                 'f3111111-1111-4111-8111-111111111311',
+                 'Scope Operator'
+               )`,
+      },
+      {
+        text: `INSERT INTO app.memberships
+                 (id, main_agent_id, sub_agent_id, app_user_id, role)
+               VALUES (
+                 'f3111111-1111-4111-8111-111111111401',
+                 'f3111111-1111-4111-8111-111111111111',
+                 'f3222222-2222-4222-8222-222222222201',
+                 'f3111111-1111-4111-8111-111111111301',
+                 'OPERATOR'
+               )`,
+      },
+    ],
+    ["23503"],
+  );
+  assert.equal(caught.constraint, "memberships_sub_agent_id_main_agent_id_fkey");
+});
+
+test("a branch cannot move to another main agent", { skip }, async () => {
+  const caught = await expectSqlState(
+    [
+      {
+        text: `INSERT INTO app.main_agents (id, code, name) VALUES
+               ('f4111111-1111-4111-8111-111111111111', 'proof-move-a', 'Proof Move A'),
+               ('f4222222-2222-4222-8222-222222222222', 'proof-move-b', 'Proof Move B')`,
+      },
+      {
+        text: `INSERT INTO app.sub_agents (id, main_agent_id, code, name)
+               VALUES (
+                 'f4111111-1111-4111-8111-111111111201',
+                 'f4111111-1111-4111-8111-111111111111',
+                 'stay',
+                 'Stay Desk'
+               )`,
+      },
+      {
+        text: `UPDATE app.sub_agents
+               SET main_agent_id = 'f4222222-2222-4222-8222-222222222222'
+               WHERE id = 'f4111111-1111-4111-8111-111111111201'`,
+      },
+    ],
+    ["23514"],
+  );
+  assert.equal(typeof caught.code, "string");
+});
+
 test("the runtime role cannot insert a platform grant", { skip }, async () => {
   await expectSqlState(
     [

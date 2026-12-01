@@ -4,18 +4,47 @@ import {
 } from "@remit/contracts";
 import type {
   AuthorizationRepository,
+  BranchAdminRepository,
+  FundingSetupRepository,
+  CustomerFormRepository,
+  IntakeLinkRepository,
+  DocumentCaptureRepository,
+  IntakeReviewRepository,
+  SendingRulesRepository,
+  AgentLegalRepository,
+  AgentSetupRepository,
+  ReceiptIssuerRepository,
+  ComplianceRepository,
   CustomerRepository,
   DocumentRepository,
   ControlRepository,
   FinanceRepository,
+  PlatformRepository,
   TransferRepository,
 } from "@remit/db";
 import Fastify, { type FastifyInstance } from "fastify";
+import type { Writable } from "node:stream";
 import { registerAccessRoutes } from "./access-routes";
+import { registerBranchRoutes } from "./branch-routes";
+import type { ConfirmedIdentity } from "./identity";
 import { registerControlRoutes } from "./control-routes";
 import { registerCustomerRoutes } from "./customer-routes";
 import { registerDocumentRoutes } from "./document-routes";
 import { registerFinanceRoutes } from "./finance-routes";
+import { registerCustomerFormRoutes } from "./customer-form-routes";
+import { registerIntakeLinkRoutes } from "./intake-link-routes";
+import { prepareIntakeSubmit, registerDocumentCaptureRoutes } from "./document-capture-routes";
+import { registerIntakeReviewRoutes } from "./intake-review-routes";
+import { registerSendingRuleRoutes } from "./sending-rule-routes";
+import { registerAgentLegalRoutes } from "./agent-legal-routes";
+import { registerAgentSetupRoutes } from "./agent-setup-routes";
+import { registerReceiptIssuerRoutes } from "./receipt-issuer-routes";
+import { registerComplianceRoutes } from "./compliance-routes";
+import type { WhatsAppSender } from "./whatsapp";
+import type { DocumentExtractionProvider } from "./extraction";
+import { registerFundingSetupRoutes } from "./funding-setup-routes";
+import type { InvitationDelivery } from "./invitation-mail";
+import { registerPlatformRoutes } from "./platform-routes";
 import { registerTransferRoutes } from "./transfer-routes";
 import type { Authenticated } from "./authenticate";
 import type { PayoutProvider } from "./payout-provider";
@@ -24,7 +53,7 @@ import type { ObjectStorage } from "./storage";
 
 export type BuildAppOptions = {
   checkDatabase: () => Promise<boolean>;
-  logger?: boolean;
+  logger?: boolean | { level?: string; stream?: Writable };
   authenticate?: (authorizationHeader: string | undefined) => Promise<Authenticated>;
   authorization?: AuthorizationRepository;
   customers?: CustomerRepository;
@@ -34,6 +63,24 @@ export type BuildAppOptions = {
   storage?: ObjectStorage;
   scanner?: DocumentScanner;
   transfers?: TransferRepository;
+  platform?: PlatformRepository;
+  branches?: BranchAdminRepository;
+  funding?: FundingSetupRepository;
+  customerForms?: CustomerFormRepository;
+  intakeLinks?: IntakeLinkRepository;
+  documentCapture?: DocumentCaptureRepository;
+  intakeReview?: IntakeReviewRepository;
+  sendingRules?: SendingRulesRepository;
+  compliance?: ComplianceRepository;
+  agentLegal?: AgentLegalRepository;
+  agentSetup?: AgentSetupRepository;
+  receiptIssuers?: ReceiptIssuerRepository;
+  extraction?: DocumentExtractionProvider;
+  whatsapp?: WhatsAppSender;
+  webOrigin?: string;
+  nodeEnv?: string;
+  confirmIdentity?: (authorizationHeader: string | undefined) => Promise<ConfirmedIdentity>;
+  deliverInvitation?: InvitationDelivery;
   payoutProvider?: PayoutProvider;
   callbackSecret?: string;
   fakeVerifierEnabled?: boolean;
@@ -49,9 +96,25 @@ function browserOrigin(origin: string | undefined): string | undefined {
   return /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin) ? origin : undefined;
 }
 
+export function redactIntakeUrl(url: string): string {
+  return url.replace(/([?#&](?:token|secret)=)[^&#\s]*/gi, "$1[redacted]");
+}
+
 export function buildApp(options: BuildAppOptions): FastifyInstance {
+  const logging = options.logger === false || options.logger === undefined
+    ? false
+    : {
+        level: options.logger === true ? "info" : options.logger.level ?? "info",
+        ...(options.logger === true || !options.logger.stream ? {} : { stream: options.logger.stream }),
+        serializers: {
+          req(request: { method: string; url: string }) {
+            return { method: request.method, url: redactIntakeUrl(request.url) };
+          },
+        },
+      };
   const app = Fastify({
-    logger: options.logger ?? false,
+    logger: logging,
+    disableRequestLogging: false,
   });
 
   app.setErrorHandler((_error, _request, reply) => {
@@ -65,7 +128,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       reply.header("Vary", "Origin");
       reply.header(
         "Access-Control-Allow-Headers",
-        "authorization, content-type, idempotency-key, upload-token",
+        "authorization, content-type, idempotency-key, upload-token, x-membership-id, x-intake-token",
       );
       reply.header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
     }
@@ -136,6 +199,114 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       transfers: options.transfers,
       payoutProvider: options.payoutProvider,
       callbackSecret: options.callbackSecret,
+    });
+  }
+
+  if (options.authenticate && options.branches && options.confirmIdentity) {
+    registerBranchRoutes(app, {
+      authenticate: options.authenticate,
+      confirmIdentity: options.confirmIdentity,
+      branches: options.branches,
+      deliverInvitation: options.deliverInvitation ?? (async () => ({ delivered: false })),
+    });
+  }
+
+  if (options.authenticate && options.funding) {
+    registerFundingSetupRoutes(app, {
+      authenticate: options.authenticate,
+      funding: options.funding,
+    });
+  }
+
+  const prepareSubmit = options.documentCapture
+    ? (intakeId: string, body: { confirmNames?: boolean; firstName?: string | null; lastName?: string | null; answers?: Record<string, string> }) =>
+      prepareIntakeSubmit(options.documentCapture as DocumentCaptureRepository, intakeId, body)
+    : undefined;
+
+  if (options.authenticate && options.customerForms) {
+    registerCustomerFormRoutes(app, {
+      authenticate: options.authenticate,
+      forms: options.customerForms,
+      prepareSubmit,
+    });
+  }
+
+  if (options.authenticate && options.intakeLinks && options.whatsapp) {
+    registerIntakeLinkRoutes(app, {
+      authenticate: options.authenticate,
+      links: options.intakeLinks,
+      whatsapp: options.whatsapp,
+      webOrigin: options.webOrigin ?? "http://127.0.0.1:3000",
+      nodeEnv: options.nodeEnv,
+      prepareSubmit,
+    });
+  }
+
+  if (options.authenticate && options.sendingRules) {
+    registerSendingRuleRoutes(app, {
+      authenticate: options.authenticate,
+      sendingRules: options.sendingRules,
+    });
+  }
+
+  if (options.authenticate && options.agentLegal) {
+    registerAgentLegalRoutes(app, {
+      authenticate: options.authenticate,
+      agentLegal: options.agentLegal,
+    });
+  }
+
+  if (options.authenticate && options.receiptIssuers) {
+    registerReceiptIssuerRoutes(app, {
+      authenticate: options.authenticate,
+      receiptIssuers: options.receiptIssuers,
+    });
+  }
+
+  if (options.authenticate && options.agentSetup) {
+    registerAgentSetupRoutes(app, {
+      authenticate: options.authenticate,
+      agentSetup: options.agentSetup,
+      storage: options.storage,
+      scanner: options.scanner,
+    });
+  }
+
+  if (options.authenticate && options.compliance) {
+    registerComplianceRoutes(app, {
+      authenticate: options.authenticate,
+      compliance: options.compliance,
+    });
+  }
+
+  if (options.authenticate && options.intakeReview) {
+    registerIntakeReviewRoutes(app, {
+      authenticate: options.authenticate,
+      review: options.intakeReview,
+      storage: options.storage,
+      links: options.intakeLinks,
+      whatsapp: options.whatsapp,
+      webOrigin: options.webOrigin,
+      nodeEnv: options.nodeEnv,
+    });
+  }
+
+  if (options.authenticate && options.intakeLinks && options.documentCapture && options.extraction && options.storage && options.scanner) {
+    registerDocumentCaptureRoutes(app, {
+      authenticate: options.authenticate,
+      links: options.intakeLinks,
+      captures: options.documentCapture,
+      extraction: options.extraction,
+      storage: options.storage,
+      scanner: options.scanner,
+    });
+  }
+
+  if (options.authenticate && options.platform) {
+    registerPlatformRoutes(app, {
+      authenticate: options.authenticate,
+      platform: options.platform,
+      deliverInvitation: options.deliverInvitation ?? (async () => ({ delivered: false })),
     });
   }
 

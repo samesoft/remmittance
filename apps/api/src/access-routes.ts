@@ -1,9 +1,13 @@
 import {
+  branchListSchema,
   createBranchSchema,
   handledTransfersResponseSchema,
+  mainAgentListSchema,
   moneyAmountSchema,
+  operatorListSchema,
   principalResponseSchema,
   provisionMainAgentSchema,
+  seatMainAdminSchema,
   sessionQuerySchema,
   staffGrantSchema,
 } from "@remit/contracts";
@@ -65,7 +69,7 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
     if (!caller) {
       return;
     }
-    if (!caller.platformRoles.includes("PLATFORM_FINANCE")) {
+    if (!canManageMainAgents(caller)) {
       reply.code(403).send({ error: "forbidden" });
       return;
     }
@@ -82,7 +86,7 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
     if (!caller) {
       return;
     }
-    if (!caller.platformRoles.includes("PLATFORM_FINANCE")) {
+    if (!canManageMainAgents(caller)) {
       reply.code(403).send({ error: "forbidden" });
       return;
     }
@@ -92,6 +96,86 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
       return;
     }
     sendWrite(reply, await options.authorization.deactivateMainAgent(mainAgentId), 200);
+  });
+
+  app.get("/main-agents", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    if (!canManageMainAgents(caller)) {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const mainAgents = await options.authorization.listMainAgents();
+    reply.code(200).send(mainAgentListSchema.parse({ mainAgents }));
+  });
+
+  app.post("/main-agents/:mainAgentId/main-administrators", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    if (!canManageMainAgents(caller)) {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const mainAgentId = routeId(request.params, "mainAgentId");
+    const parsed = seatMainAdminSchema.safeParse(request.body);
+    if (!mainAgentId || !parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    sendWrite(
+      reply,
+      await options.authorization.seatMainAdmin({
+        mainAgentId,
+        authUserId: parsed.data.authUserId,
+        displayName: parsed.data.displayName,
+        branchCode: parsed.data.branchCode,
+        branchName: parsed.data.branchName,
+      }),
+      201,
+    );
+  });
+
+  app.get("/branches", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const mainAgentIds = [
+      ...new Set(
+        caller.memberships
+          .filter((membership) => membership.role === "MAIN_ADMIN")
+          .map((membership) => membership.mainAgentId),
+      ),
+    ];
+    if (mainAgentIds.length === 0) {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const branches = await options.authorization.listBranches(mainAgentIds);
+    reply.code(200).send(branchListSchema.parse({ branches }));
+  });
+
+  app.get("/branches/:subAgentId/operators", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const subAgentId = routeId(request.params, "subAgentId");
+    if (!subAgentId) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    const branch = branchAdminScope(caller, subAgentId);
+    if (!branch) {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const operators = await options.authorization.listOperators(branch.mainAgentId, branch.subAgentId);
+    reply.code(200).send(operatorListSchema.parse({ operators }));
   });
 
   app.put("/main-agents/:mainAgentId/funding-facility", async (request, reply) => {
@@ -134,7 +218,11 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
     if (!caller) {
       return;
     }
-    if (!caller.memberships.some((membership) => membership.role === "MAIN_ADMIN")) {
+    if (
+      !caller.memberships.some(
+        (membership) => membership.role === "MAIN_ADMIN" || membership.role === "MAIN_AGENT_ADMIN",
+      )
+    ) {
       reply.code(403).send({ error: "forbidden" });
       return;
     }
@@ -165,7 +253,11 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
     if (!caller) {
       return;
     }
-    if (!caller.memberships.some((membership) => membership.role === "BRANCH_ADMIN")) {
+    if (
+      !caller.memberships.some(
+        (membership) => membership.role === "BRANCH_ADMIN" || membership.role === "SUB_AGENT_ADMIN",
+      )
+    ) {
       reply.code(403).send({ error: "forbidden" });
       return;
     }
@@ -190,6 +282,34 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
         membershipId,
         amountMinor: BigInt(parsed.data.amountMinor),
         currencyCode: parsed.data.currencyCode,
+      }),
+      200,
+    );
+  });
+
+  app.post("/memberships/:membershipId/operator-limit/removal", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    if (
+      !caller.memberships.some(
+        (membership) => membership.role === "BRANCH_ADMIN" || membership.role === "SUB_AGENT_ADMIN",
+      )
+    ) {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const membershipId = routeId(request.params, "membershipId");
+    if (!membershipId) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    sendWrite(
+      reply,
+      await options.authorization.clearOperatorCap({
+        actorUserId: caller.appUserId,
+        membershipId,
       }),
       200,
     );
@@ -437,6 +557,30 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
     reply.code(200).send(principalResponseSchema.parse(caller));
   });
 
+  app.get("/me/workplace", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const header = request.headers["x-membership-id"];
+    const membershipValue = Array.isArray(header) ? header[0] : header;
+    const membershipId =
+      typeof membershipValue === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(membershipValue)
+        ? membershipValue
+        : undefined;
+    if (!membershipId || !caller.memberships.some((membership) => membership.id === membershipId)) {
+      reply.code(membershipId ? 403 : 400).send({ error: membershipId ? "forbidden" : "invalid_request" });
+      return;
+    }
+    const workplace = await options.authorization.readWorkplace(caller.appUserId, membershipId);
+    if (!workplace) {
+      reply.code(404).send({ error: "not_found" });
+      return;
+    }
+    reply.code(200).send(workplace);
+  });
+
   app.get("/me/transfers", async (request, reply) => {
     const caller = await principal(request, reply);
     if (!caller) {
@@ -483,6 +627,13 @@ function routeId(params: unknown, key: string): string | undefined {
 
 const sessionId =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function canManageMainAgents(caller: Principal): boolean {
+  return (
+    caller.platformRoles.includes("PLATFORM_ADMIN") ||
+    caller.platformRoles.includes("PLATFORM_FINANCE")
+  );
+}
 
 function mainAdminTenant(caller: Principal, requested: string | undefined): string | undefined {
   const tenants = [

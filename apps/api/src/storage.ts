@@ -4,6 +4,7 @@ export const finalBucket = "customer-documents-final";
 export type ObjectStorage = {
   put: (bucket: string, key: string, bytes: Buffer, contentType: string) => Promise<void>;
   read: (bucket: string, key: string) => Promise<Buffer | null>;
+  delete: (bucket: string, key: string) => Promise<void>;
   denyDirect: (bucket: string, key: string) => { allowed: false };
 };
 
@@ -22,6 +23,9 @@ export function createPrivateMemoryStorage(): ObjectStorage {
     async read(bucket, key) {
       const stored = objects.get(id(bucket, key));
       return stored ? Buffer.from(stored.bytes) : null;
+    },
+    async delete(bucket, key) {
+      objects.delete(id(bucket, key));
     },
     denyDirect() {
       return { allowed: false };
@@ -64,6 +68,9 @@ export function createSupabaseStorage(url: string, serviceRoleKey: string): Obje
         return null;
       }
       return Buffer.from(await response.arrayBuffer());
+    },
+    async delete(bucket, key) {
+      await request("DELETE", bucket, key);
     },
     denyDirect() {
       return { allowed: false };

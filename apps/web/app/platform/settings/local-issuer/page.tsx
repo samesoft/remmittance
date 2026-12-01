@@ -1,0 +1,259 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { apiRequest } from "../../../lib/api";
+import { useSession } from "../../../lib/session";
+import { Button, InlineAlert, PageHeader, StatusBadge } from "../../../ui/components";
+import { FormPage } from "../../../ui/patterns";
+import { entryPreview } from "../../../ui/preview-principals";
+import { statusTone } from "../../../ui/status";
+
+type Outlet = {
+  id: string;
+  name: string;
+  mainAgentId: string;
+  mainAgentName: string;
+  legalRelationship: string | null;
+};
+
+type Version = {
+  id: string;
+  outletSubAgentId: string;
+  receiptType: "SEND" | "PAYOUT";
+  issuerSubAgentId: string | null;
+  versionNumber: number;
+  status: string;
+  showLegalName: boolean;
+  showTradingName: boolean;
+  showIssuerAddress: boolean;
+  showOutletName: boolean;
+  showOutletAddress: boolean;
+  registrationCodes: string[];
+  notice: string | null;
+};
+
+type Preview = {
+  outcome: string;
+  display?: { lines?: string[] };
+};
+
+export default function LocalIssuerPage() {
+  const session = useSession();
+  const admin = session.principal?.platformRoles.includes("PLATFORM_ADMIN") === true;
+  const [outlets, setOutlets] = useState<Outlet[]>([]);
+  const [versions, setVersions] = useState<Version[]>([]);
+  const [outletId, setOutletId] = useState("");
+  const [receiptType, setReceiptType] = useState<"SEND" | "PAYOUT">("SEND");
+  const [issuerSubAgentId, setIssuerSubAgentId] = useState("");
+  const [showLegalName, setShowLegalName] = useState(true);
+  const [showTradingName, setShowTradingName] = useState(false);
+  const [showIssuerAddress, setShowIssuerAddress] = useState(false);
+  const [showOutletName, setShowOutletName] = useState(true);
+  const [showOutletAddress, setShowOutletAddress] = useState(false);
+  const [registrationCodes, setRegistrationCodes] = useState("");
+  const [notice, setNotice] = useState("");
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [error, setError] = useState("");
+
+  const selected = outlets.find((outlet) => outlet.id === outletId);
+  const issuerChoices = outlets.filter((outlet) => outlet.mainAgentId === selected?.mainAgentId);
+
+  function loadOutlets(): void {
+    if (entryPreview || !session.token || !admin) {
+      return;
+    }
+    void apiRequest<Outlet[]>("/receipt-issuer-outlets", session.token).then((result) => {
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setOutlets(result.data);
+      setError("");
+    });
+  }
+
+  function loadVersions(nextOutletId: string): void {
+    if (!session.token || !admin || !nextOutletId) {
+      setVersions([]);
+      return;
+    }
+    void apiRequest<Version[]>(`/receipt-issuers?outletId=${nextOutletId}`, session.token).then((result) => {
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setVersions(result.data);
+      setError("");
+    });
+  }
+
+  useEffect(() => {
+    loadOutlets();
+  }, [session.token, admin]);
+
+  useEffect(() => {
+    loadVersions(outletId);
+  }, [session.token, admin, outletId]);
+
+  async function createDraft(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setPreview(null);
+    const codes = registrationCodes
+      .split(",")
+      .map((code) => code.trim())
+      .filter((code) => code.length > 0);
+    const result = await apiRequest<Version[]>("/receipt-issuers", session.token, {
+      method: "POST",
+      body: JSON.stringify({
+        outletSubAgentId: outletId,
+        receiptType,
+        issuerSubAgentId: issuerSubAgentId || null,
+        showLegalName,
+        showTradingName,
+        showIssuerAddress,
+        showOutletName,
+        showOutletAddress,
+        registrationCodes: codes,
+        notice: notice.trim() || null,
+      }),
+    });
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setVersions(result.data);
+    setError("");
+  }
+
+  async function showPreview(versionId: string): Promise<void> {
+    const result = await apiRequest<Preview>(`/receipt-issuers/${versionId}/preview`, session.token);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setPreview(result.data);
+    setError("");
+  }
+
+  async function publish(versionId: string): Promise<void> {
+    const result = await apiRequest<Version[]>(`/receipt-issuers/${versionId}/publication`, session.token, {
+      method: "POST",
+    });
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setVersions(result.data);
+    setError("");
+  }
+
+  return (
+    <FormPage
+      header={
+        <PageHeader
+          title="Local issuer & printing"
+          description="The legal issuer is chosen for this outlet and receipt type. The serving outlet stays separate. A receipt uses the approved profile fields selected here. This screen configures printing. It does not render a receipt."
+        />
+      }
+    >
+      <form className="ui-form" onSubmit={(event) => void createDraft(event)}>
+        <label>
+          Serving outlet
+          <select value={outletId} onChange={(event) => setOutletId(event.target.value)} required>
+            <option value="">Select an outlet</option>
+            {outlets.map((outlet) => (
+              <option key={outlet.id} value={outlet.id}>
+                {outlet.mainAgentName} · {outlet.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Receipt type
+          <select value={receiptType} onChange={(event) => setReceiptType(event.target.value as "SEND" | "PAYOUT")}>
+            <option value="SEND">Send</option>
+            <option value="PAYOUT">Payout</option>
+          </select>
+        </label>
+        <label>
+          Legal issuer
+          <select value={issuerSubAgentId} onChange={(event) => setIssuerSubAgentId(event.target.value)}>
+            <option value="">Main agent legal entity</option>
+            {issuerChoices.map((outlet) => (
+              <option key={outlet.id} value={outlet.id}>
+                {outlet.name}
+                {outlet.legalRelationship ? ` · ${outlet.legalRelationship}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <input type="checkbox" checked={showLegalName} onChange={(event) => setShowLegalName(event.target.checked)} />
+          Legal name
+        </label>
+        <label>
+          <input type="checkbox" checked={showTradingName} onChange={(event) => setShowTradingName(event.target.checked)} />
+          Trading name
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={showIssuerAddress}
+            onChange={(event) => setShowIssuerAddress(event.target.checked)}
+          />
+          Issuer address
+        </label>
+        <label>
+          <input type="checkbox" checked={showOutletName} onChange={(event) => setShowOutletName(event.target.checked)} />
+          Serving outlet name
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={showOutletAddress}
+            onChange={(event) => setShowOutletAddress(event.target.checked)}
+          />
+          Serving outlet address
+        </label>
+        <label>
+          Public registration codes
+          <input
+            value={registrationCodes}
+            onChange={(event) => setRegistrationCodes(event.target.value)}
+            placeholder="BUSINESS_REGISTRATION"
+          />
+        </label>
+        <label>
+          Notice
+          <input value={notice} onChange={(event) => setNotice(event.target.value)} />
+        </label>
+        <Button type="submit">Save draft</Button>
+      </form>
+      {versions.map((version) => (
+        <p key={version.id}>
+          {version.receiptType} v{version.versionNumber} · <StatusBadge tone={statusTone(version.status)}>{version.status}</StatusBadge>
+          {" · "}
+          <Button variant="secondary" onClick={() => void showPreview(version.id)}>
+            Preview
+          </Button>
+          {version.status === "DRAFT" ? (
+            <Button onClick={() => void publish(version.id)}>
+              Publish
+            </Button>
+          ) : null}
+        </p>
+      ))}
+      {preview ? (
+        <div>
+          <h2>Preview</h2>
+          {preview.outcome === "ready" ? (
+            <pre>{preview.display?.lines?.join("\n")}</pre>
+          ) : (
+            <p className="error">The designated issuer has no approved legal profile.</p>
+          )}
+        </div>
+      ) : null}
+      {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+    </FormPage>
+  );
+}

@@ -7,7 +7,7 @@
     "dev": "node --env-file=.env --watch --import tsx src/index.ts",
     "start": "node --env-file=.env --import tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/env.test.ts src/server.test.ts src/authenticate.test.ts src/documents.test.ts src/authorization.integration.test.ts src/customer.integration.test.ts src/finance.integration.test.ts src/document.integration.test.ts src/transfer.integration.test.ts src/control.integration.test.ts"
+    "test": "tsx --test src/env.test.ts src/server.test.ts src/authenticate.test.ts src/documents.test.ts src/authorization.integration.test.ts src/customer.integration.test.ts src/finance.integration.test.ts src/document.integration.test.ts src/transfer.integration.test.ts src/control.integration.test.ts src/platform.integration.test.ts src/branch.integration.test.ts src/funding-setup.integration.test.ts src/customer-form.integration.test.ts src/intake-link.integration.test.ts src/document-capture.integration.test.ts src/intake-approval.integration.test.ts src/sending-rules.integration.test.ts src/sender-limits.integration.test.ts src/compliance-review.integration.test.ts src/agent-legal.integration.test.ts src/agent-setup.integration.test.ts src/receipt-issuer.integration.test.ts"
   },
   "dependencies": {
     "@remit/contracts": "workspace:*",

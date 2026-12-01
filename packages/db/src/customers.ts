@@ -11,11 +11,13 @@ export type VisibleTransfer = {
   currencyCode: string;
   status: string;
   customerRole: "sender" | "receiver";
+  notice?: string;
 };
 
 export type TransferReceipt = VisibleTransfer & {
   senderName: string;
   receiverName: string;
+  businessName: string | null;
 };
 
 export type CustomerProfile = {
@@ -24,6 +26,18 @@ export type CustomerProfile = {
   givenName: string;
   familyName: string;
   activeContact: string | null;
+};
+
+export type ServedParty = {
+  customerId: string;
+  givenName: string;
+  familyName: string;
+  mobile: string | null;
+};
+
+export type ServedCustomerLookup = {
+  customer: ServedParty;
+  receivers: ServedParty[];
 };
 
 export type TransferPage = {
@@ -86,6 +100,9 @@ export type CustomerRepository = {
   getCustomerProfile(
     input: OperatorScope & { customerId: string },
   ): Promise<WriteResult<CustomerProfile>>;
+  lookupServedCustomer(
+    input: OperatorScope & { e164: string },
+  ): Promise<WriteResult<ServedCustomerLookup>>;
   listVisibleTransfers(
     input: OperatorScope & {
       customerId: string;
@@ -322,6 +339,84 @@ export function createCustomers(prisma: PrismaClient): CustomerRepository {
       });
     },
 
+    async lookupServedCustomer(input) {
+      if (!e164Pattern.test(input.e164)) {
+        return { status: "invalid" };
+      }
+      const operator = await loadOperator(prisma, input);
+      if (operator.status !== "ok") {
+        return operator;
+      }
+      const owners = await prisma.$queryRaw<
+        Array<{ id: string; given_name: string; family_name: string; e164: string }>
+      >`
+        SELECT c.id, c.given_name, c.family_name, a.e164
+        FROM app.customer_mobile_assignments a
+        JOIN app.customers c
+          ON c.id = a.customer_id AND c.main_agent_id = a.main_agent_id
+        WHERE a.main_agent_id = ${input.mainAgentId}::uuid
+          AND a.e164 = ${input.e164}
+          AND a.ended_at IS NULL
+        LIMIT 1
+      `;
+      const owner = owners[0];
+      if (!owner) {
+        return { status: "not_found" };
+      }
+      const served = await canServe(prisma, input.membershipId, input.mainAgentId, owner.id);
+      if (!served) {
+        return { status: "not_found" };
+      }
+      const receivers = await prisma.$queryRaw<
+        Array<{ id: string; given_name: string; family_name: string; mobile: string | null }>
+      >`
+        SELECT DISTINCT ON (receiver.id)
+               receiver.id,
+               receiver.given_name,
+               receiver.family_name,
+               mobile.e164 AS mobile
+        FROM app.remittances r
+        JOIN app.remittance_agent_participations p
+          ON p.remittance_id = r.id
+         AND p.main_agent_id = r.main_agent_id
+         AND p.membership_id = ${input.membershipId}::uuid
+         AND p.side = 'SEND'
+        JOIN app.customers receiver
+          ON receiver.id = r.receiver_customer_id
+         AND receiver.main_agent_id = r.main_agent_id
+        LEFT JOIN app.customer_mobile_assignments mobile
+          ON mobile.customer_id = receiver.id
+         AND mobile.main_agent_id = receiver.main_agent_id
+         AND mobile.is_active_contact = true
+         AND mobile.ended_at IS NULL
+        WHERE r.main_agent_id = ${input.mainAgentId}::uuid
+          AND r.sender_customer_id = ${owner.id}::uuid
+          AND receiver.id <> ${owner.id}::uuid
+        ORDER BY receiver.id
+      `;
+      return {
+        status: "ok",
+        value: {
+          customer: {
+            customerId: owner.id,
+            givenName: owner.given_name,
+            familyName: owner.family_name,
+            mobile: owner.e164,
+          },
+          receivers: receivers
+            .map((row) => ({
+              customerId: row.id,
+              givenName: row.given_name,
+              familyName: row.family_name,
+              mobile: row.mobile,
+            }))
+            .sort((left, right) =>
+              `${left.familyName} ${left.givenName}`.localeCompare(`${right.familyName} ${right.givenName}`),
+            ),
+        },
+      };
+    },
+
     async getCustomerProfile(input) {
       const served = await canServe(prisma, input.membershipId, input.mainAgentId, input.customerId);
       if (!served) {
@@ -395,10 +490,18 @@ export function createCustomers(prisma: PrismaClient): CustomerRepository {
                COALESCE(r.receiver_given_name, receiver.given_name) AS receiver_given_name,
                COALESCE(r.receiver_family_name, receiver.family_name) AS receiver_family_name,
                r.sender_customer_id,
-               r.receiver_customer_id
+               r.receiver_customer_id,
+               CASE
+                 WHEN i.id IS NOT NULL THEN i.snapshot->>'legalName'
+                 ELSE app.agent_receipt_business_name(r.main_agent_id, p.sub_agent_id)
+               END AS business_name
         FROM app.remittances r
         JOIN app.remittance_agent_participations p
           ON p.remittance_id = r.id AND p.main_agent_id = r.main_agent_id
+        LEFT JOIN app.transfer_receipt_issues i
+          ON i.remittance_id = r.id
+         AND i.main_agent_id = r.main_agent_id
+         AND i.receipt_type = p.side::text
         JOIN app.customers sender
           ON sender.id = r.sender_customer_id AND sender.main_agent_id = r.main_agent_id
         JOIN app.customers receiver
@@ -661,13 +764,20 @@ async function loadVisible(
   }));
 }
 
-type ReceiptRow = TransferRow & {
+type ReceiptRow = {
+  id: string;
+  transfer_reference: string;
+  source_amount_minor: bigint;
+  currency_code: string;
+  status: string;
+  customer_role: "sender" | "receiver";
   sender_given_name: string;
   sender_family_name: string;
   receiver_given_name: string;
   receiver_family_name: string;
   sender_customer_id: string;
   receiver_customer_id: string;
+  business_name: string | null;
 };
 
 function roleMatchesCustomer(row: ReceiptRow, customerId: string): boolean {
@@ -677,9 +787,24 @@ function roleMatchesCustomer(row: ReceiptRow, customerId: string): boolean {
   );
 }
 
-function toReceipt(row: ReceiptRow): TransferReceipt {
+function presentTransfer(row: { id: string; transfer_reference: string; source_amount_minor: bigint; currency_code: string; status: string; customer_role: "sender" | "receiver" }): VisibleTransfer {
   return {
     id: row.id,
+    transferReference: row.transfer_reference,
+    sourceAmountMinor: Number(row.source_amount_minor),
+    currencyCode: row.currency_code.trim(),
+    status: row.status,
+    customerRole: row.customer_role,
+    ...(row.status === "PENDING_COMPLIANCE" ? { notice: "Pending compliance review" } : {}),
+  };
+}
+
+function toReceipt(row: ReceiptRow): TransferReceipt {
+  return {
+    ...presentTransfer(row),
+    senderName: `${row.sender_given_name} ${row.sender_family_name}`,
+    receiverName: `${row.receiver_given_name} ${row.receiver_family_name}`,
+    businessName: row.business_name,
     transferReference: row.transfer_reference,
     sourceAmountMinor: Number(row.source_amount_minor),
     currencyCode: row.currency_code.trim(),
