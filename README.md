@@ -75,7 +75,7 @@ curl.exe -i http://127.0.0.1:3001/health/ready
 | `pnpm exec supabase stop` | Stop the local Supabase stack |
 | `pnpm build` | Production Next.js build |
 | `pnpm deploy:migrate` | Generate Prisma client and apply migrations |
-| `pm2 start deploy/ecosystem.config.cjs` | Production web + API (see `docs/deploy.md`) |
+| `bash deploy/server-setup.sh` | Production install, build, migrate, PM2 (see `docs/deploy.md`) |
 
 ## Rebuild the local stack from zero
 

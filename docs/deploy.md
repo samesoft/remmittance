@@ -22,36 +22,24 @@ If the live directory name on the server differs, edit only those two lines in `
 
 ## Prerequisites
 
-- Ubuntu VPS with Nginx
-- Node.js 22.19 or later
-- pnpm 10.34.9 (Corepack)
-- PM2 (`npm install -g pm2`)
+- Ubuntu VPS (Nginx installed and managed separately)
+- Deploy user with passwordless or interactive `sudo` for missing Node/pnpm/PM2 packages only
 - DNS A/AAAA for `remit.samesoftware.app` and `remit-api.samesoftware.app` pointing at the VPS
 - Hosted Supabase project (Postgres, Auth JWT secret, Storage). Do not run `pnpm exec supabase start` on this host
 - Wildcard certificate already installed and readable by Nginx
 
-Optional package bootstrap:
-
-```bash
-sudo bash deploy/server-setup.sh
-```
+Do **not** run `deploy/server-setup.sh` as root. Run it as the deploy user.
 
 ## First deploy
 
 Clone to a stable path, for example `/var/www/remittance`.
 
-```bash
-cd /var/www/remittance
-corepack enable
-corepack prepare pnpm@10.34.9 --activate
-pnpm install --frozen-lockfile
-```
-
-### Environment files
+### 1. Environment files
 
 Copy the production examples and fill real secrets. Never commit the filled files.
 
 ```bash
+cd /var/www/remittance
 cp deploy/env/api.env.example apps/api/.env
 cp deploy/env/web.env.example apps/web/.env.production
 cp deploy/env/db.env.example packages/db/.env
@@ -62,29 +50,43 @@ Required production values:
 
 - `WEB_ORIGIN=https://remit.samesoftware.app`
 - `NEXT_PUBLIC_API_URL=https://remit-api.samesoftware.app`
+- `API_PORT=5065`
 - Real `DATABASE_URL` / `DATABASE_URL_RUNTIME` (direct Postgres URL, not the pooler for migrations)
 - Real `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, and web anon key
 - Real `PAYOUT_CALLBACK_SECRET` (must not start with `replace-with`)
 - `CUSTOMER_VERIFIER=off`, `DOCUMENT_SCANNER=off`, `PAYOUT_PROVIDER=off`, `DOCUMENT_EXTRACTION=off`, `WHATSAPP_PROVIDER=off`
 
-`NODE_ENV=production` refuses `fake` providers and `replace-with-*` placeholders.
+`NODE_ENV=production` refuses `fake` providers and `replace-with-*` placeholders. The deploy script exits if placeholders remain.
 
-### Build, migrate, start
+### 2. App deploy script
 
-`NEXT_PUBLIC_*` is inlined at build time. Build only after `apps/web/.env.production` is correct.
+After env files are filled:
 
 ```bash
-pnpm build
-pnpm deploy:migrate
-mkdir -p deploy/logs
-pm2 start deploy/ecosystem.config.cjs
-pm2 save
+cd /var/www/remittance
+bash deploy/server-setup.sh
+```
+
+That script:
+
+1. Ensures Node.js >= 22.19, pnpm 10.34.9, and PM2 (uses `sudo` only when installing missing tools)
+2. Runs `pnpm install --frozen-lockfile`
+3. Runs `pnpm build`
+4. Runs `pnpm deploy:migrate` (no seed)
+5. Starts or reloads PM2 from `deploy/ecosystem.config.cjs`
+6. Saves the PM2 process list and checks `http://127.0.0.1:5065/health/live` and `http://127.0.0.1:4065`
+
+Then run once (paste the sudo line it prints) so PM2 survives reboot:
+
+```bash
 pm2 startup
 ```
 
 Do not run `pnpm db:seed` against production unless you intentionally want the fictional two-tenant seed.
 
-### Nginx
+### 3. Nginx (manual)
+
+Nginx is not touched by `server-setup.sh`. Install site configs yourself:
 
 ```bash
 sudo cp deploy/nginx/snippets/websocket-map.conf /etc/nginx/conf.d/remit-websocket-map.conf
@@ -97,9 +99,9 @@ sudo nginx -t
 sudo systemctl reload nginx
 ```
 
-Firewall: allow 80 and 443 only for public traffic. The Node processes listen on localhost.
+Firewall: allow 80 and 443 only for public traffic. The Node processes listen on localhost (`4065` / `5065`).
 
-### Verify
+### 4. Verify public URLs
 
 ```bash
 curl -i https://remit-api.samesoftware.app/health/live
@@ -110,22 +112,20 @@ Open `https://remit.samesoftware.app`. Liveness is process-up. Readiness is `200
 
 ## Redeploy
 
+Pull, then re-run the same script (it reloads PM2 when apps already exist):
+
 ```bash
 cd /var/www/remittance
 git pull
-pnpm install --frozen-lockfile
-pnpm build
-pnpm deploy:migrate
-pm2 reload deploy/ecosystem.config.cjs
+bash deploy/server-setup.sh
 ```
 
-Rebuild the web app whenever `NEXT_PUBLIC_*` values change.
+Rebuild is included; run it whenever `NEXT_PUBLIC_*` values change.
 
 ## Rollback
 
 1. Check out the previous known-good commit.
-2. `pnpm install --frozen-lockfile && pnpm build`
-3. `pm2 reload deploy/ecosystem.config.cjs`
+2. `bash deploy/server-setup.sh`
 
 Database rollback is a restore, not a migrate reverse. Follow `docs/backup-restore.md`.
 
@@ -134,15 +134,16 @@ Database rollback is a restore, not a migrate reverse. Follow `docs/backup-resto
 | Path | Purpose |
 | --- | --- |
 | `deploy/ecosystem.config.cjs` | PM2 apps `remit-web` and `remit-api` |
-| `deploy/nginx/` | Site templates and proxy snippets |
+| `deploy/nginx/` | Site templates and proxy snippets (manual install) |
 | `deploy/env/` | Production env examples |
-| `deploy/server-setup.sh` | Optional Ubuntu package bootstrap |
+| `deploy/server-setup.sh` | Full app deploy: toolchain, install, build, migrate, PM2 |
 | `deploy/logs/` | PM2 log directory |
 
 ## Scripts
 
 | Command | What it runs |
 | --- | --- |
+| `bash deploy/server-setup.sh` | Install deps, build, migrate, PM2 start/reload, local health |
 | `pnpm build` | `next build` for `@remit/web` |
 | `pnpm start:web` | Next on `127.0.0.1:4065` |
 | `pnpm start:api` | API via `tsx` |
