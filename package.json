@@ -8,6 +8,10 @@
   },
   "scripts": {
     "dev": "pnpm --parallel --filter @remit/web --filter @remit/api dev",
+    "build": "pnpm --filter @remit/web build",
+    "start:web": "pnpm --filter @remit/web start",
+    "start:api": "pnpm --filter @remit/api start",
+    "deploy:migrate": "pnpm db:generate && pnpm db:migrate",
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
