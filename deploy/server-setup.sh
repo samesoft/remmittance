@@ -128,13 +128,14 @@ require_env_files() {
     exit 1
   fi
 
-  if grep -n -E 'replace-with' -- \
+  # Ignore comment lines; only flag real assignment values.
+  if grep -n -E '^[[:space:]]*[^#[:space:]].*replace-with' -- \
     apps/api/.env \
     "${web_env}" \
     packages/db/.env >/dev/null 2>&1; then
     echo "Env files still contain replace-with-* placeholders." >&2
     echo "NODE_ENV=production refuses those values. Fill real secrets, then re-run." >&2
-    grep -n -E 'replace-with' -- \
+    grep -n -E '^[[:space:]]*[^#[:space:]].*replace-with' -- \
       apps/api/.env \
       "${web_env}" \
       packages/db/.env >&2 || true
