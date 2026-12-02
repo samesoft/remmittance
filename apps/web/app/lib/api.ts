@@ -34,6 +34,8 @@ export type Principal = {
 };
 
 const tokenKey = "remit.accessToken";
+const principalKey = "remit.principal";
+const principalCookie = "remit_principal";
 
 export function apiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:3001";
@@ -50,8 +52,86 @@ export function saveToken(token: string): void {
   window.sessionStorage.setItem(tokenKey, token.replace(/\s+/g, ""));
 }
 
+export function readCachedPrincipal(token: string): Principal | null {
+  if (!token || typeof window === "undefined") {
+    return null;
+  }
+  const raw = window.sessionStorage.getItem(principalKey);
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as { token?: unknown; principal?: Principal };
+    if (parsed.token !== token || typeof parsed.principal?.appUserId !== "string") {
+      return null;
+    }
+    return parsed.principal;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedPrincipal(token: string, principal: Principal): void {
+  window.sessionStorage.setItem(principalKey, JSON.stringify({ token, principal }));
+  writePrincipalCookie(principal);
+}
+
+export function principalFromCookie(value: string | undefined): Principal | null {
+  if (!value) {
+    return null;
+  }
+  for (const candidate of [value, safeDecode(value)]) {
+    const parsed = parsePrincipal(candidate);
+    if (parsed) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function parsePrincipal(raw: string): Principal | null {
+  try {
+    const parsed = JSON.parse(raw) as Principal;
+    if (typeof parsed.appUserId !== "string" || typeof parsed.authUserId !== "string") {
+      return null;
+    }
+    if (!Array.isArray(parsed.platformRoles) || !Array.isArray(parsed.memberships)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function clearToken(): void {
   window.sessionStorage.removeItem(tokenKey);
+  window.sessionStorage.removeItem(principalKey);
+  writePrincipalCookie(null);
+}
+
+function writePrincipalCookie(principal: Principal | null): void {
+  if (typeof document === "undefined") {
+    return;
+  }
+  if (!principal) {
+    document.cookie = `${principalCookie}=; Path=/; Max-Age=0; SameSite=Lax`;
+    return;
+  }
+  const payload = encodeURIComponent(JSON.stringify(principal));
+  if (payload.length > 3500) {
+    document.cookie = `${principalCookie}=; Path=/; Max-Age=0; SameSite=Lax`;
+    return;
+  }
+  document.cookie = `${principalCookie}=${payload}; Path=/; Max-Age=43200; SameSite=Lax`;
 }
 
 export function idempotencyKey(): string {
@@ -122,7 +202,7 @@ export function transientApiStatus(status: number): boolean {
 
 export async function requestUntilSettled<T>(
   request: () => Promise<ApiResult<T>>,
-  attempts = 8,
+  attempts = 3,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<ApiResult<T>> {
   let last: ApiResult<T> = { ok: false, status: 0, error: "unavailable" };
@@ -131,7 +211,9 @@ export async function requestUntilSettled<T>(
     if (last.ok || !transientApiStatus(last.status) || attempt === attempts - 1) {
       return last;
     }
-    await wait(300 * (attempt + 1));
+    // A refused connection rarely recovers in the next few hundred milliseconds.
+    // Keep a short pause for a restarting API, then stop waiting on the sign-in screen.
+    await wait(last.status === 0 ? 400 : 300 * (attempt + 1));
   }
   return last;
 }

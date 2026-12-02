@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { apiRequest, clearToken, readToken, requestUntilSettled, saveToken, transientApiStatus, type Principal } from "../lib/api";
+import { clearToken, readToken, saveCachedPrincipal, saveToken, transientApiStatus, type Principal } from "../lib/api";
+import { loadCurrentPrincipal, logSessionDiag } from "../lib/session-bootstrap";
 import { signInWithPassword, workspaceChoices, type WorkspaceChoice } from "../lib/staff-session";
 import { saveMembershipId } from "../lib/workspace";
 import { releaseMark } from "../lib/release";
@@ -49,14 +50,24 @@ const demoChoices: WorkspaceChoice[] = [
   },
 ];
 
+function openingPhase(): Phase {
+  if (typeof window === "undefined") {
+    return { kind: "checking" };
+  }
+  if (preview) {
+    return { kind: "form" };
+  }
+  return readToken() ? { kind: "checking" } : { kind: "form" };
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
-  const [phase, setPhase] = useState<Phase>({ kind: "checking" });
-  const restoring = useRef(false);
+  const [phase, setPhase] = useState<Phase>(openingPhase);
+  const bootstrapGeneration = useRef(0);
 
   function openWorkspace(choice: WorkspaceChoice): void {
     if (choice.membershipId) {
@@ -79,35 +90,41 @@ export default function LoginPage() {
     setPhase({ kind: "choose", choices });
   }
 
-  async function continueWithToken(accessToken: string, mode: "wait" | "once" = "wait"): Promise<void> {
-    if (restoring.current) {
+  async function continueWithToken(accessToken: string): Promise<void> {
+    const trimmed = accessToken.replace(/\s+/g, "");
+    if (!trimmed) {
+      setPhase({ kind: "form" });
       return;
     }
-    restoring.current = true;
-    saveToken(accessToken);
-    if (mode === "wait") {
-      setPhase({ kind: "checking" });
+    const mine = ++bootstrapGeneration.current;
+    saveToken(trimmed);
+    setPhase({ kind: "checking" });
+    const started = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const load = await loadCurrentPrincipal(trimmed);
+    if (mine !== bootstrapGeneration.current) {
+      return;
     }
-    try {
-      const result =
-        mode === "wait"
-          ? await requestUntilSettled(() => apiRequest<Principal>("/me", accessToken))
-          : await apiRequest<Principal>("/me", accessToken);
-      if (!result.ok) {
-        if (transientApiStatus(result.status)) {
-          if (mode === "wait") {
-            setPhase({ kind: "unavailable" });
-          }
-          return;
-        }
-        clearToken();
-        setPhase(result.status === 403 ? { kind: "denied" } : { kind: "form" });
+    logSessionDiag("login_me", {
+      status: load.result.status,
+      durationMs: load.durationMs,
+      meDurationMs: load.meDurationMs || undefined,
+      membershipQueryMs: load.membershipQueryMs || undefined,
+      requestId: load.requestId || undefined,
+      shared: load.shared,
+      apiBase: load.apiBase,
+      initMs: Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - started),
+    });
+    if (!load.result.ok) {
+      if (transientApiStatus(load.result.status)) {
+        setPhase({ kind: "unavailable" });
         return;
       }
-      routePrincipal(result.data);
-    } finally {
-      restoring.current = false;
+      clearToken();
+      setPhase(load.result.status === 403 ? { kind: "denied" } : { kind: "form" });
+      return;
     }
+    saveCachedPrincipal(trimmed, load.result.data);
+    routePrincipal(load.result.data);
   }
 
   useEffect(() => {
@@ -126,20 +143,10 @@ export default function LoginPage() {
       return;
     }
     void continueWithToken(existing);
+    return () => {
+      bootstrapGeneration.current += 1;
+    };
   }, []);
-
-  useEffect(() => {
-    if (phase.kind !== "unavailable" || !readToken()) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      const current = readToken();
-      if (current) {
-        void continueWithToken(current, "once");
-      }
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [phase.kind]);
 
   async function signIn(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -155,6 +162,7 @@ export default function LoginPage() {
   }
 
   function signOut(): void {
+    bootstrapGeneration.current += 1;
     clearToken();
     setEmail("");
     setPassword("");

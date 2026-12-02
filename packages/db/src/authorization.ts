@@ -27,7 +27,7 @@ export type Principal = {
 };
 
 export type PrincipalLookup =
-  | { status: "active"; principal: Principal }
+  | { status: "active"; principal: Principal; membershipQueryMs?: number }
   | { status: "disabled" }
   | { status: "unknown" };
 
@@ -135,6 +135,7 @@ function isUniqueViolation(error: unknown): boolean {
 export function createAuthorization(prisma: PrismaClient): AuthorizationRepository {
   return {
     async loadPrincipal(authUserId) {
+      const membershipStarted = Date.now();
       const user = await prisma.appUser.findUnique({
         where: { authUserId },
         select: {
@@ -170,12 +171,15 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
       const platformRoles = user.platformGrants.flatMap((grant) =>
         grant.role === "PLATFORM_ADMIN" || grant.role === "PLATFORM_FINANCE" ? [grant.role] : [],
       );
+      // Platform company is a second round trip only when grants exist.
       const company = platformRoles.length
         ? await prisma.platformCompany.findFirst({ select: { legalName: true, tradingName: true } })
         : null;
       const platformCompanyName = company?.legalName.trim() || company?.tradingName?.trim() || "";
+      const membershipQueryMs = Date.now() - membershipStarted;
       return {
         status: "active",
+        membershipQueryMs,
         principal: {
           appUserId: user.id,
           authUserId: user.authUserId,

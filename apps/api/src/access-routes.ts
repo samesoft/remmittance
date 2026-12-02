@@ -539,10 +539,17 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
   });
 
   app.get("/me", async (request, reply) => {
-    const caller = await principal(request, reply);
-    if (!caller) {
+    const started = Date.now();
+    const authenticated = await options.authenticate(request.headers.authorization);
+    if (authenticated.status === "unauthorized") {
+      reply.code(401).send({ error: "unauthorized" });
       return;
     }
+    if (authenticated.status === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const caller = authenticated.principal;
     const parsed = sessionQuerySchema.safeParse(request.query);
     if (!parsed.success || parsed.data.customerId) {
       reply.code(parsed.success ? 403 : 400).send({
@@ -554,6 +561,17 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
       reply.code(403).send({ error: "forbidden" });
       return;
     }
+    const durationMs = Date.now() - started;
+    reply.header("x-me-duration-ms", String(durationMs));
+    if (typeof authenticated.membershipQueryMs === "number") {
+      reply.header("x-membership-duration-ms", String(authenticated.membershipQueryMs));
+    }
+    request.log.info({
+      event: "me",
+      durationMs,
+      membershipQueryMs: authenticated.membershipQueryMs,
+      requestId: request.id,
+    });
     reply.code(200).send(principalResponseSchema.parse(caller));
   });
 

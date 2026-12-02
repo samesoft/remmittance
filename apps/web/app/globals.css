@@ -670,6 +670,10 @@ td {
   box-sizing: border-box;
 }
 
+html[data-remit-session="signed-out"] .workspace {
+  display: none;
+}
+
 .workspace {
   min-height: 100dvh;
   display: grid;

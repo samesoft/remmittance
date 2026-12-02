@@ -116,6 +116,8 @@ export function createDatabase(
     connectionString: connectionStringForNodePg(connectionString),
     connectionTimeoutMillis,
     max: 5,
+    keepAlive: true,
+    idleTimeoutMillis: 30_000,
   });
 
   pool.on("error", () => {

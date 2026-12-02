@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
+import { rememberedPrincipal } from "../lib/remembered-principal";
 import { SessionProvider } from "../lib/session";
 import { branchPreviewPrincipal } from "../ui/preview-principals";
 import { WorkspaceLayout } from "../ui/workspace-layout";
 
-export default function BranchLayout({ children }: { children: ReactNode }) {
+export default async function BranchLayout({ children }: { children: ReactNode }) {
+  const initialPrincipal = await rememberedPrincipal();
   return (
-    <SessionProvider previewPrincipal={branchPreviewPrincipal}>
+    <SessionProvider previewPrincipal={branchPreviewPrincipal} initialPrincipal={initialPrincipal}>
       <WorkspaceLayout>{children}</WorkspaceLayout>
     </SessionProvider>
   );

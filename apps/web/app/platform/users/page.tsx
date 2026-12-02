@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useState, type FormEvent } from "react";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 import { Button, DataTable, EmptyState, FormField, InlineAlert, PageHeader, Select, StatusBadge } from "../../ui/components";
+import { LoadingState } from "../../ui/states";
 import { ListPage } from "../../ui/patterns";
 import { entryPreview } from "../../ui/preview-principals";
 import { statusTone } from "../../ui/status";
@@ -25,6 +26,8 @@ const emptyForm = {
   password: "",
   role: "PLATFORM_FINANCE" as PlatformUser["role"],
 };
+
+const usersCacheKey = "remit.platformUsers";
 
 const emptyProfile = {
   username: "",
@@ -61,6 +64,16 @@ function createError(code: string): string {
   return "The user could not be created.";
 }
 
+function loadError(code: string): string {
+  if (code === "forbidden" || code === "unauthorized") {
+    return "A platform administrator has to open this page.";
+  }
+  if (code === "unavailable") {
+    return "The user list could not be loaded. Try again in a moment.";
+  }
+  return "The user list could not be loaded.";
+}
+
 function profileError(code: string): string {
   if (code === "confirm_password") {
     return "Enter the new password the same way in both fields.";
@@ -79,7 +92,7 @@ function profileError(code: string): string {
 
 export default function PlatformUsersPage() {
   const session = useSession();
-  const [users, setUsers] = useState<PlatformUser[]>([]);
+  const [users, setUsers] = useState<PlatformUser[] | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState<PlatformUser | null>(null);
   const [profile, setProfile] = useState(emptyProfile);
@@ -92,12 +105,29 @@ export default function PlatformUsersPage() {
   async function load(): Promise<void> {
     const result = await apiRequest<{ users: PlatformUser[] }>("/platform/users", session.token);
     if (!result.ok) {
-      setError(createError(result.error));
+      setError(loadError(result.error));
+      setUsers((current) => current ?? []);
       return;
     }
     setUsers(result.data.users);
+    sessionStorage.setItem(usersCacheKey, JSON.stringify(result.data.users));
     setError("");
   }
+
+  useLayoutEffect(() => {
+    const raw = sessionStorage.getItem(usersCacheKey);
+    if (!raw) {
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw) as PlatformUser[];
+      if (Array.isArray(parsed)) {
+        setUsers(parsed);
+      }
+    } catch {
+      sessionStorage.removeItem(usersCacheKey);
+    }
+  }, []);
 
   useEffect(() => {
     if (entryPreview || !session.token || !admin) {
@@ -243,9 +273,11 @@ export default function PlatformUsersPage() {
           </Button>
         </form>
       ) : null}
-      {users.length === 0 ? (
+      {users === null ? <LoadingState label="Loading users." /> : null}
+      {users && users.length === 0 ? (
         <EmptyState title="No platform users yet" description="A platform administrator creates the first additional user here." />
-      ) : (
+      ) : null}
+      {users && users.length > 0 ? (
         <DataTable
           className="ui-users-table"
           caption="Platform users"
@@ -271,7 +303,7 @@ export default function PlatformUsersPage() {
             },
           }))}
         />
-      )}
+      ) : null}
       {editing ? (
         <form className="ui-users-bar" onSubmit={(event) => void saveProfile(event)}>
           <h2>Edit {editing.name}</h2>

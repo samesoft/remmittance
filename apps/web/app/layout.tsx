@@ -9,8 +9,16 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="en" suppressHydrationWarning>
+      <body>
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{if(!sessionStorage.getItem('remit.accessToken'))document.documentElement.setAttribute('data-remit-session','signed-out')}catch(e){}",
+          }}
+        />
+        {children}
+      </body>
     </html>
   );
 }

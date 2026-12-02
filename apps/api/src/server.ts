@@ -136,6 +136,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   });
 
   app.addHook("onRequest", async (request, reply) => {
+    reply.header("x-request-id", request.id);
     const origin = browserOrigin(request.headers.origin);
     if (origin) {
       reply.header("Access-Control-Allow-Origin", origin);
@@ -144,6 +145,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
         "Access-Control-Allow-Headers",
         "authorization, content-type, idempotency-key, upload-token, x-membership-id, x-intake-token",
       );
+      reply.header("Access-Control-Expose-Headers", "x-request-id, x-me-duration-ms, x-membership-duration-ms");
       reply.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS");
     }
     if (request.method === "OPTIONS") {

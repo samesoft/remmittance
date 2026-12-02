@@ -2,7 +2,8 @@
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { clearToken, readToken, requestUntilSettled, transientApiStatus, type Principal, apiRequest } from "./api";
+import { clearToken, readToken, saveCachedPrincipal, transientApiStatus, type Principal } from "./api";
+import { loadCurrentPrincipal, logSessionDiag } from "./session-bootstrap";
 import { workspaceChoices } from "./staff-session";
 import { AccessDenied, ErrorState, LoadingState } from "../ui/states";
 
@@ -24,15 +25,17 @@ export function SessionProvider({
 }: {
   children: ReactNode;
   previewPrincipal?: Principal;
+  /** Accepted for layout compatibility. Never used to grant workspace access. */
+  initialPrincipal?: Principal | null;
 }) {
   const router = useRouter();
-  const restoring = useRef(false);
+  const generation = useRef(0);
   const [token, setToken] = useState(previewPrincipal ? "preview" : "");
   const [principal, setPrincipal] = useState<Principal | null>(previewPrincipal ?? null);
   const [error, setError] = useState("");
   const [status, setStatus] = useState<SessionStatus>(previewPrincipal ? "ready" : "loading");
 
-  async function refresh(mode: "wait" | "once" = "wait"): Promise<void> {
+  async function refresh(): Promise<void> {
     if (previewPrincipal) {
       setPrincipal(previewPrincipal);
       setToken("preview");
@@ -40,53 +43,64 @@ export function SessionProvider({
       setStatus("ready");
       return;
     }
-    if (restoring.current) {
+    const started = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const mine = ++generation.current;
+    const current = readToken();
+    setToken(current);
+    if (!current) {
+      setPrincipal(null);
+      setError("");
+      setStatus("anonymous");
+      router.replace("/login");
+      logSessionDiag("session_init", {
+        outcome: "anonymous",
+        durationMs: Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - started),
+      });
       return;
     }
-    restoring.current = true;
-    try {
-      const current = readToken();
-      setToken(current);
-      if (!current) {
+    // Do not grant access from a cached principal. Clear until /me succeeds.
+    setPrincipal(null);
+    setStatus("loading");
+    const load = await loadCurrentPrincipal(current);
+    if (mine !== generation.current) {
+      return;
+    }
+    logSessionDiag("me", {
+      status: load.result.status,
+      durationMs: load.durationMs,
+      meDurationMs: load.meDurationMs || undefined,
+      membershipQueryMs: load.membershipQueryMs || undefined,
+      requestId: load.requestId || undefined,
+      shared: load.shared,
+      apiBase: load.apiBase,
+      initMs: Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - started),
+    });
+    if (!load.result.ok) {
+      if (load.result.status === 401) {
+        clearToken();
+        setToken("");
         setPrincipal(null);
         setError("");
         setStatus("anonymous");
         router.replace("/login");
         return;
       }
-      const result =
-        mode === "wait"
-          ? await requestUntilSettled(() => apiRequest<Principal>("/me", current))
-          : await apiRequest<Principal>("/me", current);
-      if (!result.ok) {
-        if (result.status === 401) {
-          clearToken();
-          setToken("");
-          setPrincipal(null);
-          setError("");
-          setStatus("anonymous");
-          router.replace("/login");
-          return;
-        }
-        if (transientApiStatus(result.status)) {
-          if (mode === "wait") {
-            setPrincipal(null);
-            setError("unavailable");
-            setStatus("unavailable");
-          }
-          return;
-        }
+      if (transientApiStatus(load.result.status)) {
+        // Keep the access token. Retry re-runs /me only.
         setPrincipal(null);
-        setError("forbidden");
-        setStatus("denied");
+        setError("unavailable");
+        setStatus("unavailable");
         return;
       }
-      setPrincipal(result.data);
-      setError("");
-      setStatus(workspaceChoices(result.data).length === 0 ? "unassigned" : "ready");
-    } finally {
-      restoring.current = false;
+      setPrincipal(null);
+      setError("forbidden");
+      setStatus("denied");
+      return;
     }
+    saveCachedPrincipal(current, load.result.data);
+    setPrincipal(load.result.data);
+    setError("");
+    setStatus(workspaceChoices(load.result.data).length === 0 ? "unassigned" : "ready");
   }
 
   useEffect(() => {
@@ -94,19 +108,14 @@ export function SessionProvider({
       return;
     }
     void refresh();
-  }, []);
-
-  useEffect(() => {
-    if (previewPrincipal || status !== "unavailable") {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      void refresh("once");
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [status, previewPrincipal]);
+    return () => {
+      // Invalidate this mount's in-flight refresh so a remount owns the next result.
+      generation.current += 1;
+    };
+  }, [previewPrincipal]);
 
   function signOut(): void {
+    generation.current += 1;
     clearToken();
     setToken("");
     setPrincipal(null);
@@ -121,7 +130,11 @@ export function SessionProvider({
     <SessionContext.Provider value={value}>
       {status === "loading" ? <LoadingState label="Checking the session." /> : null}
       {status === "unavailable" ? (
-        <ErrorState title="The service is unavailable" onRetry={() => void refresh()} />
+        <ErrorState
+          title="The service is unavailable"
+          detail="The session could not be verified. Retry when the API is reachable."
+          onRetry={() => void refresh()}
+        />
       ) : null}
       {status === "denied" ? <AccessDenied onSignOut={signOut} /> : null}
       {status === "unassigned" ? (

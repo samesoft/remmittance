@@ -25,7 +25,7 @@ test("session restore stops when the API answers", async () => {
     },
   );
   assert.deepEqual(result, { ok: true, status: 200, data: "ready" });
-  assert.deepEqual(waits, [300, 600]);
+  assert.deepEqual(waits, [400, 600]);
 });
 
 test("a rejected sign-in is not retried", async () => {

@@ -5,7 +5,7 @@ const authUserIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type Authenticated =
-  | { status: "active"; principal: Principal }
+  | { status: "active"; principal: Principal; membershipQueryMs?: number }
   | { status: "unauthorized" }
   | { status: "forbidden" };
 
@@ -45,7 +45,11 @@ export function createRequestAuthenticator(options: {
 
     const loaded = await options.loadPrincipal(authUserId);
     if (loaded.status === "active") {
-      return { status: "active", principal: loaded.principal };
+      return {
+        status: "active",
+        principal: loaded.principal,
+        ...(typeof loaded.membershipQueryMs === "number" ? { membershipQueryMs: loaded.membershipQueryMs } : {}),
+      };
     }
     return { status: "forbidden" };
   };

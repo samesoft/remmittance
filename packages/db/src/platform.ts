@@ -451,6 +451,8 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
           appUser: { select: { id: true, displayName: true, authUserId: true, disabledAt: true } },
         },
       });
+      const authIds = [...new Set(grants.map((grant) => grant.appUser.authUserId).filter(Boolean))];
+      const emails = await signInEmails(prisma, authIds);
       const users: PlatformUser[] = [];
       for (const grant of grants) {
         const role = grant.role === "PLATFORM_FINANCE" ? "PLATFORM_FINANCE" : "PLATFORM_ADMIN";
@@ -461,7 +463,7 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
           }
           continue;
         }
-        const email = await signInEmail(prisma, grant.appUser.authUserId);
+        const email = emails.get(grant.appUser.authUserId) ?? "";
         users.push({
           appUserId: grant.appUser.id,
           name: grant.appUser.displayName,
@@ -811,10 +813,24 @@ async function signInEmail(prisma: PrismaClient, authUserId: string): Promise<st
   if (!authUserId) {
     return "";
   }
-  const rows = await prisma.$queryRaw<Array<{ email: string | null }>>`
-    SELECT app.sign_in_email(${authUserId}::uuid) AS email
+  const mapped = await signInEmails(prisma, [authUserId]);
+  return mapped.get(authUserId) ?? "";
+}
+
+async function signInEmails(prisma: PrismaClient, authUserIds: string[]): Promise<Map<string, string>> {
+  const emails = new Map<string, string>();
+  if (authUserIds.length === 0) {
+    return emails;
+  }
+  const idList = Prisma.join(authUserIds.map((id) => Prisma.sql`${id}::uuid`));
+  const rows = await prisma.$queryRaw<Array<{ auth_user_id: string; email: string | null }>>`
+    SELECT auth_user_id::text AS auth_user_id, app.sign_in_email(auth_user_id) AS email
+    FROM unnest(ARRAY[${idList}]::uuid[]) AS auth_user_id
   `;
-  return rows[0]?.email?.trim() ?? "";
+  for (const row of rows) {
+    emails.set(row.auth_user_id, row.email?.trim() ?? "");
+  }
+  return emails;
 }
 
 function databaseErrorText(error: unknown): string {
