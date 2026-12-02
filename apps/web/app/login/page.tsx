@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { clearToken, readToken, saveCachedPrincipal, saveToken, transientApiStatus, type Principal } from "../lib/api";
-import { loadCurrentPrincipal, logSessionDiag } from "../lib/session-bootstrap";
+import { loadCurrentPrincipal, logSessionDiag, resetPrincipalLoad } from "../lib/session-bootstrap";
 import { signInWithPassword, workspaceChoices, type WorkspaceChoice } from "../lib/staff-session";
 import { saveMembershipId } from "../lib/workspace";
 import { releaseMark } from "../lib/release";
@@ -50,23 +50,14 @@ const demoChoices: WorkspaceChoice[] = [
   },
 ];
 
-function openingPhase(): Phase {
-  if (typeof window === "undefined") {
-    return { kind: "checking" };
-  }
-  if (preview) {
-    return { kind: "form" };
-  }
-  return readToken() ? { kind: "checking" } : { kind: "form" };
-}
-
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
-  const [phase, setPhase] = useState<Phase>(openingPhase);
+  // Same first paint on server and client. sessionStorage is read only after mount.
+  const [phase, setPhase] = useState<Phase>({ kind: "checking" });
   const bootstrapGeneration = useRef(0);
 
   function openWorkspace(choice: WorkspaceChoice): void {
@@ -90,11 +81,14 @@ export default function LoginPage() {
     setPhase({ kind: "choose", choices });
   }
 
-  async function continueWithToken(accessToken: string): Promise<void> {
+  async function continueWithToken(accessToken: string, options: { fresh?: boolean } = {}): Promise<void> {
     const trimmed = accessToken.replace(/\s+/g, "");
     if (!trimmed) {
       setPhase({ kind: "form" });
       return;
+    }
+    if (options.fresh) {
+      resetPrincipalLoad();
     }
     const mine = ++bootstrapGeneration.current;
     saveToken(trimmed);
@@ -127,7 +121,7 @@ export default function LoginPage() {
     routePrincipal(load.result.data);
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (preview) {
       const view = new URLSearchParams(window.location.search).get("view");
       if (view === "workspaces") {
@@ -261,8 +255,22 @@ export default function LoginPage() {
           {phase.kind === "unavailable" && readToken() ? (
             <>
               <h2>The service is unavailable.</h2>
-              <button type="button" onClick={() => void continueWithToken(readToken())}>
+              <p>The API did not confirm this session. Retry when it is reachable, or sign out and sign in again.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  const current = readToken();
+                  if (current) {
+                    void continueWithToken(current, { fresh: true });
+                  } else {
+                    setPhase({ kind: "form" });
+                  }
+                }}
+              >
                 Retry
+              </button>
+              <button type="button" className="entry-quiet" onClick={signOut}>
+                Sign out
               </button>
             </>
           ) : null}

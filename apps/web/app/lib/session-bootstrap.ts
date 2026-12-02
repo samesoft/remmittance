@@ -15,10 +15,45 @@ const meTimeoutMs = 15_000;
 let inflightToken = "";
 let inflight: Promise<PrincipalLoad> | null = null;
 
+/** Drop a shared in-flight /me so Retry starts a new request. */
+export function resetPrincipalLoad(): void {
+  inflight = null;
+  inflightToken = "";
+}
+
+/** True when the JWT payload exp is missing/unreadable or already past. Does not verify the signature. */
+export function accessTokenExpired(token: string): boolean {
+  const parts = token.replace(/\s+/g, "").split(".");
+  if (parts.length < 2 || !parts[1]) {
+    return true;
+  }
+  try {
+    const json = atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"));
+    const payload = JSON.parse(json) as { exp?: unknown };
+    if (typeof payload.exp !== "number") {
+      return true;
+    }
+    return payload.exp * 1000 <= Date.now();
+  } catch {
+    return true;
+  }
+}
+
 /** One shared GET /me for the current access token. Callers must not grant access from cache. */
 export function loadCurrentPrincipal(token: string): Promise<PrincipalLoad> {
   const accessToken = token.replace(/\s+/g, "");
   if (!accessToken) {
+    return Promise.resolve({
+      result: { ok: false, status: 401, error: "unauthorized" },
+      durationMs: 0,
+      requestId: "",
+      meDurationMs: 0,
+      membershipQueryMs: 0,
+      shared: false,
+      apiBase: apiBaseUrl(),
+    });
+  }
+  if (accessTokenExpired(accessToken)) {
     return Promise.resolve({
       result: { ok: false, status: 401, error: "unauthorized" },
       durationMs: 0,

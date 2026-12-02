@@ -50,6 +50,7 @@ export function readToken(): string {
 
 export function saveToken(token: string): void {
   window.sessionStorage.setItem(tokenKey, token.replace(/\s+/g, ""));
+  document.documentElement.removeAttribute("data-remit-session");
 }
 
 export function readCachedPrincipal(token: string): Principal | null {
@@ -116,6 +117,7 @@ export function clearToken(): void {
   window.sessionStorage.removeItem(tokenKey);
   window.sessionStorage.removeItem(principalKey);
   writePrincipalCookie(null);
+  document.documentElement.setAttribute("data-remit-session", "signed-out");
 }
 
 function writePrincipalCookie(principal: Principal | null): void {

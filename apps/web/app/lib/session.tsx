@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { clearToken, readToken, saveCachedPrincipal, transientApiStatus, type Principal } from "./api";
-import { loadCurrentPrincipal, logSessionDiag } from "./session-bootstrap";
+import { loadCurrentPrincipal, logSessionDiag, resetPrincipalLoad } from "./session-bootstrap";
 import { workspaceChoices } from "./staff-session";
 import { AccessDenied, ErrorState, LoadingState } from "../ui/states";
 
@@ -35,7 +35,7 @@ export function SessionProvider({
   const [error, setError] = useState("");
   const [status, setStatus] = useState<SessionStatus>(previewPrincipal ? "ready" : "loading");
 
-  async function refresh(): Promise<void> {
+  async function refresh(options: { fresh?: boolean } = {}): Promise<void> {
     if (previewPrincipal) {
       setPrincipal(previewPrincipal);
       setToken("preview");
@@ -57,6 +57,9 @@ export function SessionProvider({
         durationMs: Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - started),
       });
       return;
+    }
+    if (options.fresh) {
+      resetPrincipalLoad();
     }
     // Do not grant access from a cached principal. Clear until /me succeeds.
     setPrincipal(null);
@@ -133,7 +136,7 @@ export function SessionProvider({
         <ErrorState
           title="The service is unavailable"
           detail="The session could not be verified. Retry when the API is reachable."
-          onRetry={() => void refresh()}
+          onRetry={() => void refresh({ fresh: true })}
         />
       ) : null}
       {status === "denied" ? <AccessDenied onSignOut={signOut} /> : null}

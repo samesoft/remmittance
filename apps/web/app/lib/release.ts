@@ -1,6 +1,6 @@
 // Change these two lines by hand for each published release.
-// Shown on sign-in as: v1-02-14 - ©2026
-export const releaseVersion = "v1-02-14";
+// Shown on sign-in as: v2-02-12 - ©2026
+export const releaseVersion = "v2-02-12";
 export const releaseYear = "2026";
 
 export const releaseMark = `${releaseVersion} - ©${releaseYear}`;

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
+import { SessionMark } from "./lib/session-mark";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -11,12 +12,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <body>
-        <script
-          dangerouslySetInnerHTML={{
-            __html:
-              "try{if(!sessionStorage.getItem('remit.accessToken'))document.documentElement.setAttribute('data-remit-session','signed-out')}catch(e){}",
-          }}
-        />
+        <SessionMark />
         {children}
       </body>
     </html>
