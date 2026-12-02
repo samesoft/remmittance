@@ -13,6 +13,7 @@ export const agentImportRetentionDays = 7;
 
 const emailPattern = /^[^@\s]+@[^@\s]+$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+// eslint-disable-next-line no-control-regex -- rejecting control characters is the intent
 const controlCharacters = /[\u0000-\u001F\u007F]/;
 
 const countryCodes = new Set(countryReferenceRows().map((country) => country.code));

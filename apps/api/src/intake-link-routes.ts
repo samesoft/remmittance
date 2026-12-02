@@ -70,7 +70,7 @@ export function registerIntakeLinkRoutes(app: FastifyInstance, options: IntakeLi
   });
 
   app.get("/intake-links/session", async (request, reply) => {
-    await publicRead(request, reply, false);
+    await publicRead(request, reply);
   });
 
   app.put("/intake-links/session", async (request, reply) => {
@@ -119,7 +119,7 @@ export function registerIntakeLinkRoutes(app: FastifyInstance, options: IntakeLi
     }
     const link = `${options.webOrigin.replace(/\/$/, "")}/intake/open#${issued.value.secret}`;
     const body = buildIntakeMessage(issued.value.businessName, link);
-    let status: "SENT" | "FAILED" = "FAILED";
+    let status: "SENT" | "FAILED";
     try {
       status = (await options.whatsapp.send({ toE164: issued.value.toE164, body })).status;
     } catch {
@@ -148,7 +148,6 @@ export function registerIntakeLinkRoutes(app: FastifyInstance, options: IntakeLi
   async function publicRead(
     request: { headers: Record<string, string | string[] | undefined>; ip: string },
     reply: { code: (status: number) => { send: (body: unknown) => unknown }; header: (name: string, value: string) => unknown },
-    _unused: boolean,
   ): Promise<void> {
     privateHeaders(reply);
     const token = tokenHeader(request.headers["x-intake-token"]);

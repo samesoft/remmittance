@@ -150,7 +150,7 @@ export function registerIntakeReviewRoutes(app: FastifyInstance, options: Intake
       const issued = await options.links.issue({ actorUserId: caller.appUserId, membershipId, intakeId });
       if (issued.status === "ok") {
         const link = `${options.webOrigin.replace(/\/$/, "")}/intake/open#${issued.value.secret}`;
-        let status: "SENT" | "FAILED" = "FAILED";
+        let status: "SENT" | "FAILED";
         try {
           status = (await options.whatsapp.send({ toE164: issued.value.toE164, body: buildIntakeMessage(issued.value.businessName, link) })).status;
         } catch {

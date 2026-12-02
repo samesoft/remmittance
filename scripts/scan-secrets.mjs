@@ -19,7 +19,7 @@ const awsKey = /AKIA[0-9A-Z]{16}/;
 const findings = [];
 
 for (const file of files) {
-  let text = "";
+  let text;
   try {
     text = readFileSync(file, "utf8");
   } catch {
@@ -42,7 +42,7 @@ for (const file of files) {
   for (const match of text.matchAll(serviceRole)) {
     const token = match[0];
     const payload = token.split(".")[1] ?? "";
-    let decoded = "";
+    let decoded;
     try {
       decoded = Buffer.from(payload, "base64url").toString("utf8");
     } catch {

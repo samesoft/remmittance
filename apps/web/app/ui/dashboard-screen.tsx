@@ -15,7 +15,6 @@ import {
   sortDashboardRows,
   visibleReport,
   type Capacity,
-  type Counted,
   type DashboardRow,
   type SortKey,
 } from "../lib/dashboard-view";

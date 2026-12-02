@@ -345,7 +345,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
     ]);
     const activeDocuments = currentDocuments(documentRows);
     let items: SetupChecklistItem[] = [];
-    let outcome: AgentSetupView["checklist"]["outcome"] = "setup_required";
+    let outcome: AgentSetupView["checklist"]["outcome"];
     if (!draft.countryCode || (subAgentId && !draft.legalRelationship)) {
       outcome = "setup_required";
     } else if (!matched) {

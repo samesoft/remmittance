@@ -24,7 +24,7 @@ const answerKeys = [
   "employer_name",
 ] as const;
 const documentTypes = ["PASSPORT", "NATIONAL_ID", "RESIDENCE_PERMIT", "OTHER"] as const;
-const namePattern = /^[\p{L}\p{M}][\p{L}\p{M} .'’\-]*$/u;
+const namePattern = /^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u;
 
 type CatalogKey = (typeof catalog)[number];
 type Requirement = "REQUIRED" | "OPTIONAL" | "HIDDEN" | "CONDITIONAL";
@@ -944,36 +944,6 @@ function identityFrom(answers: Array<{ fieldKey: string; valueText: string }>, c
   };
 }
 
-async function resolveForm(
-  prisma: PrismaClient,
-  country: string,
-  region: string | null,
-  role: "SENDER" | "RECEIVER",
-): Promise<FormResult<VersionRow>> {
-  const steps: Array<{ scopeCountry: string | null; scopeRegion: string | null }> = [];
-  if (region) {
-    steps.push({ scopeCountry: country, scopeRegion: region });
-  }
-  steps.push({ scopeCountry: country, scopeRegion: null });
-  steps.push({ scopeCountry: null, scopeRegion: null });
-  for (const step of steps) {
-    const rows = await prisma.customerFormVersion.findMany({
-      where: { status: "PUBLISHED", intakeRole: role, scopeCountry: step.scopeCountry, scopeRegion: step.scopeRegion },
-      include: versionInclude,
-      orderBy: { versionNumber: "desc" },
-    });
-    const keys = new Set(rows.map((row) => row.formKey));
-    if (keys.size > 1) {
-      return { status: "conflict", reason: "ambiguous_rule" };
-    }
-    const match = rows[0];
-    if (match) {
-      return { status: "ok", value: match };
-    }
-  }
-  return { status: "conflict", reason: "no_approved_form" };
-}
-
 async function resolveOutletSenderForm(
   prisma: PrismaClient | Prisma.TransactionClient,
   tenantId: string,
@@ -1240,6 +1210,7 @@ function normalizeScope(
   if (scopeCountry && !/^[A-Z]{2}$/.test(scopeCountry)) {
     return { status: "invalid", reason: "invalid", field: "scopeCountry" };
   }
+  // eslint-disable-next-line no-control-regex -- rejecting control characters is the intent
   if (scopeRegion && (!scopeCountry || scopeRegion.length > 80 || /[\u0000-\u001f]/.test(scopeRegion))) {
     return { status: "invalid", reason: "invalid", field: "scopeRegion" };
   }
@@ -1426,6 +1397,7 @@ function named(value: string | null | undefined): string | null {
 
 function cleanLine(value: string, max: number): string | null {
   const trimmed = value.normalize("NFC").trim();
+  // eslint-disable-next-line no-control-regex -- rejecting control characters is the intent
   if (!trimmed || trimmed.length > max || /[\u0000-\u001f]/.test(trimmed)) {
     return null;
   }

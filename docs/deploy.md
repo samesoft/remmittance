@@ -140,8 +140,8 @@ Database rollback is a restore, not a migrate reverse. Follow `docs/backup-resto
 [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) is one workflow, the same shape as EMS.
 
 - Pull requests, pushes to `master`, and manual `workflow_dispatch` start it.
-- Jobs `staging` and `security` run on GitHub-hosted `ubuntu-24.04` (typecheck, lint, tests). Playwright 1.56.1 does not support the current `ubuntu-latest` image.
-- Job `deploy` needs both of those jobs. It runs only for a push to `master` or a manual dispatch, on the self-hosted runner (`self-hosted`, `linux`).
+- Job `ci` runs on a GitHub-hosted runner: `pnpm install --frozen-lockfile` and `pnpm build`. It does not run lint, typecheck, tests, or security scans. Those scripts still exist in the repo (`pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:security`) and can be run by hand.
+- Job `deploy` needs `ci`. It runs only for a push to `master` or a manual dispatch, on the self-hosted runner (`self-hosted`, `linux`).
 - On the server it runs `git fetch origin master`, `git reset --hard origin/master`, then `bash deploy/server-setup.sh`.
 
 Secrets are **not** injected from GitHub Secrets. The server `.env` files must already be filled. Nginx is not changed by CD. `server-setup.sh` checks `http://127.0.0.1:5065/health/live` and `http://127.0.0.1:4065`.
@@ -166,11 +166,11 @@ Confirm:
 - Runner appears **Idle** in the repo’s Actions → Runners list with labels `self-hosted` and `linux`.
 - `samesoft` can `git fetch` in `/home/samesoft/apps/remmittance` (SSH deploy key or equivalent).
 - Env files under that path are already present; the runner can read them and write `node_modules` / PM2 state.
-- Do **not** use this runner for untrusted fork PR jobs. It can read production `.env`. Only a `master` push or a manual dispatch deploys, and only after both CI jobs pass.
+- Do **not** use this runner for untrusted fork PR jobs. It can read production `.env`. Only a `master` push or a manual dispatch deploys, and only after the `ci` job passes.
 
 ### After the runner is online
 
-Push to `master`. Watch **Actions → CI/CD**. Deploy starts after `staging` and `security` succeed.
+Push to `master`. Watch **Actions → CI/CD**. Deploy starts after `ci` succeeds.
 
 ## Layout
 

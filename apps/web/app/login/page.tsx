@@ -161,11 +161,6 @@ export default function LoginPage() {
     setPhase({ kind: "form" });
   }
 
-  const signedIn =
-    phase.kind === "choose" ||
-    phase.kind === "unassigned" ||
-    (phase.kind === "unavailable" && Boolean(readToken()));
-
   if (phase.kind === "choose") {
     return (
       <StaffPortalLayout>
