@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { apiRequest } from "../../../lib/api";
 import { countryOptions } from "../../../lib/countries";
@@ -34,6 +35,7 @@ const preview = process.env.NEXT_PUBLIC_ENTRY_PREVIEW === "demo";
 
 export default function CreateMainAgentPage() {
   const session = useSession();
+  const router = useRouter();
   const registrationKey = useRef("");
   const countries = useMemo(() => countryOptions(), []);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
@@ -43,7 +45,6 @@ export default function CreateMainAgentPage() {
   const [issues, setIssues] = useState<ReturnType<typeof validateCreateAgent>>([]);
   const [focusKey, setFocusKey] = useState<keyof Draft | "">("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [created, setCreated] = useState<CreatedAgent | null>(null);
   const [pending, setPending] = useState(false);
   const initial = useMemo(() => emptyDraft(), []);
@@ -169,11 +170,7 @@ export default function CreateMainAgentPage() {
       return;
     }
     setCreated(result.data);
-    setNotice(
-      result.data.deliveryStatus === "SENT"
-        ? "Main agent saved and the invitation was sent."
-        : "Main agent saved. The invitation is still pending delivery.",
-    );
+    router.push("/platform/main-agents");
   }
 
   function shown(key: keyof Draft): string {
@@ -294,7 +291,7 @@ export default function CreateMainAgentPage() {
           <FormField id="field-addressLine2" label="Address line 2 (optional)">
             <input id="field-addressLine2" value={draft.addressLine2} onChange={(event) => update("addressLine2", event.target.value)} autoComplete="address-line2" />
           </FormField>
-          <FormField id="field-locality" label="Locality (required)">
+          <FormField id="field-locality" label="City (required)">
             <input id="field-locality" value={draft.locality} aria-invalid={invalid.has("locality")} onChange={(event) => update("locality", event.target.value)} autoComplete="address-level2" />
           </FormField>
           {regions.length === 0 ? (
@@ -355,7 +352,6 @@ export default function CreateMainAgentPage() {
         </div>
       </form>
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
-      {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
       {created?.deliveryStatus === "FAILED" ? (
         <p>
           <Link href={`/platform/main-agents/${created.id}`}>Resend invitation</Link>

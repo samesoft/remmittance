@@ -187,18 +187,13 @@ export default function PlatformUsersPage() {
 
   return (
     <ListPage
-      className="ui-list-compact"
-      header={
-        <PageHeader
-          title="Users"
-          description="Platform administrators and platform finance users. The password is saved in the sign-in service and is not kept in this app."
-        />
-      }
+      className="ui-list-compact ui-users-page"
+      header={<PageHeader title="Users" description="One platform role per person. Passwords stay in the sign-in service." />}
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       {notice ? <InlineAlert tone="info">{notice}</InlineAlert> : null}
       {admin ? (
-        <form onSubmit={(event) => void createUser(event)}>
+        <form className="ui-users-bar" onSubmit={(event) => void createUser(event)}>
           <FormField id="platform-user-name" label="Name">
             <input
               id="platform-user-name"
@@ -208,7 +203,7 @@ export default function PlatformUsersPage() {
               maxLength={200}
             />
           </FormField>
-          <FormField id="platform-user-username" label="Username" hint="Letters, numbers, dots, and hyphens. This is the sign-in username.">
+          <FormField id="platform-user-username" label="Username">
             <input
               id="platform-user-username"
               value={form.username}
@@ -219,7 +214,7 @@ export default function PlatformUsersPage() {
               maxLength={32}
             />
           </FormField>
-          <FormField id="platform-user-password" label="Password" hint="At least 8 characters. It is not shown again after you save.">
+          <FormField id="platform-user-password" label="Password">
             <input
               id="platform-user-password"
               type="password"
@@ -257,7 +252,6 @@ export default function PlatformUsersPage() {
           columns={[
             { key: "name", header: "Name" },
             { key: "username", header: "Username" },
-            { key: "email", header: "Email" },
             { key: "role", header: "Role" },
             { key: "access", header: "Access" },
             { key: "actions", header: "Actions" },
@@ -267,7 +261,6 @@ export default function PlatformUsersPage() {
             cells: {
               name: person.self ? `${person.name} (you)` : person.name,
               username: person.username,
-              email: person.email,
               role: roleText(person),
               access: <StatusBadge tone={statusTone(person.accessStatus)}>{person.accessStatus}</StatusBadge>,
               actions: (
@@ -280,9 +273,9 @@ export default function PlatformUsersPage() {
         />
       )}
       {editing ? (
-        <form onSubmit={(event) => void saveProfile(event)}>
+        <form className="ui-users-bar" onSubmit={(event) => void saveProfile(event)}>
           <h2>Edit {editing.name}</h2>
-          <FormField id="profile-username" label="Username" hint="Saving changes the sign-in username.">
+          <FormField id="profile-username" label="Username">
             <input
               id="profile-username"
               value={profile.username}
@@ -304,7 +297,7 @@ export default function PlatformUsersPage() {
               maxLength={72}
             />
           </FormField>
-          <FormField id="profile-new-password" label="New password" hint="At least 8 characters.">
+          <FormField id="profile-new-password" label="New password">
             <input
               id="profile-new-password"
               type="password"
@@ -328,13 +321,15 @@ export default function PlatformUsersPage() {
               maxLength={72}
             />
           </FormField>
-          <Button type="submit" disabled={pending !== ""}>
-            {pending === "save" ? "Saving..." : "Save profile"}
-          </Button>
+          <div className="ui-users-actions">
+            <Button type="submit" disabled={pending !== ""}>
+              {pending === "save" ? "Saving..." : "Save profile"}
+            </Button>
+          </div>
           {editing.self ? (
             <p>You keep your own role.</p>
           ) : (
-            <FormField id="assigned-role" label="Platform role" hint="Saving replaces any other platform role for this person.">
+            <FormField id="assigned-role" label="Platform role">
               <Select
                 id="assigned-role"
                 value={assignedRole}
@@ -347,21 +342,23 @@ export default function PlatformUsersPage() {
               </Select>
             </FormField>
           )}
-          {editing.self ? null : (
-            <Button disabled={pending !== ""} onClick={() => void saveRole()}>
-              {pending === "role" ? "Saving..." : "Save role"}
+          <div className="ui-users-actions">
+            {editing.self ? null : (
+              <Button disabled={pending !== ""} onClick={() => void saveRole()}>
+                {pending === "role" ? "Saving..." : "Save role"}
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              disabled={pending !== ""}
+              onClick={() => {
+                setEditing(null);
+                setProfile(emptyProfile);
+              }}
+            >
+              Cancel
             </Button>
-          )}
-          <Button
-            variant="secondary"
-            disabled={pending !== ""}
-            onClick={() => {
-              setEditing(null);
-              setProfile(emptyProfile);
-            }}
-          >
-            Cancel
-          </Button>
+          </div>
         </form>
       ) : null}
     </ListPage>

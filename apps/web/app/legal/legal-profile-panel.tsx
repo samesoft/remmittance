@@ -220,7 +220,7 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
           <input value={draft.addressLine1 ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, addressLine1: event.target.value } })} />
         </label>
         <label>
-          Locality
+          City
           <input value={draft.locality ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, locality: event.target.value } })} />
         </label>
         <label>

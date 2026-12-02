@@ -45,5 +45,12 @@ export const registerMainAgentSchema = z.object({
   administratorEmail: email,
 });
 
+export const updateMainAgentSchema = registerMainAgentSchema.omit({
+  code: true,
+  administratorName: true,
+  administratorEmail: true,
+});
+
 export type PlatformCompanyInput = z.infer<typeof platformCompanySchema>;
 export type RegisterMainAgentInput = z.infer<typeof registerMainAgentSchema>;
+export type UpdateMainAgentInput = z.infer<typeof updateMainAgentSchema>;

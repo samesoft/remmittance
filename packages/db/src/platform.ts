@@ -36,6 +36,8 @@ export type RegisterMainAgentInput = {
   administratorEmail: string;
 };
 
+export type UpdateMainAgentInput = Omit<RegisterMainAgentInput, "code" | "administratorName" | "administratorEmail">;
+
 const invitationDays = 7;
 
 export type CompanyProfile = {
@@ -59,6 +61,7 @@ export type AgentSummary = {
   code: string;
   legalName: string;
   countryCode: string;
+  locality: string;
   status: "DRAFT" | "ACTIVE" | "SUSPENDED";
   inviteState: "none" | "pending" | "sent" | "failed" | "accepted";
   fundingLabel: string;
@@ -115,6 +118,7 @@ export type PlatformRepository = {
   saveCompany(actorUserId: string, input: PlatformCompanyInput): Promise<WriteResult<CompanyProfile>>;
   listAgents(): Promise<AgentSummary[]>;
   readAgent(mainAgentId: string): Promise<AgentDetail | null>;
+  updateAgent(actorUserId: string, mainAgentId: string, input: UpdateMainAgentInput): Promise<WriteResult<AgentDetail>>;
   registerAgent(
     actorUserId: string,
     registrationKey: string,
@@ -292,6 +296,37 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
           recordedAt: event.recordedAt.toISOString(),
         })),
       };
+    },
+
+    async updateAgent(actorUserId, mainAgentId, input) {
+      const existing = await prisma.mainAgent.findUnique({ where: { id: mainAgentId }, select: { id: true } });
+      if (!existing) {
+        return { status: "not_found" };
+      }
+      await prisma.mainAgent.update({
+        where: { id: mainAgentId },
+        data: {
+          name: blank(input.tradingName) ?? input.legalName,
+          legalName: input.legalName,
+          tradingName: blank(input.tradingName),
+          registrationNumber: blank(input.registrationNumber),
+          email: input.email,
+          phone: input.phone,
+          timezone: input.timezone,
+          addressLine1: input.addressLine1,
+          addressLine2: blank(input.addressLine2),
+          locality: input.locality,
+          region: blank(input.region),
+          postalCode: blank(input.postalCode),
+          countryCode: input.countryCode,
+          updatedById: actorUserId,
+        },
+      });
+      const agent = await this.readAgent(mainAgentId);
+      if (!agent) {
+        return { status: "not_found" };
+      }
+      return { status: "ok", value: agent };
     },
 
     async registerAgent(actorUserId, registrationKey, input) {
@@ -622,6 +657,7 @@ async function summarize(prisma: PrismaClient, rows: AgentRow[]): Promise<AgentS
       code: row.code,
       legalName: row.legalName ?? row.name,
       countryCode: row.countryCode ?? "",
+      locality: row.locality ?? "",
       status: row.status,
       inviteState: inviteState(invitation, accepted.has(row.id)),
       fundingLabel: fundingLabel(row.status, funded.has(row.id)),
@@ -686,6 +722,7 @@ async function receipt(
       code: agent.code,
       legalName: agent.legalName ?? agent.name,
       countryCode: agent.countryCode ?? "",
+      locality: agent.locality ?? "",
       status: agent.status,
       inviteState: inviteState(invitation, false),
       fundingLabel: fundingLabel(agent.status, funded > 0),

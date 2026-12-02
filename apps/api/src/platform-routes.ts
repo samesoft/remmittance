@@ -4,6 +4,7 @@ import {
   platformCompanySchema,
   registerMainAgentSchema,
   setPlatformRoleSchema,
+  updateMainAgentSchema,
   updatePlatformSignInSchema,
   updateRoleMenusSchema,
 } from "@remit/contracts";
@@ -274,6 +275,20 @@ export function registerPlatformRoutes(app: FastifyInstance, options: PlatformRo
       return;
     }
     reply.code(200).send(agent);
+  });
+
+  app.patch("/platform/main-agents/:mainAgentId", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const mainAgentId = routeId(request.params);
+    const parsed = updateMainAgentSchema.safeParse(request.body);
+    if (!mainAgentId || !parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    sendWrite(reply, await options.platform.updateAgent(caller.appUserId, mainAgentId, parsed.data), 200);
   });
 
   app.post("/platform/main-agents/:mainAgentId/activation", async (request, reply) => {

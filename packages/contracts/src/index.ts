@@ -60,7 +60,7 @@ export {
   agentSetupRegistrationSchema,
   agentSetupUploadSchema,
 } from "./agent-setup";
-export { platformCompanySchema, registerMainAgentSchema } from "./platform";
+export { platformCompanySchema, registerMainAgentSchema, updateMainAgentSchema } from "./platform";
 export { createPlatformUserSchema, platformUsernameDomain, updatePlatformSignInSchema } from "./platform-user";
 export { menuHrefSchema, menuRoleSchema, setPlatformRoleSchema, updateRoleMenusSchema } from "./role-menus";
 export {

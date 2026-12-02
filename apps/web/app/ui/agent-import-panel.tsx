@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { apiBaseUrl } from "../lib/api";
 import { useSession } from "../lib/session";
 import { readMembershipId } from "../lib/workspace";
@@ -39,10 +39,14 @@ export function AgentImportPanel({
   kind,
   onImported,
   compact = false,
+  titleId,
+  onReview,
 }: {
   kind: "main-agent" | "sub-agent";
   onImported: () => void;
   compact?: boolean;
+  titleId?: string;
+  onReview?: (reviewing: boolean) => void;
 }) {
   const session = useSession();
   const [file, setFile] = useState<File | null>(null);
@@ -54,6 +58,10 @@ export function AgentImportPanel({
 
   const readyCount = preview ? preview.totals.ready + preview.totals.warning : 0;
   const base = kind === "main-agent" ? "/platform/agent-imports" : "/agent/sub-agent-imports";
+
+  useEffect(() => {
+    onReview?.(preview !== null || result !== null);
+  }, [onReview, preview, result]);
 
   function headers(): Record<string, string> {
     const values: Record<string, string> = { authorization: `Bearer ${session.token}` };
@@ -148,7 +156,7 @@ export function AgentImportPanel({
   const open = preview !== null || result !== null;
   return (
     <section className={compact ? `ui-import ui-import-compact${open ? " is-open" : ""}` : "ui-import"} aria-label="Excel import">
-      {compact ? null : <h2>Import from Excel</h2>}
+      {compact ? null : <h2 id={titleId}>Import from Excel</h2>}
       {compact ? null : <p>Upload the template, review the rows, then confirm. Validation does not create agents.</p>}
       <label htmlFor={`${kind}-import-file`}>
         Workbook

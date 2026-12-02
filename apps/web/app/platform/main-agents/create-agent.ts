@@ -130,7 +130,7 @@ export function createFields(input: { regionRequired: boolean; registrationRequi
     { key: "timezone", tab: "address", label: "Timezone", required: true, max: 64 },
     { key: "addressLine1", tab: "address", label: "Address line 1", required: true, max: 200 },
     { key: "addressLine2", tab: "address", label: "Address line 2", required: false, max: 200 },
-    { key: "locality", tab: "address", label: "Locality", required: true, max: 120 },
+    { key: "locality", tab: "address", label: "City", required: true, max: 120 },
     { key: "postalCode", tab: "address", label: "Postal code", required: false, max: 32 },
     { key: "administratorName", tab: "administrator", label: "Administrator name", required: true, max: 200 },
     { key: "administratorEmail", tab: "administrator", label: "Administrator email", required: true, max: 200 },
