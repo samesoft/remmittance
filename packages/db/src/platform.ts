@@ -124,6 +124,34 @@ export type PlatformRepository = {
   reissueInvitation(mainAgentId: string): Promise<WriteResult<InvitationIssue>>;
   activateAgent(actorUserId: string, mainAgentId: string): Promise<WriteResult<AgentSummary>>;
   suspendAgent(actorUserId: string, mainAgentId: string): Promise<WriteResult<AgentSummary>>;
+  listPlatformUsers(actorUserId: string): Promise<PlatformUser[]>;
+  provisionPlatformUser(
+    actorUserId: string,
+    input: { name: string; username: string; password: string; role: "PLATFORM_ADMIN" | "PLATFORM_FINANCE" },
+  ): Promise<WriteResult<PlatformUser>>;
+  updatePlatformSignIn(
+    actorUserId: string,
+    appUserId: string,
+    input: { username: string; currentPassword: string; newPassword: string },
+  ): Promise<WriteResult<{ username: string; email: string }> | { status: "current_password" }>;
+  readRoleMenus(role: string): Promise<string[]>;
+  replaceRoleMenus(actorUserId: string, role: string, hrefs: string[]): Promise<WriteResult<{ role: string; hrefs: string[] }>>;
+  setSinglePlatformRole(
+    actorUserId: string,
+    appUserId: string,
+    role: "PLATFORM_ADMIN" | "PLATFORM_FINANCE",
+  ): Promise<WriteResult<{ role: "PLATFORM_ADMIN" | "PLATFORM_FINANCE" }>>;
+};
+
+export type PlatformUser = {
+  appUserId: string;
+  name: string;
+  username: string;
+  email: string;
+  role: "PLATFORM_ADMIN" | "PLATFORM_FINANCE";
+  roles: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE">;
+  accessStatus: "ACTIVE" | "DISABLED";
+  self: boolean;
 };
 
 type AgentRow = {
@@ -380,6 +408,161 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
     suspendAgent(actorUserId, mainAgentId) {
       return setStatus(prisma, actorUserId, mainAgentId, "SUSPENDED");
     },
+
+    async listPlatformUsers(actorUserId) {
+      const grants = await prisma.platformGrant.findMany({
+        orderBy: [{ role: "asc" }, { createdAt: "asc" }],
+        include: {
+          appUser: { select: { id: true, displayName: true, authUserId: true, disabledAt: true } },
+        },
+      });
+      const users: PlatformUser[] = [];
+      for (const grant of grants) {
+        const role = grant.role === "PLATFORM_FINANCE" ? "PLATFORM_FINANCE" : "PLATFORM_ADMIN";
+        const existing = users.find((person) => person.appUserId === grant.appUser.id);
+        if (existing) {
+          if (!existing.roles.includes(role)) {
+            existing.roles.push(role);
+          }
+          continue;
+        }
+        const email = await signInEmail(prisma, grant.appUser.authUserId);
+        users.push({
+          appUserId: grant.appUser.id,
+          name: grant.appUser.displayName,
+          username: email.split("@")[0]?.trim() ?? "",
+          email,
+          role,
+          roles: [role],
+          accessStatus: grant.appUser.disabledAt ? "DISABLED" : "ACTIVE",
+          self: grant.appUser.id === actorUserId,
+        });
+      }
+      return users;
+    },
+
+    async provisionPlatformUser(actorUserId, input) {
+      try {
+        const rows = await prisma.$queryRaw<
+          Array<{ app_user_id: string; sign_in_username: string; sign_in_email: string; platform_role: string }>
+        >`
+          SELECT app_user_id, sign_in_username, sign_in_email, platform_role
+          FROM app.provision_platform_user(
+            ${actorUserId}::uuid,
+            ${input.name},
+            ${input.username},
+            ${input.password},
+            ${input.role}
+          )
+        `;
+        const row = rows[0];
+        const role = row?.platform_role === "PLATFORM_ADMIN" || row?.platform_role === "PLATFORM_FINANCE" ? row.platform_role : "";
+        if (!row || !role) {
+          return { status: "invalid" as const };
+        }
+        return {
+          status: "ok" as const,
+          value: {
+            appUserId: row.app_user_id,
+            name: input.name.trim(),
+            username: row.sign_in_username,
+            email: row.sign_in_email,
+            role,
+            roles: [role],
+            accessStatus: "ACTIVE" as const,
+            self: false,
+          },
+        };
+      } catch (error) {
+        const mapped = provisionFailure(error);
+        if (mapped) {
+          return mapped;
+        }
+        throw error;
+      }
+    },
+
+    async updatePlatformSignIn(actorUserId, appUserId, input) {
+      try {
+        const rows = await prisma.$queryRaw<
+          Array<{ app_user_id: string; sign_in_username: string; sign_in_email: string }>
+        >`
+          SELECT app_user_id, sign_in_username, sign_in_email
+          FROM app.update_platform_sign_in(
+            ${actorUserId}::uuid,
+            ${appUserId}::uuid,
+            ${input.username},
+            ${input.currentPassword},
+            ${input.newPassword}
+          )
+        `;
+        const row = rows[0];
+        if (!row) {
+          return { status: "invalid" as const };
+        }
+        return {
+          status: "ok" as const,
+          value: { username: row.sign_in_username, email: row.sign_in_email },
+        };
+      } catch (error) {
+        const mapped = signInUpdateFailure(error);
+        if (mapped) {
+          return mapped;
+        }
+        throw error;
+      }
+    },
+
+    async readRoleMenus(role) {
+      const rows = await prisma.$queryRaw<Array<{ href: string }>>`
+        SELECT href FROM app.role_menu_grants WHERE role = ${role} ORDER BY href
+      `;
+      return rows.map((row) => row.href);
+    },
+
+    async replaceRoleMenus(actorUserId, role, hrefs) {
+      const admin = await prisma.platformGrant.findFirst({
+        where: { appUserId: actorUserId, role: "PLATFORM_ADMIN", appUser: { disabledAt: null } },
+        select: { id: true },
+      });
+      if (!admin) {
+        return { status: "forbidden" as const };
+      }
+      if (role === "PLATFORM_ADMIN" && !hrefs.includes("/platform/role-menus")) {
+        return { status: "invalid" as const };
+      }
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`DELETE FROM app.role_menu_grants WHERE role = ${role}`;
+        for (const href of hrefs) {
+          await tx.$executeRaw`INSERT INTO app.role_menu_grants (role, href) VALUES (${role}, ${href})`;
+        }
+      });
+      return { status: "ok" as const, value: { role, hrefs } };
+    },
+
+    async setSinglePlatformRole(actorUserId, appUserId, role) {
+      try {
+        const rows = await prisma.$queryRaw<Array<{ set_single_platform_role: string }>>`
+          SELECT app.set_single_platform_role(${actorUserId}::uuid, ${appUserId}::uuid, ${role}) AS set_single_platform_role
+        `;
+        const saved = rows[0]?.set_single_platform_role;
+        if (saved !== "PLATFORM_ADMIN" && saved !== "PLATFORM_FINANCE") {
+          return { status: "invalid" as const };
+        }
+        return { status: "ok" as const, value: { role: saved } };
+      } catch (error) {
+        const mapped = signInUpdateFailure(error);
+        if (
+          mapped?.status === "forbidden" ||
+          mapped?.status === "not_found" ||
+          mapped?.status === "conflict" ||
+          mapped?.status === "invalid"
+        ) {
+          return { status: mapped.status };
+        }
+        throw error;
+      }
+    },
   };
 }
 
@@ -585,6 +768,64 @@ function money(value: bigint | number | string | null | undefined): bigint {
     return 0n;
   }
   return BigInt(value);
+}
+
+async function signInEmail(prisma: PrismaClient, authUserId: string): Promise<string> {
+  if (!authUserId) {
+    return "";
+  }
+  const rows = await prisma.$queryRaw<Array<{ email: string | null }>>`
+    SELECT app.sign_in_email(${authUserId}::uuid) AS email
+  `;
+  return rows[0]?.email?.trim() ?? "";
+}
+
+function databaseErrorText(error: unknown): string {
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  const visit = (current: unknown): void => {
+    if (!current || typeof current !== "object" || seen.has(current) || parts.length > 20) {
+      return;
+    }
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    for (const key of ["code", "message"]) {
+      if (typeof record[key] === "string") {
+        parts.push(record[key]);
+      }
+    }
+    visit(record.meta);
+    visit(record.cause);
+  };
+  visit(error);
+  return parts.join("\n");
+}
+
+function provisionFailure(error: unknown): { status: "forbidden" | "conflict" | "invalid" } | undefined {
+  const text = databaseErrorText(error);
+  if (/42501|\bforbidden\b/.test(text)) {
+    return { status: "forbidden" };
+  }
+  if (/23505|\bconflict\b/.test(text)) {
+    return { status: "conflict" };
+  }
+  if (/22023|\binvalid\b/.test(text)) {
+    return { status: "invalid" };
+  }
+  return undefined;
+}
+
+function signInUpdateFailure(
+  error: unknown,
+): { status: "forbidden" | "conflict" | "invalid" | "not_found" | "current_password" } | undefined {
+  const text = databaseErrorText(error);
+  if (/28P01|current_password/.test(text)) {
+    return { status: "current_password" };
+  }
+  if (/P0002|\bnot_found\b/.test(text)) {
+    return { status: "not_found" };
+  }
+  return provisionFailure(error);
 }
 
 function isUnique(error: unknown): boolean {

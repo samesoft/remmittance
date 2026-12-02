@@ -45,9 +45,9 @@ export const updateCustomerFormSchema = z.object({
 }).strict();
 
 export const startIntakeSchema = z.object({
-  residenceCountry: countryCode,
+  residenceCountry: countryCode.optional(),
   residenceRegion: z.string().trim().min(1).max(80).nullable().optional(),
-  intakeRole: z.enum(["SENDER", "RECEIVER"]),
+  intakeRole: z.enum(["SENDER", "RECEIVER"]).optional(),
   capture: z.enum(["device", "whatsapp"]).optional(),
   whatsappE164: z.string().trim().max(16).optional(),
   consent: z.boolean().optional(),

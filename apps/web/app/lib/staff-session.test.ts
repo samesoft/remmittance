@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { signInWithPassword, workspaceChoices, type WorkspaceChoice } from "./staff-session";
+import { signInIdentity, signInWithPassword, workspaceChoices, type WorkspaceChoice } from "./staff-session";
 import type { Principal } from "./api";
 
 function principal(input: Partial<Principal> = {}): Principal {
@@ -36,7 +36,7 @@ test("staff destinations stay on existing routes", () => {
     principal({ memberships: [membership("DOCUMENT_REVIEWER")] }),
     principal(),
   ];
-  const allowed = new Set(["/platform/company", "/agent/sub-agents", "/branch/users", "/desk", "/desk/funding"]);
+  const allowed = new Set(["/platform/company", "/agent", "/branch", "/desk", "/desk/funding"]);
   for (const sample of samples) {
     for (const choice of workspaceChoices(sample)) {
       assert.equal(allowed.has(choice.href), true, choice.href);
@@ -61,10 +61,10 @@ test("a platform admin opens organization setup", () => {
 });
 
 test("main-agent and branch admins open their management workspaces", () => {
-  assert.equal(workspaceChoices(principal({ memberships: [membership("MAIN_ADMIN")] }))[0]?.href, "/agent/sub-agents");
+  assert.equal(workspaceChoices(principal({ memberships: [membership("MAIN_ADMIN")] }))[0]?.href, "/agent");
   assert.equal(
     workspaceChoices(principal({ memberships: [membership("BRANCH_ADMIN")] }))[0]?.href,
-    "/branch/users",
+    "/branch",
   );
 });
 
@@ -80,6 +80,11 @@ test("several active workspaces stay selectable", () => {
 
 test("a verified user with no membership and no platform role has no workspace", () => {
   assert.deepEqual(workspaceChoices(principal()), []);
+});
+
+test("a username signs in as the platform staff address", () => {
+  assert.equal(signInIdentity(" Platform.Admin "), "platform.admin@staff.remit.local");
+  assert.equal(signInIdentity("person@example.com"), "person@example.com");
 });
 
 test("a rejected password stays a generic credential error", async () => {
@@ -115,6 +120,9 @@ test("a password grant returns only the access token to the caller", async () =>
     const headers = new Headers(init?.headers);
     assert.equal(headers.get("apikey"), "public-anon");
     assert.equal(headers.get("authorization"), null);
+    const sent = JSON.parse(String(init?.body)) as { email?: string; password?: string };
+    assert.equal(sent.email, "person@example.com");
+    assert.equal(sent.password, "chosen-password");
     return new Response(JSON.stringify({ access_token: "session-token" }), { status: 200 });
   };
   try {

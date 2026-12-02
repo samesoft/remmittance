@@ -1,10 +1,10 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { clearToken, readToken, type Principal, apiRequest } from "./api";
+import { clearToken, readToken, requestUntilSettled, transientApiStatus, type Principal, apiRequest } from "./api";
 import { workspaceChoices } from "./staff-session";
-import { AccessDenied, ErrorState } from "../ui/states";
+import { AccessDenied, ErrorState, LoadingState } from "../ui/states";
 
 type SessionStatus = "loading" | "anonymous" | "ready" | "denied" | "unavailable" | "unassigned";
 
@@ -26,12 +26,13 @@ export function SessionProvider({
   previewPrincipal?: Principal;
 }) {
   const router = useRouter();
+  const restoring = useRef(false);
   const [token, setToken] = useState(previewPrincipal ? "preview" : "");
   const [principal, setPrincipal] = useState<Principal | null>(previewPrincipal ?? null);
   const [error, setError] = useState("");
   const [status, setStatus] = useState<SessionStatus>(previewPrincipal ? "ready" : "loading");
 
-  async function refresh(): Promise<void> {
+  async function refresh(mode: "wait" | "once" = "wait"): Promise<void> {
     if (previewPrincipal) {
       setPrincipal(previewPrincipal);
       setToken("preview");
@@ -39,38 +40,53 @@ export function SessionProvider({
       setStatus("ready");
       return;
     }
-    const current = readToken();
-    setToken(current);
-    if (!current) {
-      setPrincipal(null);
-      setError("");
-      setStatus("anonymous");
-      router.replace("/login");
+    if (restoring.current) {
       return;
     }
-    const result = await apiRequest<Principal>("/me", current);
-    if (!result.ok) {
-      setPrincipal(null);
-      if (result.status === 401) {
-        clearToken();
-        setToken("");
+    restoring.current = true;
+    try {
+      const current = readToken();
+      setToken(current);
+      if (!current) {
+        setPrincipal(null);
         setError("");
         setStatus("anonymous");
         router.replace("/login");
         return;
       }
-      if (result.status === 0 || result.status >= 500) {
-        setError("unavailable");
-        setStatus("unavailable");
+      const result =
+        mode === "wait"
+          ? await requestUntilSettled(() => apiRequest<Principal>("/me", current))
+          : await apiRequest<Principal>("/me", current);
+      if (!result.ok) {
+        if (result.status === 401) {
+          clearToken();
+          setToken("");
+          setPrincipal(null);
+          setError("");
+          setStatus("anonymous");
+          router.replace("/login");
+          return;
+        }
+        if (transientApiStatus(result.status)) {
+          if (mode === "wait") {
+            setPrincipal(null);
+            setError("unavailable");
+            setStatus("unavailable");
+          }
+          return;
+        }
+        setPrincipal(null);
+        setError("forbidden");
+        setStatus("denied");
         return;
       }
-      setError("forbidden");
-      setStatus("denied");
-      return;
+      setPrincipal(result.data);
+      setError("");
+      setStatus(workspaceChoices(result.data).length === 0 ? "unassigned" : "ready");
+    } finally {
+      restoring.current = false;
     }
-    setPrincipal(result.data);
-    setError("");
-    setStatus(workspaceChoices(result.data).length === 0 ? "unassigned" : "ready");
   }
 
   useEffect(() => {
@@ -79,6 +95,16 @@ export function SessionProvider({
     }
     void refresh();
   }, []);
+
+  useEffect(() => {
+    if (previewPrincipal || status !== "unavailable") {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void refresh("once");
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [status, previewPrincipal]);
 
   function signOut(): void {
     clearToken();
@@ -93,6 +119,7 @@ export function SessionProvider({
 
   return (
     <SessionContext.Provider value={value}>
+      {status === "loading" ? <LoadingState label="Checking the session." /> : null}
       {status === "unavailable" ? (
         <ErrorState title="The service is unavailable" onRetry={() => void refresh()} />
       ) : null}

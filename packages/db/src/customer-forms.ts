@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Prisma, PrismaClient } from "./generated/prisma/client";
+import { outletOperatingCountry, selectPublishedSenderForm, servingWorkspace } from "./sender-form";
 
 const employmentStatuses = ["employed", "unemployed", "self_employed", "student", "retired", "other"] as const;
 const catalog = [
@@ -69,8 +70,10 @@ export type IntakeView = {
   formVersionId: string;
   versionNumber: number;
   formKey: string;
-  residenceCountry: string;
+  residenceCountry: string | null;
   residenceRegion: string | null;
+  outletCountry: string | null;
+  outletName: string | null;
   intakeRole: "SENDER" | "RECEIVER";
   firstName: string | null;
   middleName: string | null;
@@ -78,10 +81,22 @@ export type IntakeView = {
   mobile: string | null;
   answers: Record<string, string>;
   fields: FormFieldView[];
+  documents: FormView["documents"];
   customerId: string | null;
   captureMode: "DEVICE" | "WHATSAPP";
   operatorStatus: string;
   deliveryStatus: string | null;
+};
+
+export type IntakePreview = {
+  available: boolean;
+  outletName: string;
+  outletCountry: string | null;
+  formVersionId: string | null;
+  title: string | null;
+  fields: FormFieldView[];
+  documents: FormView["documents"];
+  message: string | null;
 };
 
 export type SubmittedCustomer = {
@@ -91,7 +106,7 @@ export type SubmittedCustomer = {
   firstName: string;
   middleName: string | null;
   lastName: string;
-  residenceCountry: string;
+  residenceCountry: string | null;
   residenceRegion: string | null;
   nationality: string | null;
   employmentStatus: string | null;
@@ -167,16 +182,19 @@ export type CustomerFormRepository = {
   revise(input: { actorUserId: string; formId: string }): Promise<FormResult<FormView>>;
   publish(input: { actorUserId: string; formId: string }): Promise<FormResult<FormView>>;
   ensureDemonstrations(actorUserId: string): Promise<FormResult<FormView[]>>;
+  previewIntake(input: {
+    actorUserId: string;
+    membershipId: string;
+  }): Promise<FormResult<IntakePreview>>;
   startIntake(input: {
     actorUserId: string;
     membershipId: string;
-    residenceCountry: string;
-    residenceRegion: string | null;
-    intakeRole: "SENDER" | "RECEIVER";
     capture?: "device" | "whatsapp";
     whatsappE164?: string | null;
     consent?: boolean;
     remittanceId?: string | null;
+    residenceCountry?: string | null;
+    residenceRegion?: string | null;
   }): Promise<FormResult<IntakeView>>;
   readIntake(input: { actorUserId: string; membershipId: string; intakeId: string }): Promise<FormResult<IntakeView>>;
   saveIntake(input: IntakeWrite): Promise<FormResult<IntakeView>>;
@@ -495,18 +513,66 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
       return { status: "ok", value: views };
     },
 
-    async startIntake(input) {
-      const operator = await loadOperator(prisma, input.actorUserId, input.membershipId);
-      if (!operator) {
+    async previewIntake(input) {
+      const serving = await loadServingOutlet(prisma, input.actorUserId, input.membershipId);
+      if (!serving) {
         return { status: "forbidden" };
       }
-      const resolved = await resolveForm(prisma, input.residenceCountry, input.residenceRegion, input.intakeRole);
+      const resolved = await resolveOutletSenderForm(prisma, serving.mainAgentId, serving.outletCountry);
       if (resolved.status !== "ok") {
-        return resolved;
+        return {
+          status: "ok",
+          value: {
+            available: false,
+            outletName: serving.outletName,
+            outletCountry: serving.outletCountry,
+            formVersionId: null,
+            title: null,
+            fields: [],
+            documents: [],
+            message:
+              resolved.reason === "ambiguous_rule"
+                ? "More than one published sender form matches this outlet. Ask a platform administrator to remove the overlap."
+                : "No published sender form is available for this outlet. Ask a platform administrator to publish a default sender form.",
+          },
+        };
+      }
+      const view = presentForm(resolved.value, {});
+      return {
+        status: "ok",
+        value: {
+          available: true,
+          outletName: serving.outletName,
+          outletCountry: serving.outletCountry,
+          formVersionId: view.id,
+          title: view.title,
+          fields: view.fields,
+          documents: view.documents,
+          message: null,
+        },
+      };
+    },
+
+    async startIntake(input) {
+      const serving = await loadServingOutlet(prisma, input.actorUserId, input.membershipId);
+      if (!serving) {
+        return { status: "forbidden" };
+      }
+      const resolved = await resolveOutletSenderForm(prisma, serving.mainAgentId, serving.outletCountry);
+      if (resolved.status !== "ok") {
+        return { status: "conflict", reason: resolved.reason };
       }
       const whatsapp = input.capture === "whatsapp";
       if (whatsapp && input.consent !== true) {
         return { status: "invalid", reason: "consent_required", field: "consent" };
+      }
+      const residenceCountry = input.residenceCountry?.trim().toUpperCase() || null;
+      const residenceRegion = input.residenceRegion?.trim() || null;
+      if (residenceCountry && !/^[A-Z]{2}$/.test(residenceCountry)) {
+        return { status: "invalid", reason: "invalid", field: "residenceCountry" };
+      }
+      if (residenceRegion && residenceRegion.length > 80) {
+        return { status: "invalid", reason: "invalid", field: "residenceRegion" };
       }
       const whatsappE164 = whatsapp ? input.whatsappE164?.trim() ?? "" : null;
       if (whatsapp && !/^\+[1-9][0-9]{1,14}$/.test(whatsappE164 ?? "")) {
@@ -516,7 +582,7 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
         const draft = await prisma.remittance.findFirst({
           where: {
             id: input.remittanceId,
-            mainAgentId: operator.mainAgentId,
+            mainAgentId: serving.mainAgentId,
             actorUserId: input.actorUserId,
             status: "DRAFT",
           },
@@ -528,12 +594,13 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
       }
       const created = await prisma.customerIntakeSession.create({
         data: {
-          mainAgentId: operator.mainAgentId,
-          subAgentId: operator.subAgentId,
-          membershipId: operator.id,
-          intakeRole: input.intakeRole,
-          residenceCountry: input.residenceCountry,
-          residenceRegion: input.residenceRegion,
+          mainAgentId: serving.mainAgentId,
+          subAgentId: serving.subAgentId,
+          membershipId: serving.id,
+          intakeRole: "SENDER",
+          residenceCountry,
+          residenceRegion,
+          outletCountry: serving.outletCountry,
           formVersionId: resolved.value.id,
           status: "DRAFT",
           captureMode: whatsapp ? "WHATSAPP" : "DEVICE",
@@ -545,7 +612,15 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
         },
         include: intakeInclude,
       });
-      return { status: "ok", value: presentIntake(created) };
+      const outlet = await loadServingOutlet(prisma, input.actorUserId, input.membershipId);
+      return {
+        status: "ok",
+        value: {
+          ...presentIntake(created),
+          outletName: outlet?.outletName ?? serving.outletName,
+          outletCountry: created.outletCountry,
+        },
+      };
     },
 
     async readIntake(input) {
@@ -553,7 +628,15 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
       if (!session) {
         return { status: "not_found" };
       }
-      return { status: "ok", value: presentIntake(session) };
+      const outlet = await loadServingOutlet(prisma, input.actorUserId, input.membershipId);
+      return {
+        status: "ok",
+        value: {
+          ...presentIntake(session),
+          outletName: outlet?.outletName ?? null,
+          outletCountry: session.outletCountry,
+        },
+      };
     },
 
     async saveIntake(input) {
@@ -740,7 +823,7 @@ export async function customerFromIntake(
     familyName: session.lastName,
     residenceCountry: session.residenceCountry,
     residenceRegion: session.residenceRegion,
-    ...identityFrom(session.answers),
+    ...identityFrom(session.answers, session.residenceRegion),
   });
   if (!existingCustomerId && session.pendingE164) {
     const owner = await tx.customerMobileAssignment.findFirst({
@@ -781,7 +864,7 @@ async function insertCustomer(
     givenName: string;
     middleName: string | null;
     familyName: string;
-    residenceCountry: string;
+    residenceCountry: string | null;
     residenceRegion: string | null;
     dateOfBirth: Date | null;
     nationality: string | null;
@@ -829,7 +912,7 @@ async function insertCustomer(
   throw new Error("customer reference was not allocated");
 }
 
-function identityFrom(answers: Array<{ fieldKey: string; valueText: string }>): {
+function identityFrom(answers: Array<{ fieldKey: string; valueText: string }>, city: string | null = null): {
   dateOfBirth: Date | null;
   nationality: string | null;
   addressLine1: string | null;
@@ -853,7 +936,7 @@ function identityFrom(answers: Array<{ fieldKey: string; valueText: string }>): 
     nationality: byKey.get("nationality") ?? null,
     addressLine1: address.line1 ?? null,
     addressLine2: address.line2 ?? null,
-    locality: address.locality ?? null,
+    locality: address.locality?.trim() || city?.trim() || null,
     postalCode: address.postalCode ?? null,
     occupation: byKey.get("occupation") ?? null,
     employmentStatus: byKey.get("employment_status") ?? null,
@@ -891,6 +974,87 @@ async function resolveForm(
   return { status: "conflict", reason: "no_approved_form" };
 }
 
+async function resolveOutletSenderForm(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  tenantId: string,
+  outletCountry: string | null,
+): Promise<{ status: "ok"; value: VersionRow } | { status: "conflict"; reason: "no_approved_form" | "ambiguous_rule" }> {
+  const rows = await prisma.customerFormVersion.findMany({
+    where: {
+      status: "PUBLISHED",
+      intakeRole: "SENDER",
+      OR: [{ mainAgentId: null }, { mainAgentId: tenantId }],
+    },
+    include: versionInclude,
+  });
+  const chosen = selectPublishedSenderForm(
+    rows.map((row) => ({
+      id: row.id,
+      formKey: row.formKey,
+      versionNumber: row.versionNumber,
+      scopeCountry: row.scopeCountry,
+      scopeRegion: row.scopeRegion,
+      mainAgentId: row.mainAgentId,
+      intakeRole: row.intakeRole,
+      status: row.status,
+    })),
+    tenantId,
+    outletCountry,
+  );
+  if (chosen.status !== "ok") {
+    return chosen;
+  }
+  const match = rows.find((row) => row.id === chosen.id);
+  return match ? { status: "ok", value: match } : { status: "conflict", reason: "no_approved_form" };
+}
+
+async function loadServingOutlet(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  actorUserId: string,
+  membershipId: string,
+): Promise<{
+  id: string;
+  mainAgentId: string;
+  subAgentId: string;
+  outletName: string;
+  outletCountry: string | null;
+} | null> {
+  const membership = await prisma.membership.findFirst({
+    where: {
+      id: membershipId,
+      appUserId: actorUserId,
+      role: { in: ["OPERATOR", "BRANCH_ADMIN", "SUB_AGENT_ADMIN", "MAIN_ADMIN", "MAIN_AGENT_ADMIN"] },
+      deactivatedAt: null,
+      appUser: { is: { disabledAt: null } },
+      mainAgent: { is: { deactivatedAt: null } },
+      subAgent: { is: { deactivatedAt: null } },
+    },
+    select: {
+      id: true,
+      role: true,
+      mainAgentId: true,
+      subAgentId: true,
+      subAgent: { select: { name: true, countryCode: true } },
+      mainAgent: { select: { name: true, operatingCountry: true } },
+    },
+  });
+  if (!membership) {
+    return null;
+  }
+  const workspace = servingWorkspace(membership.role);
+  return {
+    id: membership.id,
+    mainAgentId: membership.mainAgentId,
+    subAgentId: membership.subAgentId,
+    outletName: workspace === "branch" ? membership.subAgent.name : membership.mainAgent.name,
+    outletCountry: outletOperatingCountry({
+      workspace,
+      branchCountry: membership.subAgent.countryCode,
+      mainOperatingCountry: membership.mainAgent.operatingCountry,
+    }),
+  };
+}
+
 async function loadOperator(
   prisma: PrismaClient | Prisma.TransactionClient,
   actorUserId: string,
@@ -914,12 +1078,12 @@ async function loadOwnedIntake(
   prisma: PrismaClient | Prisma.TransactionClient,
   input: { actorUserId: string; membershipId: string; intakeId: string },
 ): Promise<IntakeRow | null> {
-  const operator = await loadOperator(prisma, input.actorUserId, input.membershipId);
-  if (!operator) {
+  const serving = await loadServingOutlet(prisma, input.actorUserId, input.membershipId);
+  if (!serving) {
     return null;
   }
   return prisma.customerIntakeSession.findFirst({
-    where: { id: input.intakeId, membershipId: operator.id, createdById: input.actorUserId },
+    where: { id: input.intakeId, membershipId: serving.id, createdById: input.actorUserId },
     include: intakeInclude,
   });
 }
@@ -958,7 +1122,10 @@ function presentIntake(row: IntakeRow): IntakeView {
     formVersionId: row.formVersionId,
     versionNumber: row.formVersion.versionNumber,
     formKey: row.formVersion.formKey,
-    residenceCountry: row.residenceCountry.trim(),
+    residenceCountry: row.residenceCountry?.trim() ?? null,
+    outletCountry: row.outletCountry?.trim() ?? null,
+    outletName: null,
+    documents: presentForm(row.formVersion, answers).documents,
     residenceRegion: row.residenceRegion,
     intakeRole: row.intakeRole,
     firstName: row.firstName,

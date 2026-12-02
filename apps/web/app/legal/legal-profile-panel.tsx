@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { apiRequest } from "../lib/api";
+import { countryOptions } from "../lib/countries";
 import { Button, InlineAlert, StatusBadge } from "../ui/components";
 import { statusTone } from "../ui/status";
 
@@ -32,6 +33,7 @@ type Setup = {
     region: string | null;
     postalCode: string | null;
     countryCode: string | null;
+    operatingCountry: string | null;
   };
   checklist: {
     outcome: string;
@@ -50,6 +52,7 @@ type Props = {
 };
 
 export function LegalProfilePanel({ token, path, kind }: Props) {
+  const countries = useMemo(() => countryOptions(), []);
   const [setup, setSetup] = useState<Setup | null>(null);
   const [error, setError] = useState("");
   const [fileCode, setFileCode] = useState("");
@@ -226,8 +229,34 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
         </label>
         <label>
           {kind === "sub" ? "Operating country" : "Registration country"}
-          <input value={draft.countryCode ?? ""} maxLength={2} onChange={(event) => setSetup({ ...setup, draft: { ...draft, countryCode: event.target.value.toUpperCase() } })} />
+          {kind === "sub" ? (
+            <select
+              value={draft.countryCode ?? ""}
+              onChange={(event) => setSetup({ ...setup, draft: { ...draft, countryCode: event.target.value } })}
+            >
+              <option value="">Not set</option>
+              {countries.map((option) => (
+                <option key={option.code} value={option.code}>{option.name}</option>
+              ))}
+            </select>
+          ) : (
+            <input value={draft.countryCode ?? ""} maxLength={2} onChange={(event) => setSetup({ ...setup, draft: { ...draft, countryCode: event.target.value.toUpperCase() } })} />
+          )}
         </label>
+        {kind === "main" ? (
+          <label>
+            Operating country
+            <select
+              value={draft.operatingCountry ?? ""}
+              onChange={(event) => setSetup({ ...setup, draft: { ...draft, operatingCountry: event.target.value || null } })}
+            >
+              <option value="">Not set</option>
+              {countries.map((option) => (
+                <option key={option.code} value={option.code}>{option.name}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         {setup.canEdit ? <Button type="submit">Save draft</Button> : null}
       </form>
       <h3>Checklist</h3>

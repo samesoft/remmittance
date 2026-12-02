@@ -20,6 +20,7 @@ export const agentSetupDraftSchema = z.object({
   region: optionalText(80),
   postalCode: optionalText(32),
   countryCode: countryCode.nullable().optional(),
+  operatingCountry: countryCode.nullable().optional(),
 }).strict();
 
 export const agentSetupRegistrationSchema = z.object({

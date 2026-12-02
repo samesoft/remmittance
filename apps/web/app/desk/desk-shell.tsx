@@ -19,7 +19,7 @@ const roleLabels: Record<string, string> = {
 const operatorLinks = [
   ["Desk", "/desk"],
   ["New transfer", "/desk/transfers/new"],
-  ["Customer intake", "/desk/intake"],
+  ["Register sender", "/desk/intake"],
   ["Payout", "/desk/payout"],
   ["Serve a customer", "/desk/customers"],
 ] as const;
@@ -84,7 +84,7 @@ export function DeskShell({ children }: { children: ReactNode }) {
       : role === "DOCUMENT_REVIEWER"
         ? [
             ["Desk", "/desk"],
-            ["Customer intake", "/desk/intake"],
+            ["Register sender", "/desk/intake"],
             ["Compliance", "/desk/compliance"],
           ]
         : role === "BRANCH_ADMIN" || role === "SUB_AGENT_ADMIN"
@@ -92,6 +92,7 @@ export function DeskShell({ children }: { children: ReactNode }) {
           : role === "MAIN_ADMIN" || role === "MAIN_AGENT_ADMIN"
             ? [
                 ["Sub-agents", "/agent/sub-agents"],
+                ["Users", "/agent/users"],
                 ["Funding", "/desk/funding"],
                 ["Reconciliation", "/desk/reconciliation"],
                 ["Controls", "/desk/controls"],

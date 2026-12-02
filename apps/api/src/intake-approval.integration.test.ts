@@ -198,6 +198,7 @@ test("intake approval creates one customer and returns that person to the origin
     })).statusCode, 200);
 
     async function openIntake(country: string, role = "SENDER", linked = false): Promise<string> {
+      await admin.query(`UPDATE app.sub_agents SET country_code = $1 WHERE id = $2`, [country, branch]);
       const opened = await app.inject({
         method: "POST",
         url: "/customer-intakes",

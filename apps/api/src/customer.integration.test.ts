@@ -171,6 +171,15 @@ test("operator customer history stays personal", { skip }, async () => {
     assert.equal(bashirBody.totalSourceAmountMinor, 25000);
     assert.equal(bashirHistory.body.includes("MARIA-100"), false);
 
+    const hiddenReference = await app.inject({
+      method: "GET",
+      url: "/served-customers?customerReference=MSL-MARIA",
+      headers: auth(dana),
+    });
+    assert.equal(hiddenReference.statusCode, 404);
+    assert.equal(hiddenReference.body.includes("Maria"), false);
+    assert.equal(hiddenReference.body.includes("Santos"), false);
+
     const hiddenReceipt = await app.inject({
       method: "GET",
       url: `/transfers/${remit250}`,
@@ -497,6 +506,94 @@ test("operator customer history stays personal", { skip }, async () => {
     assert.equal(reusedBody.count, 0);
     assert.equal(reusedBody.totalSourceAmountMinor, 0);
     assert.equal(reusedHistory.body.includes("MARIA-100"), false);
+
+    await admin.query(
+      `INSERT INTO app.customers
+         (id, main_agent_id, customer_reference, given_name, family_name, residence_country)
+       VALUES
+         ('f4111111-1111-4111-8111-111111111505', $1, 'YUS-AMINA', 'Amina', 'Yusuf', 'KE'),
+         ('f4111111-1111-4111-8111-111111111506', $1, 'DRF-SECRET', 'Secret', 'Draft', 'KE')`,
+      [tenant],
+    );
+    await admin.query(
+      `INSERT INTO app.customer_mobile_assignments
+         (id, main_agent_id, customer_id, e164, assigned_at, is_active_contact, actor_user_id)
+       VALUES
+         ('f4111111-1111-4111-8111-111111111702', $1, 'f4111111-1111-4111-8111-111111111505', '+254700009082', timestamptz '2026-02-01', true, $2)`,
+      [tenant, aminaUser],
+    );
+    await admin.query(
+      `INSERT INTO app.remittances (
+         id, main_agent_id, transfer_reference, sender_customer_id, receiver_customer_id,
+         source_amount_minor, fee_minor, total_debit_minor, currency_code, status
+       ) VALUES
+         ('f4111111-1111-4111-8111-111111111904', $1, 'AMINA-ONLY', $2, 'f4111111-1111-4111-8111-111111111505', 8100, 0, 8100, 'USD', 'PAID'),
+         ('f4111111-1111-4111-8111-111111111905', $1, 'DRAFT-SECRET', $2, 'f4111111-1111-4111-8111-111111111506', 1200, 0, 1200, 'USD', 'DRAFT')`,
+      [tenant, maria],
+    );
+    await admin.query(
+      `INSERT INTO app.remittance_agent_participations
+         (id, main_agent_id, remittance_id, membership_id, sub_agent_id, side, served_at)
+       VALUES
+         ('f4111111-1111-4111-8111-111111111a05', $1, 'f4111111-1111-4111-8111-111111111904', $2, $3, 'SEND', now())`,
+      [tenant, aminaMembership, branch],
+    );
+
+    const aminaReceivers = await app.inject({
+      method: "GET",
+      url: `/served-customers/${maria}/receivers?limit=1`,
+      headers: auth(amina),
+    });
+    assert.equal(aminaReceivers.statusCode, 200);
+    const aminaReceiverPage = aminaReceivers.json() as {
+      items: Array<{ givenName: string; familyName: string; residenceCountry: string | null }>;
+      nextCursor: string | null;
+    };
+    assert.equal(aminaReceiverPage.items.length, 1);
+    assert.equal(aminaReceivers.body.includes("8100"), false);
+    assert.equal(aminaReceivers.body.includes("Secret"), false);
+    assert.ok(aminaReceiverPage.nextCursor);
+    const aminaNext = await app.inject({
+      method: "GET",
+      url: `/served-customers/${maria}/receivers?limit=1&cursor=${encodeURIComponent(aminaReceiverPage.nextCursor ?? "")}`,
+      headers: auth(amina),
+    });
+    assert.equal(aminaNext.statusCode, 200);
+    const aminaNames = `${aminaReceivers.body} ${aminaNext.body}`;
+    assert.equal(aminaNames.includes("Yusuf"), true);
+    assert.equal(aminaNames.includes("Nora"), true);
+    assert.equal(aminaNext.body.includes("Secret"), false);
+
+    const bashirReceivers = await app.inject({
+      method: "GET",
+      url: `/served-customers/${maria}/receivers`,
+      headers: auth(bashir),
+    });
+    assert.equal(bashirReceivers.statusCode, 200);
+    const bashirReceiverPage = bashirReceivers.json() as { items: Array<{ familyName: string }> };
+    assert.deepEqual(
+      bashirReceiverPage.items.map((item) => item.familyName),
+      ["Diaz"],
+    );
+    assert.equal(bashirReceivers.body.includes("Yusuf"), false);
+    assert.equal(bashirReceivers.body.includes("Secret"), false);
+    assert.equal(bashirReceivers.body.includes("8100"), false);
+
+    const searched = await app.inject({
+      method: "GET",
+      url: `/served-customers/${maria}/receivers?q=Yusuf`,
+      headers: auth(bashir),
+    });
+    assert.equal(searched.statusCode, 200);
+    assert.equal((searched.json() as { items: unknown[] }).items.length, 0);
+
+    const aminaReference = await app.inject({
+      method: "GET",
+      url: "/served-customers?customerReference=MSL-MARIA",
+      headers: auth(amina),
+    });
+    assert.equal(aminaReference.statusCode, 200);
+    assert.equal((aminaReference.json() as { customer: { customerId: string } }).customer.customerId, maria);
 
     const impersonated = await app.inject({
       method: "GET",

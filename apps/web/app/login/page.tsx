@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { apiRequest, clearToken, readToken, saveToken, type Principal } from "../lib/api";
+import { apiRequest, clearToken, readToken, requestUntilSettled, saveToken, transientApiStatus, type Principal } from "../lib/api";
 import { signInWithPassword, workspaceChoices, type WorkspaceChoice } from "../lib/staff-session";
 import { saveMembershipId } from "../lib/workspace";
 import { releaseMark } from "../lib/release";
@@ -35,7 +35,7 @@ const demoChoices: WorkspaceChoice[] = [
     label: "Main-agent administration",
     summary: "Branches, legal profile, and agent setup.",
     detail: "Harbor Exchange · Central Branch",
-    href: "/agent/sub-agents",
+    href: "/agent",
     membershipId: null,
   },
   {
@@ -44,7 +44,7 @@ const demoChoices: WorkspaceChoice[] = [
     label: "Branch administration",
     summary: "People who work at this branch.",
     detail: "Harbor Exchange · Westlands Desk",
-    href: "/branch/users",
+    href: "/branch",
     membershipId: null,
   },
 ];
@@ -56,6 +56,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
+  const restoring = useRef(false);
 
   function openWorkspace(choice: WorkspaceChoice): void {
     if (choice.membershipId) {
@@ -78,19 +79,35 @@ export default function LoginPage() {
     setPhase({ kind: "choose", choices });
   }
 
-  async function continueWithToken(accessToken: string): Promise<void> {
-    saveToken(accessToken);
-    const result = await apiRequest<Principal>("/me", accessToken);
-    if (!result.ok) {
-      if (result.status === 0 || result.status >= 500) {
-        setPhase({ kind: "unavailable" });
-        return;
-      }
-      clearToken();
-      setPhase(result.status === 403 ? { kind: "denied" } : { kind: "form" });
+  async function continueWithToken(accessToken: string, mode: "wait" | "once" = "wait"): Promise<void> {
+    if (restoring.current) {
       return;
     }
-    routePrincipal(result.data);
+    restoring.current = true;
+    saveToken(accessToken);
+    if (mode === "wait") {
+      setPhase({ kind: "checking" });
+    }
+    try {
+      const result =
+        mode === "wait"
+          ? await requestUntilSettled(() => apiRequest<Principal>("/me", accessToken))
+          : await apiRequest<Principal>("/me", accessToken);
+      if (!result.ok) {
+        if (transientApiStatus(result.status)) {
+          if (mode === "wait") {
+            setPhase({ kind: "unavailable" });
+          }
+          return;
+        }
+        clearToken();
+        setPhase(result.status === 403 ? { kind: "denied" } : { kind: "form" });
+        return;
+      }
+      routePrincipal(result.data);
+    } finally {
+      restoring.current = false;
+    }
   }
 
   useEffect(() => {
@@ -110,6 +127,19 @@ export default function LoginPage() {
     }
     void continueWithToken(existing);
   }, []);
+
+  useEffect(() => {
+    if (phase.kind !== "unavailable" || !readToken()) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const current = readToken();
+      if (current) {
+        void continueWithToken(current, "once");
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [phase.kind]);
 
   async function signIn(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -190,10 +220,10 @@ export default function LoginPage() {
           {phase.kind === "checking" ? <p>Checking the session.</p> : null}
           {showForm ? (
             <form onSubmit={signIn}>
-              <label htmlFor="staff-email">Email</label>
+              <label htmlFor="staff-email">Email or username</label>
               <input
                 id="staff-email"
-                type="email"
+                type="text"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 autoComplete="username"

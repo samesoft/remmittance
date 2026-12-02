@@ -2,6 +2,8 @@ import {
   fakeDecisionSchema,
   mobileChangeSchema,
   servedCustomerQuerySchema,
+  servedReceiverPageSchema,
+  servedReceiverQuerySchema,
   transferQuerySchema,
   verificationSessionSchema,
 } from "@remit/contracts";
@@ -199,7 +201,11 @@ export function registerCustomerRoutes(app: FastifyInstance, options: CustomerRo
       reply.code(403).send({ error: "forbidden" });
       return;
     }
-    const result = await options.customers.lookupServedCustomer({ ...scope, e164: parsed.data.e164 });
+    const result = await options.customers.lookupServedCustomer({
+      ...scope,
+      e164: parsed.data.e164,
+      customerReference: parsed.data.customerReference,
+    });
     if (result.status !== "ok") {
       const status = result.status === "not_found" ? 404 : result.status === "invalid" ? 400 : 403;
       reply.code(status).send({
@@ -208,6 +214,49 @@ export function registerCustomerRoutes(app: FastifyInstance, options: CustomerRo
       return;
     }
     reply.code(200).send(result.value);
+  });
+
+  app.get("/served-customers/:customerId/receivers", async (request, reply) => {
+    const caller = await callerOf(request, reply);
+    if (!caller) {
+      return;
+    }
+    const customerId = routeId(request.params, "customerId");
+    const parsed = servedReceiverQuerySchema.safeParse(request.query);
+    if (!customerId || !parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (rejectsOperator(caller, parsed.data)) {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const scope = operatorScope(caller, parsed.data.membershipId);
+    if (!scope) {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const result = await options.customers.listSenderReceivers({
+      ...scope,
+      customerId,
+      search: parsed.data.q,
+      limit: parsed.data.limit ?? 8,
+      cursor: parsed.data.cursor,
+    });
+    if (result.status !== "ok") {
+      const status = result.status === "not_found" ? 404 : result.status === "invalid" ? 400 : 403;
+      reply.code(status).send({
+        error: result.status === "not_found" ? "not_found" : result.status === "invalid" ? "invalid_request" : "forbidden",
+      });
+      return;
+    }
+    const body = servedReceiverPageSchema.safeParse(result.value);
+    if (!body.success) {
+      reply.code(500).send({ error: "invalid_response" });
+      return;
+    }
+    reply.header("cache-control", "private, no-store");
+    reply.code(200).send(body.data);
   });
 
   app.get("/customers/:customerId", async (request, reply) => {

@@ -96,6 +96,7 @@ export default function AgentRequirementsPage() {
 
   return (
     <ListPage
+      className="ui-settings"
       header={
         <PageHeader
           title="Agent requirements"
@@ -103,6 +104,8 @@ export default function AgentRequirementsPage() {
         />
       }
     >
+      {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+      <div className="ui-settings-split">
       <form className="ui-form" onSubmit={(event) => void createDraft(event)}>
         <label>
           Title
@@ -174,7 +177,7 @@ export default function AgentRequirementsPage() {
         </label>
         <Button type="submit">Save draft</Button>
       </form>
-      {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+      <div>
       {rows.length === 0 ? (
         <EmptyState title="No agent requirements yet" description="Save a draft checklist for a country. A region rule replaces the country rule for that region." />
       ) : (
@@ -197,6 +200,8 @@ export default function AgentRequirementsPage() {
           }))}
         />
       )}
+      </div>
+      </div>
     </ListPage>
   );
 }

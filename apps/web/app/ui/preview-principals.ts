@@ -37,6 +37,14 @@ export const mainAgentPreviewPrincipal: Principal | undefined = entryPreview
           branchName: "Westlands Desk",
           role: "MAIN_ADMIN",
         },
+        {
+          id: "preview-operator",
+          mainAgentId: "preview-tenant",
+          subAgentId: "preview-branch",
+          businessName: longBusiness,
+          branchName: "Westlands Desk",
+          role: "OPERATOR",
+        },
       ],
     }
   : undefined;

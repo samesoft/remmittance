@@ -9,6 +9,19 @@ import { saveMembershipId } from "../../lib/workspace";
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
+function homeForRole(role: string): string {
+  if (role === "OPERATOR") {
+    return "/desk";
+  }
+  if (role === "MAIN_ADMIN" || role === "MAIN_AGENT_ADMIN") {
+    return "/agent";
+  }
+  if (role === "BRANCH_ADMIN" || role === "SUB_AGENT_ADMIN") {
+    return "/branch";
+  }
+  return "/desk";
+}
+
 export default function AcceptInvitationPage() {
   const router = useRouter();
   const [invitationToken, setInvitationToken] = useState("");
@@ -47,7 +60,7 @@ export default function AcceptInvitationPage() {
     }
     saveToken(token);
     saveMembershipId(result.data.membershipId);
-    router.push(result.data.role === "OPERATOR" ? "/desk" : "/branch/users");
+    router.push(homeForRole(result.data.role));
   }
 
   async function signIn(event: FormEvent<HTMLFormElement>): Promise<void> {

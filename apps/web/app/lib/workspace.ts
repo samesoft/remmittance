@@ -10,9 +10,24 @@ export function readMembershipId(): string {
 }
 
 export function saveMembershipId(membershipId: string): void {
-  if (membershipId) {
-    window.sessionStorage.setItem(membershipKey, membershipId);
+  if (typeof window === "undefined") {
     return;
   }
-  window.sessionStorage.removeItem(membershipKey);
+  if (membershipId) {
+    window.sessionStorage.setItem(membershipKey, membershipId);
+  } else {
+    window.sessionStorage.removeItem(membershipKey);
+  }
+  for (const listener of membershipListeners) {
+    listener();
+  }
+}
+
+const membershipListeners = new Set<() => void>();
+
+export function subscribeMembership(listener: () => void): () => void {
+  membershipListeners.add(listener);
+  return () => {
+    membershipListeners.delete(listener);
+  };
 }

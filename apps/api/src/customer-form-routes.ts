@@ -176,13 +176,26 @@ export function registerCustomerFormRoutes(app: FastifyInstance, options: Custom
     send(reply, await options.forms.publish({ actorUserId: caller.appUserId, formId: params.formId }));
   });
 
+  app.get("/customer-intake-form", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const membershipId = membershipHeader(request.headers["x-membership-id"]);
+    if (!membershipId) {
+      reply.code(400).send({ error: "invalid" });
+      return;
+    }
+    send(reply, await options.forms.previewIntake({ actorUserId: caller.appUserId, membershipId }));
+  });
+
   app.post("/customer-intakes", async (request, reply) => {
     const caller = await principal(request, reply);
     if (!caller) {
       return;
     }
     const membershipId = membershipHeader(request.headers["x-membership-id"]);
-    const body = startIntakeSchema.safeParse(request.body);
+    const body = startIntakeSchema.safeParse(request.body ?? {});
     if (!membershipId || !body.success) {
       reply.code(400).send({ error: "invalid" });
       return;
@@ -190,19 +203,17 @@ export function registerCustomerFormRoutes(app: FastifyInstance, options: Custom
     const result = await options.forms.startIntake({
       actorUserId: caller.appUserId,
       membershipId,
-      residenceCountry: body.data.residenceCountry,
-      residenceRegion: body.data.residenceRegion ?? null,
-      intakeRole: body.data.intakeRole,
       capture: body.data.capture,
       whatsappE164: body.data.whatsappE164 ?? null,
       consent: body.data.consent,
       remittanceId: body.data.remittanceId ?? null,
+      residenceCountry: body.data.residenceCountry ?? null,
+      residenceRegion: body.data.residenceRegion ?? null,
     });
-    const region = body.data.residenceRegion ? `, region ${body.data.residenceRegion}` : "";
     const explanation = result.status === "conflict" && result.reason === "no_approved_form"
-      ? `No approved customer form applies to residence ${body.data.residenceCountry}${region}, role ${body.data.intakeRole}. Intake is blocked until a platform admin publishes a matching rule.`
+      ? "No published sender form is available for this outlet. Ask a platform administrator to publish a default sender form."
       : result.status === "conflict" && result.reason === "ambiguous_rule"
-        ? `More than one published customer form matches residence ${body.data.residenceCountry}${region}, role ${body.data.intakeRole}. Intake is blocked until the overlap is removed.`
+        ? "More than one published sender form matches this outlet. Ask a platform administrator to remove the overlap."
         : undefined;
     send(reply, result, explanation);
   });

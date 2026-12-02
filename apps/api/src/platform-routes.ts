@@ -1,4 +1,12 @@
-import { platformCompanySchema, registerMainAgentSchema } from "@remit/contracts";
+import {
+  createPlatformUserSchema,
+  menuRoleSchema,
+  platformCompanySchema,
+  registerMainAgentSchema,
+  setPlatformRoleSchema,
+  updatePlatformSignInSchema,
+  updateRoleMenusSchema,
+} from "@remit/contracts";
 import type { PlatformRepository, Principal, RegistrationReceipt } from "@remit/db";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
@@ -51,6 +59,153 @@ export function registerPlatformRoutes(app: FastifyInstance, options: PlatformRo
           : "invalid_request";
     reply.code(status).send({ error });
   }
+
+  app.get("/role-menus", async (request, reply) => {
+    const authenticated = await options.authenticate(request.headers.authorization);
+    if (authenticated.status === "unauthorized") {
+      reply.code(401).send({ error: "unauthorized" });
+      return;
+    }
+    if (authenticated.status !== "active") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const requested = menuRole(request.query);
+    if (!requested) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    const caller = authenticated.principal;
+    if (!caller.platformRoles.includes("PLATFORM_ADMIN") && !holdsMenuRole(caller, requested)) {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    reply.code(200).send({ role: requested, hrefs: await options.platform.readRoleMenus(requested) });
+  });
+
+  app.put("/platform/role-menus", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const parsed = updateRoleMenusSchema.safeParse(request.body);
+    if (!parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    const result = await options.platform.replaceRoleMenus(caller.appUserId, parsed.data.role, parsed.data.hrefs);
+    if (result.status === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    if (result.status !== "ok") {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    reply.code(200).send(result.value);
+  });
+
+  app.put("/platform/users/:appUserId/role", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const appUserId = userId(request.params);
+    const parsed = setPlatformRoleSchema.safeParse(request.body);
+    if (!appUserId || !parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    const result = await options.platform.setSinglePlatformRole(caller.appUserId, appUserId, parsed.data.role);
+    if (result.status === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    if (result.status === "not_found") {
+      reply.code(404).send({ error: "not_found" });
+      return;
+    }
+    if (result.status !== "ok") {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    reply.code(200).send(result.value);
+  });
+
+  app.get("/platform/users", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    reply.code(200).send({ users: await options.platform.listPlatformUsers(caller.appUserId) });
+  });
+
+  app.post("/platform/users", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const parsed = createPlatformUserSchema.safeParse(request.body);
+    if (!parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    const result = await options.platform.provisionPlatformUser(caller.appUserId, parsed.data);
+    if (result.status === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    if (result.status === "conflict") {
+      reply.code(409).send({ error: "conflict" });
+      return;
+    }
+    if (result.status !== "ok") {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    reply.code(201).send({
+      appUserId: result.value.appUserId,
+      name: result.value.name,
+      username: result.value.username,
+      email: result.value.email,
+      role: result.value.role,
+    });
+  });
+
+  app.patch("/platform/users/:appUserId", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const appUserId = userId(request.params);
+    const parsed = updatePlatformSignInSchema.safeParse(request.body);
+    if (!appUserId || !parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    const result = await options.platform.updatePlatformSignIn(caller.appUserId, appUserId, parsed.data);
+    if (result.status === "current_password") {
+      reply.code(400).send({ error: "current_password" });
+      return;
+    }
+    if (result.status === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    if (result.status === "not_found") {
+      reply.code(404).send({ error: "not_found" });
+      return;
+    }
+    if (result.status === "conflict") {
+      reply.code(409).send({ error: "conflict" });
+      return;
+    }
+    if (result.status !== "ok") {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    reply.code(200).send(result.value);
+  });
 
   app.get("/platform/company", async (request, reply) => {
     const caller = await principal(request, reply);
@@ -207,6 +362,35 @@ function publicRegistration(receipt: RegistrationReceipt, deliveryStatus: string
 function idempotencyKey(header: string | string[] | undefined): string | undefined {
   const value = Array.isArray(header) ? header[0] : header;
   return value && /^[A-Za-z0-9._:-]{8,200}$/.test(value) ? value : undefined;
+}
+
+function menuRole(query: unknown): string | undefined {
+  const value = typeof query === "object" && query !== null && "role" in query ? (query as { role?: unknown }).role : "";
+  const parsed = menuRoleSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+function holdsMenuRole(caller: Principal, role: string): boolean {
+  if (role === "PLATFORM_ADMIN" || role === "PLATFORM_FINANCE") {
+    return caller.platformRoles.includes(role);
+  }
+  return caller.memberships.some((membership) => {
+    if (role === "MAIN_AGENT_ADMIN") {
+      return membership.role === "MAIN_AGENT_ADMIN" || membership.role === "MAIN_ADMIN";
+    }
+    if (role === "SUB_AGENT_ADMIN") {
+      return membership.role === "SUB_AGENT_ADMIN" || membership.role === "BRANCH_ADMIN";
+    }
+    return membership.role === role;
+  });
+}
+
+function userId(params: unknown): string | undefined {
+  if (typeof params !== "object" || params === null || !("appUserId" in params)) {
+    return undefined;
+  }
+  const value = (params as { appUserId?: unknown }).appUserId;
+  return typeof value === "string" && agentId.test(value) ? value : undefined;
 }
 
 function routeId(params: unknown): string | undefined {

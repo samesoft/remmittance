@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Principal } from "../lib/api";
-import { tasksForWorkspace, workspaceDisplayName, workspaceForPath } from "./workspace-nav";
+import {
+  menuAllows,
+  menuCatalog,
+  menuRoleForWorkspace,
+  taskIsCurrent,
+  tasksForWorkspace,
+  workspaceDisplayName,
+  workspaceForPath,
+} from "./workspace-nav";
 
 function principal(): Principal {
   return {
@@ -29,9 +37,23 @@ test("platform pages use the organization menu even when the person also operate
   assert.equal(workspaceDisplayName(active), "Northwind Remittance Ltd");
   const hrefs = tasksForWorkspace(active).map((task) => task.href);
   assert.ok(hrefs.includes("/platform/main-agents"));
+  assert.ok(hrefs.includes("/platform/users"));
+  assert.ok(hrefs.includes("/platform/role-menus"));
   assert.equal(hrefs.includes("/desk"), false);
   assert.equal(hrefs.includes("/desk/transfers/new"), false);
   assert.equal(workspaceDisplayName(active).includes("11111111"), false);
+});
+
+test("a role sees a menu only when that route is assigned", () => {
+  assert.equal(menuAllows("/desk/transfers/new", ["/desk/transfers/new"]), true);
+  assert.equal(menuAllows("/desk/funding", ["/desk"]), false);
+  assert.equal(menuAllows("/platform/main-agents/new", ["/platform/main-agents"]), true);
+  assert.equal(menuAllows("/platform/role-menus", []), true);
+  assert.equal(menuCatalog.some((task) => task.href === "/platform/role-menus"), true);
+  const caller = principal();
+  const active = workspaceForPath(caller, "/platform/company");
+  assert.ok(active);
+  assert.equal(menuRoleForWorkspace(active, caller), "PLATFORM_ADMIN");
 });
 
 test("an operator workspace does not list platform tasks", () => {
@@ -89,6 +111,21 @@ test("organization uses the main-agent menu when that membership is active", () 
   assert.equal(active.kind, "main-agent");
   assert.equal(tasksForWorkspace(active).some((task) => task.href === "/desk/transfers/new"), false);
   assert.equal(tasksForWorkspace(active).some((task) => task.href === "/desk/organization"), true);
+});
+
+test("overview stays current only on the dashboard path", () => {
+  const hrefs = tasksForWorkspace({
+    id: "main",
+    kind: "main-agent",
+    label: "Main-agent administration",
+    summary: "Branches",
+    detail: "Harbor Exchange",
+    href: "/agent",
+    membershipId: "membership-a",
+  }).map((task) => task.href);
+  assert.equal(taskIsCurrent("/agent", "/agent", hrefs), true);
+  assert.equal(taskIsCurrent("/agent/sub-agents", "/agent", hrefs), false);
+  assert.equal(taskIsCurrent("/agent/sub-agents", "/agent/sub-agents", hrefs), true);
 });
 
 test("a missing platform company name stays a label", () => {

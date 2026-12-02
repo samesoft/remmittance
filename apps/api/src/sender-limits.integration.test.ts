@@ -221,12 +221,22 @@ test("submission enforces sender limits without exposing another sender total", 
     }
 
     async function submit(id: string, key: string, headers = authA, extra: Record<string, unknown> = {}) {
-      return app.inject({
+      const first = await app.inject({
         method: "POST",
         url: `/transfers/${id}/submission`,
         headers: { ...headers, "idempotency-key": key },
-        payload: extra,
+        payload: { ...extra, confirmReview: false },
       });
+      const body = first.json() as { confirmationRequired?: boolean };
+      if (body.confirmationRequired === true) {
+        return app.inject({
+          method: "POST",
+          url: `/transfers/${id}/submission`,
+          headers: { ...headers, "idempotency-key": `${key}-confirm` },
+          payload: { ...extra, confirmReview: true },
+        });
+      }
+      return first;
     }
 
     const mariaFirst = await prepare(maria.customerId, 4200, "maria-4200");

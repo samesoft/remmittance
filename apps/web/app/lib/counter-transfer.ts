@@ -14,6 +14,8 @@ export type CounterTransfer = {
   explanation: string;
   pendingSlot: "sender" | "receiver" | null;
   pendingIntakeId: string;
+  destinationCountry?: string;
+  destinationCity?: string;
 };
 
 const storageKey = "remit.counterTransfer";

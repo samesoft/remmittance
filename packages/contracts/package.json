@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/health.test.ts"
+    "test": "tsx --test src/health.test.ts src/platform-user.test.ts src/role-menus.test.ts src/sending-rules.test.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

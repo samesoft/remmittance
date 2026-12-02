@@ -4,13 +4,15 @@ export function ListPage({
   header,
   filters,
   children,
+  className,
 }: {
   header: ReactNode;
   filters?: ReactNode;
   children: ReactNode;
+  className?: string;
 }) {
   return (
-    <section className="ui-pattern ui-list">
+    <section className={className ? `ui-pattern ui-list ${className}` : "ui-pattern ui-list"}>
       {header}
       {filters}
       {children}
@@ -18,9 +20,17 @@ export function ListPage({
   );
 }
 
-export function FormPage({ header, children }: { header: ReactNode; children: ReactNode }) {
+export function FormPage({
+  header,
+  children,
+  className,
+}: {
+  header: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <section className="ui-pattern ui-form-page">
+    <section className={className ? `ui-pattern ui-form-page ${className}` : "ui-pattern ui-form-page"}>
       {header}
       {children}
     </section>
@@ -31,13 +41,15 @@ export function DetailPage({
   header,
   facts,
   children,
+  className,
 }: {
   header: ReactNode;
   facts?: ReactNode;
   children?: ReactNode;
+  className?: string;
 }) {
   return (
-    <section className="ui-pattern ui-detail">
+    <section className={className ? `ui-pattern ui-detail ${className}` : "ui-pattern ui-detail"}>
       {header}
       {facts ? <div className="ui-facts">{facts}</div> : null}
       {children}

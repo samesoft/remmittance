@@ -175,7 +175,6 @@ export default function MainAgentDetailPage() {
           token={session.token}
           mainAgentId={agent.id}
           finance={session.principal?.platformRoles.includes("PLATFORM_FINANCE") === true}
-          appUserId={session.principal?.appUserId ?? ""}
         />
       ) : null}
       {agent && tab === "Audit" ? (

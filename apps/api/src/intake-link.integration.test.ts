@@ -87,8 +87,8 @@ test("intake links survive preview and reject expired, revoked, and replayed use
       [tenant],
     );
     await admin.query(
-      `INSERT INTO app.sub_agents (id, main_agent_id, code, name, status)
-       VALUES ($1, $2, 'central', 'Central', 'ACTIVE')`,
+      `INSERT INTO app.sub_agents (id, main_agent_id, code, name, country_code, status)
+       VALUES ($1, $2, 'central', 'Central', 'US', 'ACTIVE')`,
       [branch, tenant],
     );
     await admin.query(

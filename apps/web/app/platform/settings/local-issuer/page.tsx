@@ -149,6 +149,7 @@ export default function LocalIssuerPage() {
 
   return (
     <FormPage
+      className="ui-settings"
       header={
         <PageHeader
           title="Local issuer & printing"
@@ -156,6 +157,7 @@ export default function LocalIssuerPage() {
         />
       }
     >
+      <div className="ui-settings-split">
       <form className="ui-form" onSubmit={(event) => void createDraft(event)}>
         <label>
           Serving outlet
@@ -229,6 +231,8 @@ export default function LocalIssuerPage() {
         </label>
         <Button type="submit">Save draft</Button>
       </form>
+      <div className="ui-settings-card">
+      {outletId && versions.length === 0 ? <p>No issuer drafts for this outlet yet.</p> : null}
       {versions.map((version) => (
         <p key={version.id}>
           {version.receiptType} v{version.versionNumber} · <StatusBadge tone={statusTone(version.status)}>{version.status}</StatusBadge>
@@ -253,6 +257,8 @@ export default function LocalIssuerPage() {
           )}
         </div>
       ) : null}
+      </div>
+      </div>
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
     </FormPage>
   );

@@ -2,6 +2,7 @@ import { createDatabase } from "@remit/db";
 import { createRequestAuthenticator } from "./authenticate";
 import { createIdentityResolver } from "./identity";
 import { createInvitationMailer } from "./invitation-mail";
+import { createPasswordReset } from "./password-reset";
 import { readEnv } from "./env";
 import { createScriptedPayoutProvider } from "./payout-provider";
 import { createFixedScanner, createUnavailableScanner } from "./scanner";
@@ -41,11 +42,14 @@ const app = buildApp({
   platform: database.platform,
   branches: database.branches,
   funding: database.funding,
+  dashboard: database.dashboard,
   customerForms: database.customerForms,
   intakeLinks: database.intakeLinks,
   documentCapture: database.documentCapture,
   intakeReview: database.intakeReview,
   sendingRules: database.sendingRules,
+  fees: database.fees,
+  transferPricing: database.transferPricing,
   compliance: database.compliance,
   agentLegal: database.agentLegal,
   agentSetup: database.agentSetup,
@@ -72,6 +76,10 @@ const app = buildApp({
     supabaseKey: env.SUPABASE_SERVICE_ROLE_KEY,
   }),
   deliverInvitation: createInvitationMailer(),
+  passwordReset: createPasswordReset({
+    supabaseUrl: env.SUPABASE_URL,
+    serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+  }),
   payoutProvider: createScriptedPayoutProvider(
     env.PAYOUT_PROVIDER === "fake" && env.NODE_ENV !== "production" ? "accepted" : "unknown",
   ),

@@ -52,6 +52,18 @@ export function registerSendingRuleRoutes(app: FastifyInstance, options: Sending
     reply.code(400).send(result.field ? { error: result.reason ?? "invalid", field: result.field } : { error: result.reason ?? "invalid" });
   }
 
+  app.get("/sending-rules/countries", async (request, reply) => {
+    const caller = await principal(request, reply);
+    const mainAgentId = (request.query as { mainAgentId?: string }).mainAgentId;
+    if (!caller || !mainAgentId || !routeUuid.test(mainAgentId)) {
+      if (caller) {
+        reply.code(400).send({ error: "invalid" });
+      }
+      return;
+    }
+    send(reply, await options.sendingRules.listAgentCountries(caller.appUserId, mainAgentId));
+  });
+
   app.get("/sending-rules", async (request, reply) => {
     const caller = await principal(request, reply);
     const mainAgentId = (request.query as { mainAgentId?: string }).mainAgentId;

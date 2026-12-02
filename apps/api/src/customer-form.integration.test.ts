@@ -107,8 +107,8 @@ test("customer form setup pins a version and enforces required fields", { skip }
     });
     assert.equal(blocked.statusCode, 409);
     assert.equal(blocked.json().error, "no_approved_form");
-    assert.match(blocked.json().explanation, /US/);
-    assert.match(blocked.json().explanation, /SENDER/);
+    assert.match(blocked.json().explanation, /published sender form/);
+    assert.equal(JSON.stringify(blocked.json()).includes("US"), false);
 
     const demos = await app.inject({
       method: "POST",
@@ -160,11 +160,12 @@ test("customer form setup pins a version and enforces required fields", { skip }
       headers: { authorization: `Bearer ${approver}` },
     })).statusCode, 200);
 
+    await admin.query(`UPDATE app.sub_agents SET country_code = 'US' WHERE id = $1`, [branch]);
     const opened = await app.inject({
       method: "POST",
       url: "/customer-intakes",
       headers: operatorHeaders,
-      payload: { residenceCountry: "US", intakeRole: "SENDER" },
+      payload: { residenceCountry: "KE", intakeRole: "RECEIVER" },
     });
     assert.equal(opened.statusCode, 200);
     const intake = opened.json() as { id: string; formVersionId: string; versionNumber: number };
@@ -266,7 +267,7 @@ test("customer form setup pins a version and enforces required fields", { skip }
     assert.equal(customer.firstName, "José");
     assert.equal(customer.middleName, "María");
     assert.equal(customer.lastName, "Álvarez López");
-    assert.equal(customer.residenceCountry, "US");
+    assert.equal(customer.residenceCountry, null);
     assert.equal(customer.nationality, "KE");
     assert.equal(customer.employerName, "Same Soft");
     const approved = await app.inject({
@@ -297,11 +298,12 @@ test("customer form setup pins a version and enforces required fields", { skip }
     assert.equal(withoutEmployer.statusCode, 200);
     assert.equal(withoutEmployer.json().employerName, null);
 
+    await admin.query(`UPDATE app.sub_agents SET country_code = 'KE' WHERE id = $1`, [branch]);
     const kenyaIntake = await app.inject({
       method: "POST",
       url: "/customer-intakes",
       headers: operatorHeaders,
-      payload: { residenceCountry: "KE", intakeRole: "SENDER" },
+      payload: { residenceCountry: "US", intakeRole: "SENDER" },
     });
     assert.equal(kenyaIntake.json().formVersionId, kenya.id);
     const kenyaSubmit = await app.inject({
@@ -319,14 +321,13 @@ test("customer form setup pins a version and enforces required fields", { skip }
     assert.equal(kenyaSubmit.json().lastName, "Kamau");
     assert.equal(kenyaSubmit.json().employerName, null);
 
-    const receiver = await app.inject({
+    const overridden = await app.inject({
       method: "POST",
       url: "/customer-intakes",
       headers: operatorHeaders,
-      payload: { residenceCountry: "US", intakeRole: "RECEIVER" },
+      payload: { residenceCountry: "US", intakeRole: "RECEIVER", subAgentId: branch },
     });
-    assert.equal(receiver.statusCode, 409);
-    assert.equal(receiver.json().error, "no_approved_form");
+    assert.equal(overridden.statusCode, 400);
 
     const operatorEdit = await app.inject({
       method: "PUT",

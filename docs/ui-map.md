@@ -31,6 +31,8 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/login` | StaffPortalLayout | Sign-in, then workspace choice | Wrapped |
 | `/invitations/accept` | StaffPortalLayout | Form | Unchanged |
 | `/platform/company` | WorkspaceLayout | Form | Migrated |
+| `/platform/users` | WorkspaceLayout | List | A platform administrator sees platform users, creates one with a username and password, edits a username and password after the current password matches and the new password is confirmed, and saves one platform role for another person |
+| `/platform/role-menus` | WorkspaceLayout | Form | A platform administrator selects a role and the menus that role can open |
 | `/platform/main-agents` | WorkspaceLayout | List | Pilot |
 | `/platform/main-agents/new` | WorkspaceLayout | Form | Pilot |
 | `/platform/main-agents/[id]` | WorkspaceLayout | Detail | Migrated |
@@ -39,16 +41,20 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/platform/settings/agent-requirements` | WorkspaceLayout | List | Migrated |
 | `/platform/settings/agent-requirements/[id]` | WorkspaceLayout | Detail | Migrated |
 | `/platform/settings/local-issuer` | WorkspaceLayout | Form. Receipt setup, not a receipt layout | Migrated |
-| `/platform/settings/sending-rules` | WorkspaceLayout | Form | Migrated |
+| `/platform/settings/sending-rules` | WorkspaceLayout | Form | A platform administrator chooses a country, with agent countries first, and the monthly action. The basis shown is verified sender residence |
 | `/platform/settings/transfer-purposes` | WorkspaceLayout | List | Migrated |
+| `/platform/settings/fees` | WorkspaceLayout | Form | Platform finance drafts a fee and a commission plan. A different finance user publishes each one. Allocation preview stays on this page |
+| `/agent` | WorkspaceLayout | Dashboard | Migrated |
 | `/agent/sub-agents` | WorkspaceLayout | List | Migrated |
+| `/agent/users` | WorkspaceLayout | List | A main-agent administrator sees staff in that tenant, including the username from the sign-in email, edits a name and role, and emails a password reset |
 | `/agent/sub-agents/[id]` | WorkspaceLayout | Detail | Migrated |
 | `/agent/legal-profile` | WorkspaceLayout | Form | Migrated |
+| `/branch` | WorkspaceLayout | Dashboard | Migrated |
 | `/branch/users` | WorkspaceLayout | List | Migrated |
 | `/branch/users/[membershipId]` | WorkspaceLayout | Detail | Migrated |
 | `/branch/legal-profile` | WorkspaceLayout | Form | Migrated |
-| `/desk` | WorkspaceLayout | List | Old desk shell |
-| `/desk/transfers/new` | WorkspaceLayout | Transaction | Old desk shell |
+| `/desk` | WorkspaceLayout | Dashboard for an operator. A document reviewer keeps the handled-transfer list | Migrated |
+| `/desk/transfers/new` | WorkspaceLayout | Transaction | Send money. One sender search, then receivers this operator sent for that sender, then destination, amount, and a server fee quote. Review stays closed when that quote is missing or expired |
 | `/desk/transfers/[transferId]` | WorkspaceLayout | Detail. Print stays on this page | Old desk shell |
 | `/desk/intake` | WorkspaceLayout | List | Old desk shell |
 | `/desk/intake/[intakeId]` | WorkspaceLayout | Form | Old desk shell |

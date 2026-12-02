@@ -61,6 +61,21 @@ export const createBranchUserSchema = z
   })
   .strict();
 
+export const staffRoleSchema = z.enum(["MAIN_AGENT_ADMIN", "SUB_AGENT_ADMIN", "OPERATOR"]);
+
+export const updateTenantUserSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    role: staffRoleSchema.optional(),
+  })
+  .strict();
+
+export const updateBranchUserSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+  })
+  .strict();
+
 export const acceptInvitationSchema = z
   .object({
     token: z.string().trim().regex(/^[0-9a-f]{64}$/),
@@ -70,3 +85,5 @@ export const acceptInvitationSchema = z
 export type CreateSubAgentInput = z.infer<typeof createSubAgentSchema>;
 export type UpdateSubAgentInput = z.infer<typeof updateSubAgentSchema>;
 export type CreateBranchUserInput = z.infer<typeof createBranchUserSchema>;
+export type UpdateTenantUserInput = z.infer<typeof updateTenantUserSchema>;
+export type UpdateBranchUserInput = z.infer<typeof updateBranchUserSchema>;

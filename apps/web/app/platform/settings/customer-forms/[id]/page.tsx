@@ -129,6 +129,7 @@ export default function CustomerFormDetailPage() {
 
   return (
     <FormPage
+      className="ui-settings"
       header={
         <PageHeader
           title={form?.title ?? "Customer form"}
@@ -145,6 +146,8 @@ export default function CustomerFormDetailPage() {
         />
       }
     >
+      <div className="ui-settings-split">
+      <div>
       {locked ? <p>This published version is immutable. Editing creates a new draft and leaves open intakes on this version.</p> : null}
       {form && !locked ? (
         <form
@@ -154,7 +157,7 @@ export default function CustomerFormDetailPage() {
             void save();
           }}
         >
-          <table>
+          <table className="ui-table">
             <thead>
               <tr>
                 <th>Field</th>
@@ -202,7 +205,7 @@ export default function CustomerFormDetailPage() {
             </tbody>
           </table>
           {form.documents.length > 0 ? (
-            <table>
+            <table className="ui-table">
               <thead>
                 <tr>
                   <th>Document</th>
@@ -252,7 +255,9 @@ export default function CustomerFormDetailPage() {
       {ownDraft && !locked ? <p className="ui-hint">A different platform admin publishes this version.</p> : null}
       {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
-      {form ? <CustomerFormPreview token={session.token} formId={form.id} title="Customer view" /> : null}
+      </div>
+      {form ? <CustomerFormPreview token={session.token} formId={form.id} title="Customer view" /> : <div />}
+      </div>
     </FormPage>
   );
 }

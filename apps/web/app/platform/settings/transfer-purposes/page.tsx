@@ -50,6 +50,7 @@ export default function TransferPurposesPage() {
 
   return (
     <ListPage
+      className="ui-settings"
       header={
         <PageHeader
           title="Transfer purposes"
@@ -61,31 +62,22 @@ export default function TransferPurposesPage() {
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       {purposes.length === 0 ? <EmptyState title="No transfer purposes yet" description="Purposes appear here after they are configured for the platform." /> : null}
       {purposes.length > 0 ? (
-      <table className="ui-table">
-        <thead>
-          <tr>
-            <th>Code</th>
-            <th>Customer-facing label</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
+        <ul className="ui-purpose-grid">
           {purposes.map((purpose) => (
-            <tr key={purpose.code}>
-              <td>{purpose.code}{purpose.explanationRequired ? " · explanation required" : ""}</td>
-              <td>
+            <li key={purpose.code}>
+              <strong>{purpose.code}</strong>
+              {purpose.explanationRequired ? <span>Explanation required</span> : null}
+              <label>
+                Customer-facing label
                 <input
                   value={labels[purpose.code] ?? ""}
                   onChange={(event) => setLabels({ ...labels, [purpose.code]: event.target.value })}
                 />
-              </td>
-              <td>
-                <Button onClick={() => void rename(purpose.code)}>Save label</Button>
-              </td>
-            </tr>
+              </label>
+              <Button onClick={() => void rename(purpose.code)}>Save label</Button>
+            </li>
           ))}
-        </tbody>
-      </table>
+        </ul>
       ) : null}
     </ListPage>
   );

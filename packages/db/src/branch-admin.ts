@@ -30,6 +30,29 @@ export type StaffRow = {
   membershipId: string;
 };
 
+export type TenantUser = StaffRow & {
+  branchId: string;
+  branchName: string;
+  branchCode: string;
+  self: boolean;
+  authUserId: string;
+};
+
+export type StaffEdit = {
+  name: string;
+  role?: "MAIN_AGENT_ADMIN" | "SUB_AGENT_ADMIN" | "OPERATOR";
+};
+
+export type StaffScope = {
+  mainAgentId: string;
+  subAgentId?: string;
+};
+
+export type StaffSignIn = {
+  authUserId: string;
+  email: string;
+};
+
 export type BranchDetail = BranchSummary &
   BranchAddress & {
     email: string;
@@ -130,6 +153,15 @@ export type BranchAdminRepository = {
     subAgentId: string,
     membershipId: string,
   ): Promise<WriteResult<{ id: string }>>;
+  listTenantStaff(mainAgentId: string, actorUserId: string): Promise<TenantUser[] | null>;
+  updateStaff(
+    actorUserId: string,
+    scope: StaffScope,
+    membershipId: string,
+    input: StaffEdit,
+  ): Promise<WriteResult<{ membershipId: string }>>;
+  staffSignIn(scope: StaffScope, membershipId: string): Promise<StaffSignIn | null>;
+  recordPasswordReset(actorUserId: string, mainAgentId: string, membershipId: string): Promise<void>;
   acceptInvitation(input: {
     authUserId: string;
     email: string;
@@ -439,6 +471,120 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
       return { status: "ok", value: { id: membership.id } };
     },
 
+    async listTenantStaff(mainAgentId, actorUserId) {
+      const tenant = await prisma.mainAgent.findUnique({ where: { id: mainAgentId }, select: { id: true } });
+      if (!tenant) {
+        return null;
+      }
+      const branches = await prisma.subAgent.findMany({
+        where: { mainAgentId },
+        orderBy: { code: "asc" },
+        select: { id: true, name: true, code: true },
+      });
+      const users: TenantUser[] = [];
+      for (const branch of branches) {
+        const staff = await staffRows(prisma, branch.id);
+        const memberships = await prisma.membership.findMany({
+          where: { subAgentId: branch.id },
+          select: { id: true, appUserId: true, appUser: { select: { authUserId: true } } },
+        });
+        for (const person of staff) {
+          const owner = memberships.find((item) => item.id === person.membershipId);
+          const email = person.email.trim() || (await signInEmail(prisma, owner?.appUser.authUserId ?? ""));
+          users.push({
+            ...person,
+            email,
+            branchId: branch.id,
+            branchName: branch.name,
+            branchCode: branch.code,
+            self: owner?.appUserId === actorUserId,
+            authUserId: owner?.appUser.authUserId ?? "",
+          });
+        }
+      }
+      return users;
+    },
+
+    async updateStaff(actorUserId, scope, membershipId, input) {
+      const membership = await prisma.membership.findUnique({
+        where: { id: membershipId },
+        select: { id: true, mainAgentId: true, subAgentId: true, appUserId: true, role: true },
+      });
+      if (!membership || membership.mainAgentId !== scope.mainAgentId) {
+        return { status: "not_found" };
+      }
+      if (scope.subAgentId && membership.subAgentId !== scope.subAgentId) {
+        return { status: "not_found" };
+      }
+      const decision = staffRoleDecision({
+        actorUserId,
+        subjectUserId: membership.appUserId,
+        currentRole: membership.role,
+        nextRole: input.role ?? membership.role,
+        branchScoped: Boolean(scope.subAgentId),
+      });
+      if (decision === "forbidden") {
+        return { status: "forbidden" };
+      }
+      try {
+        await prisma.$transaction(async (tx) => {
+          await tx.appUser.update({
+            where: { id: membership.appUserId },
+            data: { displayName: input.name.trim(), updatedById: actorUserId },
+          });
+          if (decision === "change" && input.role) {
+            await tx.membership.update({
+              where: { id: membership.id },
+              data: { role: input.role, updatedById: actorUserId },
+            });
+          }
+        });
+      } catch (error) {
+        if (isUnique(error)) {
+          return { status: "conflict" };
+        }
+        throw error;
+      }
+      return { status: "ok", value: { membershipId: membership.id } };
+    },
+
+    async staffSignIn(scope, membershipId) {
+      const membership = await prisma.membership.findUnique({
+        where: { id: membershipId },
+        select: {
+          mainAgentId: true,
+          subAgentId: true,
+          appUser: { select: { authUserId: true, id: true } },
+        },
+      });
+      if (!membership || membership.mainAgentId !== scope.mainAgentId) {
+        return null;
+      }
+      if (scope.subAgentId && membership.subAgentId !== scope.subAgentId) {
+        return null;
+      }
+      const invitation = await prisma.staffInvitation.findFirst({
+        where: { acceptedAppUserId: membership.appUser.id, mainAgentId: scope.mainAgentId },
+        orderBy: { acceptedAt: "desc" },
+        select: { email: true },
+      });
+      const email = invitation?.email?.trim() || (await signInEmail(prisma, membership.appUser.authUserId));
+      return { authUserId: membership.appUser.authUserId, email };
+    },
+
+    async recordPasswordReset(actorUserId, mainAgentId, membershipId) {
+      await prisma.auditEvent.create({
+        data: {
+          mainAgentId,
+          actorUserId,
+          action: "staff.password_reset_requested",
+          entityType: "memberships",
+          entityId: membershipId,
+          metadata: {},
+        },
+      });
+    },
+
     async acceptInvitation(input) {
       const tokenSha256 = createHash("sha256").update(input.token).digest("hex");
       try {
@@ -534,7 +680,7 @@ async function staffRows(prisma: PrismaClient, subAgentId: string): Promise<Staf
         item.appUserId === invitation.acceptedAppUserId && item.role === invitation.membershipRole,
     );
     return {
-      name: invitation.inviteeName ?? membership?.appUser.displayName ?? "",
+      name: membership?.appUser.displayName || invitation.inviteeName || "",
       email: invitation.email,
       role: invitation.membershipRole ?? "",
       membershipStatus: membership
@@ -552,7 +698,7 @@ async function staffRows(prisma: PrismaClient, subAgentId: string): Promise<Staf
     }
     rows.push({
       name: membership.appUser.displayName,
-      email: "",
+      email: invitations.find((invitation) => invitation.acceptedAppUserId === membership.appUserId)?.email ?? "",
       role: membership.role,
       membershipStatus: membership.deactivatedAt || membership.appUser.disabledAt ? "DISABLED" : "ACTIVE",
       invitationStatus: "none",
@@ -658,6 +804,54 @@ function blank(value: string | undefined): string | null {
 
 function canonical(value: CreateSubAgentInput): string {
   return JSON.stringify(value, Object.keys(value).sort());
+}
+
+const assignableStaffRoles = new Set(["MAIN_AGENT_ADMIN", "SUB_AGENT_ADMIN", "OPERATOR"]);
+
+export function staffRoleDecision(input: {
+  actorUserId: string;
+  subjectUserId: string;
+  currentRole: string;
+  nextRole: string;
+  branchScoped: boolean;
+}): "keep" | "change" | "forbidden" {
+  if (input.currentRole === "DOCUMENT_REVIEWER" || input.nextRole === "DOCUMENT_REVIEWER") {
+    return input.nextRole === input.currentRole ? "keep" : "forbidden";
+  }
+  const next = canonicalStaffRole(input.nextRole);
+  if (!assignableStaffRoles.has(next)) {
+    return "forbidden";
+  }
+  if (input.branchScoped) {
+    return input.currentRole === "OPERATOR" && next === "OPERATOR" ? "keep" : "forbidden";
+  }
+  if (canonicalStaffRole(input.currentRole) === next) {
+    return "keep";
+  }
+  if (input.actorUserId === input.subjectUserId) {
+    return "forbidden";
+  }
+  return "change";
+}
+
+function canonicalStaffRole(role: string): string {
+  if (role === "MAIN_ADMIN") {
+    return "MAIN_AGENT_ADMIN";
+  }
+  if (role === "BRANCH_ADMIN") {
+    return "SUB_AGENT_ADMIN";
+  }
+  return role;
+}
+
+async function signInEmail(prisma: PrismaClient, authUserId: string): Promise<string> {
+  if (!authUserId) {
+    return "";
+  }
+  const rows = await prisma.$queryRaw<Array<{ email: string | null }>>`
+    SELECT app.sign_in_email(${authUserId}::uuid) AS email
+  `;
+  return rows[0]?.email?.trim() ?? "";
 }
 
 function isUnique(error: unknown): boolean {

@@ -61,6 +61,7 @@ const reportingSchema = z
     timezone: z.string().nullable(),
     timezoneConfigured: z.boolean(),
     currencyCode: z.string().regex(/^[A-Z]{3}$/),
+    currencyExponent: z.number().int().min(0).max(6).nullable(),
     asOf: timestamp,
     today: z.object({ start: timestamp, end: timestamp }).strict().nullable(),
     month: z.object({ start: timestamp, end: timestamp }).strict().nullable(),
@@ -81,6 +82,7 @@ const branchRowSchema = z
     code: z.string(),
     name: z.string(),
     status: z.enum(["DRAFT", "ACTIVE", "SUSPENDED"]),
+    assignedCapMinor: minor.nullable(),
     completedSends: completedSendsSchema,
     reversals: reversalsSchema,
     availableToSend: capacitySchema,
@@ -121,6 +123,7 @@ export const dashboardResponseSchema = z.discriminatedUnion("permission", [
       ...shared,
       permission: z.literal(dashboardPermissions.mainAgent),
       subAgentId: z.null(),
+      pendingComplianceCount: z.number().int().nonnegative(),
       rows: pageSchema(branchRowSchema),
     })
     .strict(),
@@ -137,6 +140,8 @@ export const dashboardResponseSchema = z.discriminatedUnion("permission", [
       ...shared,
       permission: z.literal(dashboardPermissions.operator),
       subAgentId: z.uuid(),
+      pendingReviewCount: z.number().int().nonnegative(),
+      openDraftId: z.uuid().nullable(),
     })
     .strict(),
 ]);

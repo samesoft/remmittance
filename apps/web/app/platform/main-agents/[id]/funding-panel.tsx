@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { apiRequest, dollarsToMinor, formatMinor, idempotencyKey } from "../../../lib/api";
+import { apiRequest, dollarsToMinor, formatMinor } from "../../../lib/api";
+import { Button, ButtonLink, InlineAlert, StatusBadge } from "../../../ui/components";
 
 type Figures = {
   currencyCode: string;
@@ -49,17 +50,13 @@ export function FundingPanel({
   token,
   mainAgentId,
   finance,
-  appUserId,
 }: {
   token: string;
   mainAgentId: string;
   finance: boolean;
-  appUserId: string;
 }) {
   const [funding, setFunding] = useState<Funding | null>(null);
   const [credit, setCredit] = useState("");
-  const [amount, setAmount] = useState("");
-  const [reference, setReference] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -97,138 +94,93 @@ export function FundingPanel({
       return;
     }
     setNotice("Approved credit saved. This does not post a deposit.");
+    setError("");
     setCredit("");
     await load();
   }
 
-  async function recordDeposit(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    const amountMinor = dollarsToMinor(amount);
-    if (amountMinor === undefined || amountMinor <= 0) {
-      setError("Enter a deposit amount in dollars and cents.");
-      return;
-    }
-    const result = await apiRequest<{ status: string }>("/adjustments", token, {
-      method: "POST",
-      headers: { "idempotency-key": idempotencyKey() },
-      body: JSON.stringify({
-        mainAgentId,
-        kind: "PREPAID_TOPUP",
-        amountMinor,
-        currencyCode: "USD",
-        reference,
-      }),
-    });
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setNotice("Deposit proposed. A different platform finance user approves it before the ledger posts.");
-    setAmount("");
-    setReference("");
-    await load();
-  }
-
-  async function approve(id: string): Promise<void> {
-    const result = await apiRequest(`/adjustments/${id}/approval`, token, { method: "POST" });
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setNotice("Deposit posted.");
-    await load();
-  }
+  const figures = funding
+    ? [
+        ["Currency", funding.figures.currencyCode],
+        ["Approved credit", money(funding.figures.approvedCreditMinor)],
+        ["Prepaid balance", money(funding.figures.prepaidMinor)],
+        ["Drawn credit", money(funding.figures.drawnMinor)],
+        ["Holds", money(funding.figures.openHoldsMinor)],
+        ["Available funding", money(funding.figures.mainAvailableMinor)],
+      ]
+    : [];
 
   return (
-    <div>
-      {error ? <p className="error">{error}</p> : null}
-      {notice ? <p className="hint">{notice}</p> : null}
+    <div className="ui-funding">
+      {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+      {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
       {funding ? (
-        <>
-          <h2>Funding</h2>
-          <table>
+        <div className="ui-settings-split">
+          <section className="ui-settings-card">
+            <h2>Balances</h2>
+            <dl className="ui-figure-grid">
+              {figures.map(([label, value]) => (
+                <div key={label} className={label === "Available funding" ? "is-wide" : undefined}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+            {finance ? (
+              <form className="ui-form" onSubmit={(event) => void saveCredit(event)}>
+                <label>
+                  Approved credit limit in USD
+                  <input value={credit} onChange={(event) => setCredit(event.target.value)} inputMode="decimal" required />
+                </label>
+                <Button type="submit">Save credit limit</Button>
+                <p className="hint">This ceiling does not post a deposit or add prepaid money.</p>
+              </form>
+            ) : (
+              <p className="hint">The approved credit limit stays with platform finance.</p>
+            )}
+          </section>
+          <section className="ui-settings-card">
+            <h2>Readiness</h2>
+            <ul className="ui-check-list">
+              {checks.map(([key, label]) => (
+                <li key={key}>
+                  <span>{label}</span>
+                  <StatusBadge tone={funding.readiness[key] ? "success" : "warning"}>
+                    {funding.readiness[key] ? "Yes" : "No"}
+                  </StatusBadge>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      ) : null}
+      <section className="ui-settings-card">
+        <h2>Deposits</h2>
+        <p className="hint">
+          A prepaid deposit is recorded in Funding. Creating or opening a main agent does not take a deposit.
+        </p>
+        {finance ? <ButtonLink href="/desk/funding" variant="secondary">Record a deposit</ButtonLink> : null}
+        {funding && funding.deposits.length > 0 ? (
+          <table className="ui-table">
+            <thead>
+              <tr>
+                <th>Amount</th>
+                <th>Receipt</th>
+                <th>Status</th>
+              </tr>
+            </thead>
             <tbody>
-              <tr>
-                <th>Currency</th>
-                <td>{funding.figures.currencyCode}</td>
-              </tr>
-              <tr>
-                <th>Approved credit limit</th>
-                <td>{money(funding.figures.approvedCreditMinor)}</td>
-              </tr>
-              <tr>
-                <th>Prepaid balance</th>
-                <td>{money(funding.figures.prepaidMinor)}</td>
-              </tr>
-              <tr>
-                <th>Drawn credit</th>
-                <td>{money(funding.figures.drawnMinor)}</td>
-              </tr>
-              <tr>
-                <th>Holds</th>
-                <td>{money(funding.figures.openHoldsMinor)}</td>
-              </tr>
-              <tr>
-                <th>Available funding</th>
-                <td>{money(funding.figures.mainAvailableMinor)}</td>
-              </tr>
+              {funding.deposits.map((deposit) => (
+                <tr key={deposit.id}>
+                  <td>{money(deposit.amountMinor)}</td>
+                  <td>{deposit.reference || "No reference"}</td>
+                  <td>{deposit.status}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
-          <h2>Readiness</h2>
-          <ul className="plain">
-            {checks.map(([key, label]) => (
-              <li key={key}>
-                {label}: {funding.readiness[key] ? "Yes" : "No"}
-              </li>
-            ))}
-          </ul>
-          <h2>Deposits</h2>
-          <p className="hint">A deposit is a financial transaction. It is not a field on the company profile.</p>
-          {funding.deposits.length === 0 ? <p>No prepaid deposits yet.</p> : null}
-          <ul className="plain">
-            {funding.deposits.map((deposit) => (
-              <li key={deposit.id}>
-                {money(deposit.amountMinor)} · {deposit.reference || "No reference"} · {deposit.status}
-                {finance && deposit.status === "PROPOSED" && deposit.proposedBy !== appUserId ? (
-                  <button type="button" onClick={() => void approve(deposit.id)}>
-                    Approve deposit
-                  </button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-      {finance ? (
-        <>
-          <form onSubmit={saveCredit}>
-            <fieldset>
-              <legend>Approved credit limit</legend>
-              <label>
-                Amount in USD
-                <input value={credit} onChange={(event) => setCredit(event.target.value)} required />
-              </label>
-              <button type="submit">Save credit limit</button>
-            </fieldset>
-          </form>
-          <form onSubmit={recordDeposit}>
-            <fieldset>
-              <legend>Prepaid deposit</legend>
-              <label>
-                Amount in USD
-                <input value={amount} onChange={(event) => setAmount(event.target.value)} required />
-              </label>
-              <label>
-                Receipt reference
-                <input value={reference} onChange={(event) => setReference(event.target.value)} required />
-              </label>
-              <button type="submit">Propose deposit</button>
-            </fieldset>
-          </form>
-        </>
-      ) : (
-        <p>Credit limits and prepaid deposits stay with platform finance.</p>
-      )}
+        ) : null}
+      </section>
     </div>
   );
 }

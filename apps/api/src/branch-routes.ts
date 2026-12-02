@@ -2,19 +2,23 @@ import {
   acceptInvitationSchema,
   createBranchUserSchema,
   createSubAgentSchema,
+  updateBranchUserSchema,
   updateSubAgentSchema,
+  updateTenantUserSchema,
 } from "@remit/contracts";
-import type { BranchAdminRepository, IssuedInvitation, Principal } from "@remit/db";
+import type { BranchAdminRepository, IssuedInvitation, Principal, StaffScope } from "@remit/db";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
 import type { ConfirmedIdentity } from "./identity";
 import type { InvitationDelivery } from "./invitation-mail";
+import type { PasswordReset } from "./password-reset";
 
 type BranchRouteOptions = {
   authenticate: (authorizationHeader: string | undefined) => Promise<Authenticated>;
   confirmIdentity: (authorizationHeader: string | undefined) => Promise<ConfirmedIdentity>;
   branches: BranchAdminRepository;
   deliverInvitation: InvitationDelivery;
+  passwordReset?: PasswordReset;
 };
 
 const mainAdminRoles = ["MAIN_ADMIN", "MAIN_AGENT_ADMIN"] as const;
@@ -220,6 +224,54 @@ export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteO
     reply.code(200).send({ ...branch, deliveryStatus });
   });
 
+  app.get("/agent/users", async (request, reply) => {
+    const principal = await caller(request, reply);
+    if (!principal) {
+      return;
+    }
+    const selected = membership(principal, request.headers["x-membership-id"], mainAdminRoles);
+    if (selected === "missing") {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (selected === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const users = await options.branches.listTenantStaff(selected.mainAgentId, principal.appUserId);
+    if (!users) {
+      reply.code(404).send({ error: "not_found" });
+      return;
+    }
+    const missing = users.filter((user) => user.email.trim().length === 0 && user.authUserId.length > 0);
+    const signInEmails =
+      missing.length > 0 && options.passwordReset
+        ? await options.passwordReset.lookupEmails(missing.map((user) => user.authUserId))
+        : new Map<string, string>();
+    reply.code(200).send({
+      users: users.map((user) => ({
+        membershipId: user.membershipId,
+        name: user.name,
+        email: user.email.trim() || signInEmails.get(user.authUserId) || "",
+        role: user.role,
+        branchId: user.branchId,
+        branchName: user.branchName,
+        branchCode: user.branchCode,
+        membershipStatus: user.membershipStatus,
+        invitationStatus: user.invitationStatus,
+        self: user.self,
+      })),
+    });
+  });
+
+  app.patch("/agent/users/:membershipId", async (request, reply) => {
+    await editStaff(options, request, reply, mainAdminRoles, false);
+  });
+
+  app.post("/agent/users/:membershipId/password-reset", async (request, reply) => {
+    await resetPassword(options, request, reply, mainAdminRoles, false);
+  });
+
   app.get("/branch/users", async (request, reply) => {
     const principal = await caller(request, reply);
     if (!principal) {
@@ -312,6 +364,14 @@ export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteO
     );
   });
 
+  app.patch("/branch/users/:membershipId", async (request, reply) => {
+    await editStaff(options, request, reply, branchAdminRoles, true);
+  });
+
+  app.post("/branch/users/:membershipId/password-reset", async (request, reply) => {
+    await resetPassword(options, request, reply, branchAdminRoles, true);
+  });
+
   app.post("/invitations/accept", async (request, reply) => {
     const parsed = acceptInvitationSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -337,6 +397,115 @@ export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteO
       200,
     );
   });
+}
+
+async function editStaff(
+  options: BranchRouteOptions,
+  request: {
+    headers: { authorization?: string; "x-membership-id"?: string | string[] };
+    params: unknown;
+    body: unknown;
+  },
+  reply: Reply,
+  roles: readonly string[],
+  branchScoped: boolean,
+): Promise<void> {
+  const selected = await selectedMembership(options, request, reply, roles);
+  const membershipId = routeId(request.params, "membershipId");
+  const parsed = (branchScoped ? updateBranchUserSchema : updateTenantUserSchema).safeParse(request.body);
+  if (!selected || !membershipId || !parsed.success) {
+    if (selected !== undefined) {
+      reply.code(400).send({ error: "invalid_request" });
+    }
+    return;
+  }
+  const result = await options.branches.updateStaff(
+    selected.actorUserId,
+    {
+      mainAgentId: selected.mainAgentId,
+      subAgentId: branchScoped ? selected.subAgentId : undefined,
+    },
+    membershipId,
+    parsed.data,
+  );
+  if (result.status === "ok") {
+    reply.code(200).send({ membershipId: result.value.membershipId });
+    return;
+  }
+  const status = result.status === "not_found" ? 404 : result.status === "conflict" ? 409 : 403;
+  const error = result.status === "not_found" ? "not_found" : result.status === "conflict" ? "conflict" : "forbidden";
+  reply.code(status).send({ error });
+}
+
+async function resetPassword(
+  options: BranchRouteOptions,
+  request: {
+    headers: { authorization?: string; "x-membership-id"?: string | string[] };
+    params: unknown;
+  },
+  reply: Reply,
+  roles: readonly string[],
+  branchScoped: boolean,
+): Promise<void> {
+  const selected = await selectedMembership(options, request, reply, roles);
+  const membershipId = routeId(request.params, "membershipId");
+  if (!selected || !membershipId) {
+    if (selected !== undefined) {
+      reply.code(400).send({ error: "invalid_request" });
+    }
+    return;
+  }
+  if (!options.passwordReset) {
+    reply.code(409).send({ error: "password_reset_unavailable" });
+    return;
+  }
+  const scope: StaffScope = {
+    mainAgentId: selected.mainAgentId,
+    subAgentId: branchScoped ? selected.subAgentId : undefined,
+  };
+  const account = await options.branches.staffSignIn(scope, membershipId);
+  if (!account) {
+    reply.code(404).send({ error: "not_found" });
+    return;
+  }
+  const email = account.email || (await options.passwordReset.lookupEmail(account.authUserId)) || "";
+  if (!email || !(await options.passwordReset.send(email))) {
+    reply.code(409).send({ error: "password_reset_unavailable" });
+    return;
+  }
+  await options.branches.recordPasswordReset(selected.actorUserId, selected.mainAgentId, membershipId);
+  reply.code(200).send({ sent: true });
+}
+
+async function selectedMembership(
+  options: BranchRouteOptions,
+  request: { headers: { authorization?: string; "x-membership-id"?: string | string[] } },
+  reply: Reply,
+  roles: readonly string[],
+): Promise<{ actorUserId: string; mainAgentId: string; subAgentId: string } | undefined | null> {
+  const authenticated = await options.authenticate(request.headers.authorization);
+  if (authenticated.status !== "active") {
+    reply.code(authenticated.status === "unauthorized" ? 401 : 403).send({
+      error: authenticated.status === "unauthorized" ? "unauthorized" : "forbidden",
+    });
+    return undefined;
+  }
+  const value = Array.isArray(request.headers["x-membership-id"])
+    ? request.headers["x-membership-id"][0]
+    : request.headers["x-membership-id"];
+  if (!value || !resourceId.test(value)) {
+    return null;
+  }
+  const selected = authenticated.principal.memberships.find((item) => item.id === value && roles.includes(item.role));
+  if (!selected) {
+    reply.code(403).send({ error: "forbidden" });
+    return undefined;
+  }
+  return {
+    actorUserId: authenticated.principal.appUserId,
+    mainAgentId: selected.mainAgentId,
+    subAgentId: selected.subAgentId,
+  };
 }
 
 async function changeStatus(

@@ -1,5 +1,5 @@
-import { providerCallbackSchema, transferDraftSchema } from "@remit/contracts";
-import type { FinanceResult, Principal, TransferRepository } from "@remit/db";
+import { commissionPlanSchema, commissionPreviewSchema, providerCallbackSchema, transferDraftSchema, transferQuoteRequestSchema } from "@remit/contracts";
+import type { FinanceResult, Principal, TransferPricingRepository, TransferRepository } from "@remit/db";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
 import {
@@ -11,6 +11,7 @@ import {
 type TransferRouteOptions = {
   authenticate: (authorizationHeader: string | undefined) => Promise<Authenticated>;
   transfers: TransferRepository;
+  transferPricing?: TransferPricingRepository;
   payoutProvider: PayoutProvider;
   callbackSecret: string;
 };
@@ -93,14 +94,159 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
       reply.code(400).send({ error: "invalid_request" });
       return;
     }
+    if (parsed.data.quoteId) {
+      const membershipId = membershipHeader(request.headers["x-membership-id"]);
+      if (!membershipId || !options.transferPricing) {
+        reply.code(400).send({ error: "invalid_request" });
+        return;
+      }
+      sendResult(
+        reply,
+        await options.transferPricing.acceptQuote({
+          actorUserId: caller.appUserId,
+          membershipId,
+          quoteId: parsed.data.quoteId,
+          senderCustomerId: parsed.data.senderCustomerId,
+          receiverCustomerId: parsed.data.receiverCustomerId,
+          sourceAmountMinor: parsed.data.sourceAmountMinor,
+          feeMinor: parsed.data.feeMinor,
+          idempotencyKey: key,
+        }),
+      );
+      return;
+    }
     sendResult(
       reply,
       await options.transfers.draft({
         actorUserId: caller.appUserId,
         idempotencyKey: key,
-        ...parsed.data,
+        senderCustomerId: parsed.data.senderCustomerId,
+        receiverCustomerId: parsed.data.receiverCustomerId,
+        sourceAmountMinor: parsed.data.sourceAmountMinor,
+        feeMinor: parsed.data.feeMinor,
       }),
     );
+  });
+
+  app.get("/payout-places", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller || !options.transferPricing) {
+      if (caller) {
+        reply.code(400).send({ error: "invalid_request" });
+      }
+      return;
+    }
+    const membershipId = membershipHeader(request.headers["x-membership-id"]);
+    if (!membershipId) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    sendPlan(reply, await options.transferPricing.listPayoutPlaces({ actorUserId: caller.appUserId, membershipId }));
+  });
+
+  app.post("/transfer-quotes", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller || !options.transferPricing) {
+      if (caller) {
+        reply.code(400).send({ error: "invalid_request" });
+      }
+      return;
+    }
+    const membershipId = membershipHeader(request.headers["x-membership-id"]);
+    const body = transferQuoteRequestSchema.safeParse(request.body);
+    if (!membershipId || !body.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    const result = await options.transferPricing.quote({
+      actorUserId: caller.appUserId,
+      membershipId,
+      toCountry: body.data.toCountry,
+      principalMinor: body.data.principalMinor,
+      chosenGrantId: body.data.chosenGrantId,
+    });
+    sendPlan(reply, result);
+  });
+
+  app.get("/commission-plans", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller || !options.transferPricing) {
+      if (caller) {
+        reply.code(400).send({ error: "invalid_request" });
+      }
+      return;
+    }
+    const plans = await options.transferPricing.listPlans(caller.appUserId);
+    if (plans === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    reply.code(200).send({
+      plans: plans.map((plan) => ({
+        id: plan.id,
+        versionNumber: plan.versionNumber,
+        platformPercent: bps(plan.platformBps),
+        poolPercent: bps(plan.poolBps),
+        sendingSubAgentPercent: bps(plan.sendingSubAgentBps),
+        payingAgentPercent: bps(plan.payingAgentBps),
+        status: plan.status,
+        createdById: plan.createdById,
+      })),
+    });
+  });
+
+  app.post("/commission-plans", async (request, reply) => {
+    const caller = await principal(request, reply);
+    const body = commissionPlanSchema.safeParse(request.body);
+    if (!caller || !options.transferPricing || !body.success) {
+      if (caller) {
+        reply.code(400).send({ error: "invalid_request" });
+      }
+      return;
+    }
+    sendPlan(reply, await options.transferPricing.createPlan({ actorUserId: caller.appUserId, ...body.data }));
+  });
+
+  app.post("/commission-plans/:id/publication", async (request, reply) => {
+    const caller = await principal(request, reply);
+    const id = typeof request.params === "object" && request.params && "id" in request.params ? String(request.params.id) : "";
+    if (!caller || !options.transferPricing || !routeUuid.test(id)) {
+      if (caller) {
+        reply.code(400).send({ error: "invalid_request" });
+      }
+      return;
+    }
+    sendPlan(reply, await options.transferPricing.publishPlan({ actorUserId: caller.appUserId, id }));
+  });
+
+  app.post("/commission-plans/preview", async (request, reply) => {
+    const caller = await principal(request, reply);
+    const body = commissionPreviewSchema.safeParse(request.body);
+    if (!caller || !options.transferPricing || !body.success) {
+      if (caller) {
+        reply.code(400).send({ error: "invalid_request" });
+      }
+      return;
+    }
+    sendPlan(reply, await options.transferPricing.previewShares({ actorUserId: caller.appUserId, feeMinor: body.data.feeMinor }));
+  });
+
+  app.post("/transfers/sender-limit-preview", async (request, reply) => {
+    const caller = await principal(request, reply);
+    const body = request.body as { senderCustomerId?: string; sourceAmountMinor?: number } | null;
+    const senderCustomerId = body?.senderCustomerId ?? "";
+    const sourceAmountMinor = body?.sourceAmountMinor;
+    if (!caller || !routeUuid.test(senderCustomerId) || !Number.isInteger(sourceAmountMinor) || (sourceAmountMinor ?? 0) <= 0) {
+      if (caller) {
+        reply.code(400).send({ error: "invalid_request" });
+      }
+      return;
+    }
+    sendResult(reply, await options.transfers.previewLimit({
+      actorUserId: caller.appUserId,
+      senderCustomerId,
+      sourceAmountMinor: sourceAmountMinor ?? 0,
+    }));
   });
 
   app.get("/transfers/:remittanceId/draft", async (request, reply) => {
@@ -176,8 +322,11 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
   });
 
   app.post("/transfers/:remittanceId/submission", async (request, reply) => {
+    const confirmReview = typeof request.body === "object" && request.body !== null && "confirmReview" in request.body
+      ? (request.body as { confirmReview?: boolean }).confirmReview === true
+      : false;
     await keyed(request, reply, (actorUserId, remittanceId, key) =>
-      options.transfers.submit({ actorUserId, remittanceId, idempotencyKey: key }),
+      options.transfers.submit({ actorUserId, remittanceId, idempotencyKey: key, confirmReview }),
     );
   });
 
@@ -277,4 +426,38 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
       }),
     );
   });
+}
+
+function membershipHeader(value: string | string[] | undefined): string | undefined {
+  const header = Array.isArray(value) ? value[0] : value;
+  return header && routeUuid.test(header) ? header : undefined;
+}
+
+function bps(value: number): string {
+  const whole = Math.floor(value / 100);
+  const fraction = (value % 100).toString().padStart(2, "0").replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : String(whole);
+}
+
+function sendPlan(
+  reply: { code: (status: number) => { send: (body: unknown) => unknown } },
+  result: { status: string; reason?: string; value?: unknown },
+): void {
+  if (result.status === "ok") {
+    reply.code(200).send(result.value);
+    return;
+  }
+  if (result.status === "not_found") {
+    reply.code(404).send({ error: "not_found" });
+    return;
+  }
+  if (result.status === "forbidden") {
+    reply.code(403).send({ error: "forbidden" });
+    return;
+  }
+  if (result.status === "conflict") {
+    reply.code(409).send({ error: result.reason ?? "conflict" });
+    return;
+  }
+  reply.code(400).send({ error: result.reason ?? "invalid" });
 }

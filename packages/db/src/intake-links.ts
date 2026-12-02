@@ -32,7 +32,7 @@ export type PublicIntake = {
   firstName: string | null;
   middleName: string | null;
   lastName: string | null;
-  residenceCountry: string;
+  residenceCountry: string | null;
   residenceRegion: string | null;
   intakeRole: string;
   fields: IntakeView["fields"];
@@ -426,7 +426,7 @@ async function publicIntake(prisma: PrismaClient, intakeId: string, replayed: bo
     firstName: row.firstName,
     middleName: row.middleName,
     lastName: row.lastName,
-    residenceCountry: row.residenceCountry.trim(),
+    residenceCountry: row.residenceCountry?.trim() ?? "",
     residenceRegion: row.residenceRegion,
     intakeRole: row.intakeRole,
     answers,
@@ -471,7 +471,7 @@ function operatorView(row: {
   operatorStatus: string;
   providerDeliveryStatus: string | null;
   intakeRole: string;
-  residenceCountry: string;
+  residenceCountry: string | null;
   residenceRegion: string | null;
   formVersionId: string;
   remittanceId: string | null;
@@ -490,7 +490,7 @@ function operatorView(row: {
     operatorStatus: row.status === "SUBMITTED" ? "SUBMITTED" : row.operatorStatus,
     deliveryStatus: row.providerDeliveryStatus,
     intakeRole: row.intakeRole,
-    residenceCountry: row.residenceCountry.trim(),
+    residenceCountry: row.residenceCountry?.trim() ?? "",
     residenceRegion: row.residenceRegion,
     formVersionId: row.formVersionId,
     remittanceId: row.remittanceId,

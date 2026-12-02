@@ -21,8 +21,8 @@ function placeName(businessName: string, branchName: string): string {
 
 const destinations = new Set([
   "/platform/company",
-  "/agent/sub-agents",
-  "/branch/users",
+  "/agent",
+  "/branch",
   "/desk",
   "/desk/funding",
 ]);
@@ -48,7 +48,7 @@ export function workspaceChoices(principal: Principal): WorkspaceChoice[] {
         label: "Main-agent administration",
         summary: "Branches, legal profile, and agent setup.",
         detail: placeName(membership.businessName, membership.branchName),
-        href: "/agent/sub-agents",
+        href: "/agent",
         membershipId: membership.id,
       });
     } else if (membership.role === "BRANCH_ADMIN" || membership.role === "SUB_AGENT_ADMIN") {
@@ -58,7 +58,7 @@ export function workspaceChoices(principal: Principal): WorkspaceChoice[] {
         label: "Branch administration",
         summary: "People who work at this branch.",
         detail: placeName(membership.businessName, membership.branchName),
-        href: "/branch/users",
+        href: "/branch",
         membershipId: membership.id,
       });
     } else if (membership.role === "OPERATOR") {
@@ -83,12 +83,12 @@ export function workspaceChoices(principal: Principal): WorkspaceChoice[] {
       });
     }
   }
-  if (choices.length === 0 && principal.platformRoles.includes("PLATFORM_FINANCE")) {
+  if (principal.platformRoles.includes("PLATFORM_FINANCE")) {
     choices.push({
       id: "platform-finance",
       kind: "funding",
       label: "Funding",
-      summary: "Funding for the desk.",
+      summary: "Prepaid deposits, reconciliation, and approvals.",
       detail: principal.platformCompanyName?.trim() || "Name unavailable",
       href: "/desk/funding",
       membershipId: null,
@@ -118,6 +118,16 @@ export type PasswordSignIn =
   | { ok: true; accessToken: string }
   | { ok: false; reason: "invalid_credentials" | "unavailable" };
 
+export const platformUsernameDomain = "staff.remit.local";
+
+export function signInIdentity(entry: string): string {
+  const value = entry.trim().toLowerCase();
+  if (value.includes("@")) {
+    return value;
+  }
+  return `${value}@${platformUsernameDomain}`;
+}
+
 export async function signInWithPassword(email: string, password: string): Promise<PasswordSignIn> {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
@@ -128,7 +138,7 @@ export async function signInWithPassword(email: string, password: string): Promi
     const response = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: { apikey: anonKey, "content-type": "application/json" },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email: signInIdentity(email), password }),
     });
     let accessToken = "";
     try {

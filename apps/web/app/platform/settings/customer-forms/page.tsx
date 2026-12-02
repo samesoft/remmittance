@@ -62,10 +62,11 @@ export default function CustomerFormsPage() {
 
   return (
     <ListPage
+      className="ui-settings"
       header={
         <PageHeader
           title="Customer forms"
-          description="A form is chosen from the country of residence, an optional residence region, and whether the person is the sender or the receiver. The phone prefix and the document issuing country do not choose it. First and last name are required on final submission. Draft answers may be incomplete."
+          description="Publish one default sender form and country-specific sender forms. Registration uses the outlet's operating country, then the published default. A new publication does not change an intake that has already started."
           action={
             <Button disabled={pending} onClick={() => void createDemonstrations()}>
               Add demonstration templates
@@ -76,7 +77,7 @@ export default function CustomerFormsPage() {
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       {forms.length === 0 ? (
-        <EmptyState title="No customer forms yet" description="Add a demonstration template or publish a form for a country of residence." />
+        <EmptyState title="No customer forms yet" description="Publish a default sender form, or a sender form for an operating country." />
       ) : (
         <DataTable
           caption="Customer forms"
@@ -95,16 +96,22 @@ export default function CustomerFormsPage() {
                   {form.demonstration ? " · Demonstration" : ""}
                 </>
               ),
-              scope: `${form.scopeCountry ?? "Fallback"}${form.scopeRegion ? ` / ${form.scopeRegion}` : ""} · ${form.intakeRole}`,
+              scope: form.scopeCountry
+                ? `${form.scopeCountry}${form.scopeRegion ? ` / ${form.scopeRegion}` : ""} · ${form.intakeRole}`
+                : `Default · ${form.intakeRole}`,
               version: String(form.versionNumber),
               status: <StatusBadge tone={statusTone(form.status)}>{form.status}</StatusBadge>,
             },
           }))}
         />
       )}
-      {previews.map((form) => (
-        <CustomerFormPreview key={form.id} token={session.token} formId={form.id} title={form.title} />
-      ))}
+      {previews.length > 0 ? (
+        <div className="ui-settings-previews">
+          {previews.map((form) => (
+            <CustomerFormPreview key={form.id} token={session.token} formId={form.id} title={form.title} />
+          ))}
+        </div>
+      ) : null}
     </ListPage>
   );
 }

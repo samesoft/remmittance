@@ -3,12 +3,21 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { apiRequest } from "../lib/api";
 import { useSession } from "../lib/session";
 import { workspaceChoices, type WorkspaceChoice } from "../lib/staff-session";
 import { readMembershipId, saveMembershipId } from "../lib/workspace";
 import { Button } from "./components";
 import { AccessDenied, LoadingState } from "./states";
-import { taskIsCurrent, tasksForWorkspace, workspaceDisplayName, workspaceForPath } from "./workspace-nav";
+import {
+  assignedTasks,
+  menuAllows,
+  menuRoleForWorkspace,
+  taskIsCurrent,
+  tasksForWorkspace,
+  workspaceDisplayName,
+  workspaceForPath,
+} from "./workspace-nav";
 
 export function WorkspaceLayout({ children }: { children: ReactNode }) {
   const session = useSession();
@@ -20,6 +29,33 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [narrow, setNarrow] = useState(false);
+  const [hrefs, setHrefs] = useState<string[] | null>(null);
+  const [menuVersion, setMenuVersion] = useState(0);
+  const savedMembershipId = readMembershipId();
+  const activeWorkspace = principal ? workspaceForPath(principal, pathname, savedMembershipId) : null;
+  const menuRole = principal && activeWorkspace ? menuRoleForWorkspace(activeWorkspace, principal) : "";
+
+  useEffect(() => {
+    if (!session.token || !menuRole) {
+      return;
+    }
+    let cancel = false;
+    setHrefs(null);
+    void apiRequest<{ hrefs: string[] }>(`/role-menus?role=${encodeURIComponent(menuRole)}`, session.token).then((result) => {
+      if (!cancel && result.ok) {
+        setHrefs(result.data.hrefs);
+      }
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [session.token, menuRole, menuVersion]);
+
+  useEffect(() => {
+    const refresh = () => setMenuVersion((current) => current + 1);
+    window.addEventListener("remit-role-menus", refresh);
+    return () => window.removeEventListener("remit-role-menus", refresh);
+  }, []);
 
   useEffect(() => {
     const query = window.matchMedia("(max-width: 800px)");
@@ -38,8 +74,7 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
     return <LoadingState label="Loading the session." />;
   }
 
-  const savedMembershipId = readMembershipId();
-  const active = workspaceForPath(principal, pathname, savedMembershipId);
+  const active = activeWorkspace;
   if (
     typeof window !== "undefined" &&
     active?.membershipId &&
@@ -52,8 +87,9 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
   }
 
   const choices = workspaceChoices(principal);
-  const tasks = tasksForWorkspace(active);
+  const tasks = hrefs ? assignedTasks(active, hrefs) : tasksForWorkspace(active);
   const place = workspaceDisplayName(active);
+  const menuHidden = hrefs !== null && !menuAllows(pathname, hrefs);
 
   function chooseWorkspace(choice: WorkspaceChoice): void {
     if (choice.membershipId) {
@@ -76,7 +112,11 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
         </p>
         <nav className="workspace-nav">
           {tasks.map((task) => (
-            <Link key={task.href} href={task.href} aria-current={taskIsCurrent(pathname, task.href) ? "page" : undefined}>
+            <Link
+              key={task.href}
+              href={task.href}
+              aria-current={taskIsCurrent(pathname, task.href, tasks.map((item) => item.href)) ? "page" : undefined}
+            >
               {task.label}
             </Link>
           ))}
@@ -141,7 +181,9 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
         </header>
-        <main className="workspace-main">{children}</main>
+        <main className="workspace-main">
+          {menuHidden ? <p>This menu is not assigned to this role.</p> : children}
+        </main>
       </div>
     </div>
   );

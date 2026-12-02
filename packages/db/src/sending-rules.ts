@@ -1,3 +1,4 @@
+import { excessBandsCover } from "@remit/contracts";
 import { Prisma, PrismaClient } from "./generated/prisma/client";
 
 const thresholdMeaning =
@@ -34,6 +35,10 @@ export type SendingRuleView = {
   currencyCode: string;
   timezone: string;
   effectiveOn: string;
+  exactLimitAction: "CONTINUE" | "REQUIRE_APPROVAL" | "BLOCK_AT_COUNTER";
+  excessPolicy: "REVIEW_ANY_EXCESS" | "BLOCK_ANY_EXCESS" | "BANDS";
+  jurisdictionBasis: "SENDER_RESIDENCE";
+  bands: Array<{ fromExclusiveMinor: number; toInclusiveMinor: number | null; action: "REQUIRE_APPROVAL" | "BLOCK_AT_COUNTER" }>;
   exceededOutcome: "REQUIRE_COMPLIANCE_REVIEW";
   preview: { single: ThresholdView; monthly: ThresholdView; thresholdMeaning: string };
 };
@@ -84,10 +89,14 @@ type DraftInput = {
   currencyCode: string;
   timezone: string;
   effectiveOn: string;
+  exactLimitAction: "CONTINUE" | "REQUIRE_APPROVAL" | "BLOCK_AT_COUNTER";
+  excessPolicy: "REVIEW_ANY_EXCESS" | "BLOCK_ANY_EXCESS" | "BANDS";
+  bands: Array<{ fromExclusiveMinor: number; toInclusiveMinor: number | null; action: "REQUIRE_APPROVAL" | "BLOCK_AT_COUNTER" }>;
 };
 
 export type SendingRulesRepository = {
   listRules(actorUserId: string, mainAgentId: string): Promise<SendingResult<SendingRuleView[]>>;
+  listAgentCountries(actorUserId: string, mainAgentId: string): Promise<SendingResult<string[]>>;
   createRule(input: DraftInput): Promise<SendingResult<SendingRuleView>>;
   updateRule(input: DraftInput & { ruleId: string }): Promise<SendingResult<SendingRuleView>>;
   publishRule(actorUserId: string, ruleId: string): Promise<SendingResult<SendingRuleView>>;
@@ -131,6 +140,35 @@ export function createSendingRules(prisma: PrismaClient): SendingRulesRepository
       return { status: "ok", value: views };
     },
 
+    async listAgentCountries(actorUserId, mainAgentId) {
+      if (!(await isPlatformAdmin(prisma, actorUserId))) {
+        return { status: "forbidden" };
+      }
+      const tenant = await prisma.mainAgent.findUnique({ where: { id: mainAgentId }, select: { id: true } });
+      if (!tenant) {
+        return { status: "not_found" };
+      }
+      const rows = await prisma.$queryRaw<Array<{ code: string }>>`
+        SELECT DISTINCT code
+        FROM (
+          SELECT btrim(operating_country) AS code
+          FROM app.main_agents
+          WHERE id = ${mainAgentId}::uuid
+            AND deactivated_at IS NULL
+            AND operating_country IS NOT NULL
+          UNION
+          SELECT btrim(country_code) AS code
+          FROM app.sub_agents
+          WHERE main_agent_id = ${mainAgentId}::uuid
+            AND deactivated_at IS NULL
+            AND country_code IS NOT NULL
+        ) countries
+        WHERE code ~ '^[A-Z]{2}$'
+        ORDER BY code
+      `;
+      return { status: "ok", value: rows.map((row) => row.code) };
+    },
+
     async createRule(input) {
       if (!(await isPlatformAdmin(prisma, input.actorUserId))) {
         return { status: "forbidden" };
@@ -147,6 +185,7 @@ export function createSendingRules(prisma: PrismaClient): SendingRulesRepository
         const created = await prisma.sendingRuleVersion.create({
           data: ruleData(input, (version._max.versionNumber ?? 0) + 1),
         });
+        await replaceBands(prisma, created.id, input);
         await audit(prisma, input.actorUserId, input.mainAgentId, "sending_rule_draft", created.id, {
           scopeCountry: input.scopeCountry,
           scopeRegion: input.scopeRegion,
@@ -181,8 +220,11 @@ export function createSendingRules(prisma: PrismaClient): SendingRulesRepository
             currencyCode: input.currencyCode,
             timezone: input.timezone,
             effectiveOn: dateOnly(input.effectiveOn),
+            exactLimitAction: input.exactLimitAction,
+            excessPolicy: input.excessPolicy,
           },
         });
+        await replaceBands(prisma, updated.id, input);
         return { status: "ok", value: await presentRule(prisma, updated) };
       } catch (error) {
         return mapError(error);
@@ -408,12 +450,37 @@ function ruleData(input: DraftInput, versionNumber: number) {
     currencyCode: input.currencyCode,
     timezone: input.timezone,
     effectiveOn: dateOnly(input.effectiveOn),
+    exactLimitAction: input.exactLimitAction,
+    excessPolicy: input.excessPolicy,
+    jurisdictionBasis: "SENDER_RESIDENCE",
     exceededOutcome: "REQUIRE_COMPLIANCE_REVIEW",
     createdById: input.actorUserId,
   };
 }
 
+async function replaceBands(prisma: PrismaClient, ruleId: string, input: DraftInput): Promise<void> {
+  await prisma.sendingRuleExcessBand.deleteMany({ where: { ruleId } });
+  if (input.excessPolicy !== "BANDS") {
+    return;
+  }
+  await prisma.sendingRuleExcessBand.createMany({
+    data: input.bands.map((band, index) => ({
+      ruleId,
+      sortOrder: index + 1,
+      fromExclusiveMinor: band.fromExclusiveMinor,
+      toInclusiveMinor: band.toInclusiveMinor,
+      action: band.action,
+    })),
+  });
+}
+
 async function validateRule(prisma: PrismaClient, input: DraftInput): Promise<SendingResult<never> | undefined> {
+  if (input.excessPolicy === "BANDS" && !excessBandsCover(input.bands)) {
+    return { status: "invalid", reason: "bands", field: "bands" };
+  }
+  if (input.excessPolicy !== "BANDS" && input.bands.length > 0) {
+    return { status: "invalid", reason: "bands", field: "bands" };
+  }
   if (!/^[A-Z]{2}$/.test(input.scopeCountry) || !/^[A-Z]{3}$/.test(input.currencyCode)) {
     return { status: "invalid", reason: "invalid" };
   }
@@ -470,9 +537,22 @@ async function presentRule(prisma: PrismaClient, row: {
   currencyCode: string;
   timezone: string;
   effectiveOn: Date;
+  exactLimitAction?: string;
+  excessPolicy?: string;
+  jurisdictionBasis?: string;
   exceededOutcome: string;
 }): Promise<SendingRuleView> {
   const preview = await previewRule(prisma, row);
+  const bands = await prisma.sendingRuleExcessBand.findMany({
+    where: { ruleId: row.id },
+    orderBy: { sortOrder: "asc" },
+  });
+  const exact = row.exactLimitAction === "REQUIRE_APPROVAL" || row.exactLimitAction === "BLOCK_AT_COUNTER"
+    ? row.exactLimitAction
+    : "CONTINUE";
+  const policy = row.excessPolicy === "BLOCK_ANY_EXCESS" || row.excessPolicy === "BANDS"
+    ? row.excessPolicy
+    : "REVIEW_ANY_EXCESS";
   return {
     id: row.id,
     mainAgentId: row.mainAgentId,
@@ -487,6 +567,14 @@ async function presentRule(prisma: PrismaClient, row: {
     currencyCode: row.currencyCode.trim(),
     timezone: row.timezone,
     effectiveOn: row.effectiveOn.toISOString().slice(0, 10),
+    exactLimitAction: exact,
+    excessPolicy: policy,
+    jurisdictionBasis: "SENDER_RESIDENCE",
+    bands: bands.map((band) => ({
+      fromExclusiveMinor: Number(band.fromExclusiveMinor),
+      toInclusiveMinor: band.toInclusiveMinor === null ? null : Number(band.toInclusiveMinor),
+      action: band.action === "BLOCK_AT_COUNTER" ? "BLOCK_AT_COUNTER" : "REQUIRE_APPROVAL",
+    })),
     exceededOutcome: "REQUIRE_COMPLIANCE_REVIEW",
     preview,
   };

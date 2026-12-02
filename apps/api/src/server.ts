@@ -21,7 +21,9 @@ import type {
   ControlRepository,
   FinanceRepository,
   AgentImportRepository,
+  FeeScheduleRepository,
   PlatformRepository,
+  TransferPricingRepository,
   TransferRepository,
 } from "@remit/db";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -47,9 +49,11 @@ import type { DocumentExtractionProvider } from "./extraction";
 import { registerFundingSetupRoutes } from "./funding-setup-routes";
 import { registerDashboardRoutes } from "./dashboard-routes";
 import type { InvitationDelivery } from "./invitation-mail";
+import type { PasswordReset } from "./password-reset";
 import { registerPlatformRoutes } from "./platform-routes";
 import { registerAgentTemplateRoutes } from "./agent-template-routes";
 import { registerAgentImportRoutes } from "./agent-import-routes";
+import { registerFeeRoutes } from "./fee-routes";
 import { registerTransferRoutes } from "./transfer-routes";
 import type { Authenticated } from "./authenticate";
 import type { PayoutProvider } from "./payout-provider";
@@ -82,12 +86,15 @@ export type BuildAppOptions = {
   agentSetup?: AgentSetupRepository;
   receiptIssuers?: ReceiptIssuerRepository;
   agentImports?: AgentImportRepository;
+  fees?: FeeScheduleRepository;
+  transferPricing?: TransferPricingRepository;
   extraction?: DocumentExtractionProvider;
   whatsapp?: WhatsAppSender;
   webOrigin?: string;
   nodeEnv?: string;
   confirmIdentity?: (authorizationHeader: string | undefined) => Promise<ConfirmedIdentity>;
   deliverInvitation?: InvitationDelivery;
+  passwordReset?: PasswordReset;
   payoutProvider?: PayoutProvider;
   callbackSecret?: string;
   fakeVerifierEnabled?: boolean;
@@ -137,7 +144,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
         "Access-Control-Allow-Headers",
         "authorization, content-type, idempotency-key, upload-token, x-membership-id, x-intake-token",
       );
-      reply.header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
+      reply.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS");
     }
     if (request.method === "OPTIONS") {
       return reply.code(origin ? 204 : 403).send();
@@ -204,6 +211,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     registerTransferRoutes(app, {
       authenticate: options.authenticate,
       transfers: options.transfers,
+      transferPricing: options.transferPricing,
       payoutProvider: options.payoutProvider,
       callbackSecret: options.callbackSecret,
     });
@@ -215,6 +223,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       confirmIdentity: options.confirmIdentity,
       branches: options.branches,
       deliverInvitation: options.deliverInvitation ?? (async () => ({ delivered: false })),
+      passwordReset: options.passwordReset,
     });
   }
 
@@ -253,6 +262,13 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       webOrigin: options.webOrigin ?? "http://127.0.0.1:3000",
       nodeEnv: options.nodeEnv,
       prepareSubmit,
+    });
+  }
+
+  if (options.authenticate && options.fees) {
+    registerFeeRoutes(app, {
+      authenticate: options.authenticate,
+      fees: options.fees,
     });
   }
 

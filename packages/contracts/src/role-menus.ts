@@ -1,0 +1,60 @@
+import { z } from "zod";
+
+export const menuRoleSchema = z.enum([
+  "PLATFORM_ADMIN",
+  "PLATFORM_FINANCE",
+  "MAIN_AGENT_ADMIN",
+  "SUB_AGENT_ADMIN",
+  "OPERATOR",
+  "DOCUMENT_REVIEWER",
+]);
+
+export const menuHrefSchema = z.enum([
+  "/platform/company",
+  "/platform/users",
+  "/platform/role-menus",
+  "/platform/main-agents",
+  "/platform/settings/customer-forms",
+  "/platform/settings/agent-requirements",
+  "/platform/settings/local-issuer",
+  "/platform/settings/sending-rules",
+  "/platform/settings/transfer-purposes",
+  "/platform/settings/fees",
+  "/agent",
+  "/agent/sub-agents",
+  "/agent/users",
+  "/agent/legal-profile",
+  "/branch",
+  "/branch/users",
+  "/branch/legal-profile",
+  "/desk",
+  "/desk/transfers/new",
+  "/desk/intake",
+  "/desk/payout",
+  "/desk/customers",
+  "/desk/compliance",
+  "/desk/funding",
+  "/desk/reconciliation",
+  "/desk/controls",
+  "/desk/organization",
+]);
+
+export const updateRoleMenusSchema = z
+  .object({
+    role: menuRoleSchema,
+    hrefs: z.array(menuHrefSchema).max(menuHrefSchema.options.length),
+  })
+  .strict()
+  .refine((input) => new Set(input.hrefs).size === input.hrefs.length, { path: ["hrefs"] })
+  .refine((input) => input.role !== "PLATFORM_ADMIN" || input.hrefs.includes("/platform/role-menus"), {
+    path: ["hrefs"],
+  });
+
+export const setPlatformRoleSchema = z
+  .object({
+    role: z.enum(["PLATFORM_ADMIN", "PLATFORM_FINANCE"]),
+  })
+  .strict();
+
+export type UpdateRoleMenusInput = z.infer<typeof updateRoleMenusSchema>;
+export type MenuRole = z.infer<typeof menuRoleSchema>;

@@ -10,6 +10,8 @@ type Receipt = {
   id: string;
   transferReference: string;
   sourceAmountMinor: number;
+  feeMinor: number;
+  totalMinor: number;
   currencyCode: string;
   status: string;
   notice?: string;
@@ -25,6 +27,9 @@ type Draft = {
   status: string;
   sourceAmountMinor: number;
   feeMinor: number;
+  totalMinor?: number;
+  currencyCode?: string;
+  chargedPercent?: string | null;
   senderName: string;
   receiverName: string;
   reviewed: boolean;
@@ -44,6 +49,7 @@ export default function TransferPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [confirmReview, setConfirmReview] = useState(false);
 
   async function load() {
     if (!token) {
@@ -76,15 +82,28 @@ export default function TransferPage() {
     void load();
   }, [token, transferId]);
 
-  async function command(path: string, key?: string) {
-    const result = await apiRequest(path, token, {
+  async function command(path: string, key?: string, body?: Record<string, boolean>) {
+    const result = await apiRequest<{ confirmationRequired?: boolean; notice?: string; decision?: string }>(path, token, {
       method: "POST",
       headers: key ? { "idempotency-key": key } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
     });
     if (!result.ok) {
       setError(result.error);
       return;
     }
+    if (result.data.confirmationRequired) {
+      setConfirmReview(true);
+      setNotice(result.data.notice ?? "This amount requires compliance approval. The receiver cannot collect until approved.");
+      return;
+    }
+    if (result.data.decision === "BLOCK_AT_COUNTER") {
+      setConfirmReview(false);
+      setNotice(result.data.notice ?? "This amount cannot be sent under the applicable rule.");
+      await load();
+      return;
+    }
+    setConfirmReview(false);
     setNotice("Saved.");
     await load();
   }
@@ -100,7 +119,8 @@ export default function TransferPage() {
           {issued ? <pre>{issued.lines.join("\n")}</pre> : null}
           <p>
             {issued ? "" : receipt.businessName ? `${receipt.businessName} · ` : ""}
-            {receipt.senderName} to {receipt.receiverName} · {formatMinor(receipt.sourceAmountMinor, receipt.currencyCode)} ·{" "}
+            {receipt.senderName} to {receipt.receiverName} · send {formatMinor(receipt.sourceAmountMinor, receipt.currencyCode)} · fee{" "}
+            {formatMinor(receipt.feeMinor, receipt.currencyCode)} · total {formatMinor(receipt.totalMinor, receipt.currencyCode)} ·{" "}
             {receipt.notice ?? receipt.status} · you {receipt.customerRole === "sender" ? "sent" : "paid out"}
           </p>
         </div>
@@ -112,7 +132,10 @@ export default function TransferPage() {
       ) : null}
       {draft ? (
         <p>
-          Draft for {draft.senderName} to {draft.receiverName} · source {draft.sourceAmountMinor} · fee {draft.feeMinor} ·{" "}
+          Draft for {draft.senderName} to {draft.receiverName} · send {formatMinor(draft.sourceAmountMinor, draft.currencyCode)} · fee{" "}
+          {draft.chargedPercent ? `${draft.chargedPercent}% · ` : ""}
+          {formatMinor(draft.feeMinor, draft.currencyCode)} · total{" "}
+          {formatMinor(draft.totalMinor ?? draft.sourceAmountMinor + draft.feeMinor, draft.currencyCode)} ·{" "}
           {draft.reviewed ? "reviewed" : "not reviewed"}
         </p>
       ) : null}
@@ -121,9 +144,13 @@ export default function TransferPage() {
       {notice ? <p className="hint">{notice}</p> : null}
       {draft?.status === "DRAFT" ? (
         <p>
-          <Link href={`/desk/intake?role=SENDER&remittanceId=${transferId}`}>New sender</Link>
-          {" · "}
-          <Link href={`/desk/intake?role=RECEIVER&remittanceId=${transferId}`}>New receiver</Link>
+          Receiver: {draft.receiverName || "Not selected"}
+          {draft.receiverName ? "" : (
+            <>
+              {" · "}
+              <Link href="/desk/transfers/new">Choose the receiver on this transfer</Link>
+            </>
+          )}
         </p>
       ) : null}
       <div className="actions">
@@ -169,8 +196,11 @@ export default function TransferPage() {
           </button>
         ) : null}
         {receipt || draft ? (
-          <button type="button" onClick={() => void command(`/transfers/${transferId}/submission`, idempotencyKey())}>
-            Submit
+          <button
+            type="button"
+            onClick={() => void command(`/transfers/${transferId}/submission`, idempotencyKey(), { confirmReview })}
+          >
+            {confirmReview ? "Submit for review" : "Submit"}
           </button>
         ) : null}
         {receipt || draft ? (

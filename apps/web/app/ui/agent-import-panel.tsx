@@ -35,7 +35,15 @@ type Result = {
 
 const maxBytes = 2 * 1024 * 1024;
 
-export function AgentImportPanel({ kind, onImported }: { kind: "main-agent" | "sub-agent"; onImported: () => void }) {
+export function AgentImportPanel({
+  kind,
+  onImported,
+  compact = false,
+}: {
+  kind: "main-agent" | "sub-agent";
+  onImported: () => void;
+  compact?: boolean;
+}) {
   const session = useSession();
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -137,10 +145,11 @@ export function AgentImportPanel({ kind, onImported }: { kind: "main-agent" | "s
     URL.revokeObjectURL(url);
   }
 
+  const open = preview !== null || result !== null;
   return (
-    <section className="ui-import" aria-label="Excel import">
-      <h2>Import from Excel</h2>
-      <p>Upload the template, review the rows, then confirm. Validation does not create agents.</p>
+    <section className={compact ? `ui-import ui-import-compact${open ? " is-open" : ""}` : "ui-import"} aria-label="Excel import">
+      {compact ? null : <h2>Import from Excel</h2>}
+      {compact ? null : <p>Upload the template, review the rows, then confirm. Validation does not create agents.</p>}
       <label htmlFor={`${kind}-import-file`}>
         Workbook
         <input

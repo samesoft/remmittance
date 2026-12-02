@@ -33,6 +33,12 @@ export type TransferRepository = {
     actorUserId: string;
     remittanceId: string;
     idempotencyKey: string;
+    confirmReview?: boolean;
+  }): Promise<FinanceResult<Record<string, unknown>>>;
+  previewLimit(input: {
+    actorUserId: string;
+    senderCustomerId: string;
+    sourceAmountMinor: number;
   }): Promise<FinanceResult<Record<string, unknown>>>;
   readLimitEvaluation(input: {
     actorUserId: string;
@@ -148,7 +154,20 @@ export function createTransfers(prisma: PrismaClient): TransferRepository {
           SELECT app.transfer_submit(
             ${input.actorUserId}::uuid,
             ${input.remittanceId}::uuid,
-            ${input.idempotencyKey}
+            ${input.idempotencyKey},
+            ${input.confirmReview === true}
+          ) AS result
+        `;
+        return jsonValue(rows[0]?.result);
+      });
+    },
+    previewLimit(input) {
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
+          SELECT app.sender_limit_preview(
+            ${input.actorUserId}::uuid,
+            ${input.senderCustomerId}::uuid,
+            ${input.sourceAmountMinor}::bigint
           ) AS result
         `;
         return jsonValue(rows[0]?.result);

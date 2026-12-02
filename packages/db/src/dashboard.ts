@@ -62,6 +62,7 @@ type BranchRow = {
   code: string;
   name: string;
   status: OrganizationStatus;
+  assignedCapMinor: string | null;
   completedSends: SendMetrics;
   reversals: ReversalMetrics;
   availableToSend: Capacity;
@@ -87,6 +88,7 @@ export type DashboardBody =
       subAgentId: null;
       reporting: Reporting;
       summary: Summary;
+      pendingComplianceCount: number;
       rows: Page<BranchRow>;
     }
   | {
@@ -107,12 +109,15 @@ export type DashboardBody =
       subAgentId: string;
       reporting: Reporting;
       summary: Summary;
+      pendingReviewCount: number;
+      openDraftId: string | null;
     };
 
 type Reporting = {
   timezone: string | null;
   timezoneConfigured: boolean;
   currencyCode: string;
+  currencyExponent: number | null;
   asOf: string;
   today: { start: string; end: string } | null;
   month: { start: string; end: string } | null;
@@ -289,10 +294,11 @@ export function createDashboard(prisma: PrismaClient): DashboardRepository {
         return { status: "invalid" };
       }
       const currency = snapshot.currencyCode.trim();
+      const exponent = await readExponent(prisma, currency);
       const asOf = await readAsOf(prisma);
       const window = scope.compliance_timezone ? await readWindow(prisma, scope.compliance_timezone) : null;
       const configured = window !== null;
-      const reporting = reportingFrom(scope.compliance_timezone, configured, currency, asOf, window);
+      const reporting = reportingFrom(scope.compliance_timezone, configured, currency, exponent, asOf, window);
       const main = mainSpendable({
         status: scope.main_status,
         deactivated: scope.main_deactivated !== null,
@@ -320,6 +326,8 @@ export function createDashboard(prisma: PrismaClient): DashboardRepository {
             ...base,
             permission: "dashboard.operator_report",
             subAgentId: scope.sub_agent_id,
+            pendingReviewCount: await countPendingReviews(prisma, input.membershipId, currency),
+            openDraftId: await readOpenDraft(prisma, scope.main_agent_id, input.appUserId),
           },
         };
       }
@@ -355,15 +363,16 @@ export function createDashboard(prisma: PrismaClient): DashboardRepository {
         limit: input.limit,
         cursor: input.cursor,
       });
-      return {
-        status: "ok",
-        value: {
-          ...base,
-          permission: "dashboard.main_agent_report",
-          subAgentId: null,
-          rows: page,
-        },
-      };
+        return {
+          status: "ok",
+          value: {
+            ...base,
+            permission: "dashboard.main_agent_report",
+            subAgentId: null,
+            pendingComplianceCount: await countPendingCompliance(prisma, scope.main_agent_id, currency),
+            rows: page,
+          },
+        };
     },
   };
 }
@@ -476,6 +485,7 @@ function reportingFrom(
   timezone: string | null,
   configured: boolean,
   currencyCode: string,
+  currencyExponent: number | null,
   asOf: Date,
   window: Window | null,
 ): Reporting {
@@ -483,6 +493,7 @@ function reportingFrom(
     timezone: configured ? timezone : null,
     timezoneConfigured: configured,
     currencyCode,
+    currencyExponent,
     asOf: iso(asOf),
     today: window ? { start: iso(window.todayStart), end: iso(window.todayEnd) } : null,
     month: window ? { start: iso(window.monthStart), end: iso(window.monthEnd) } : null,
@@ -526,6 +537,59 @@ async function loadSnapshot(
     ) AS result`,
   );
   return result.status === "ok" ? result.value : {};
+}
+
+async function readExponent(prisma: PrismaClient, currency: string): Promise<number | null> {
+  const rows = await prisma.$queryRaw<Array<{ exponent: number | string | null }>>`
+    SELECT minor_unit_exponent AS exponent
+    FROM app.currencies
+    WHERE code = ${currency}
+  `;
+  const value = rows[0]?.exponent;
+  if (value == null || value === "") {
+    return null;
+  }
+  const exponent = Number(value);
+  return Number.isInteger(exponent) && exponent >= 0 && exponent <= 6 ? exponent : null;
+}
+
+async function countPendingCompliance(prisma: PrismaClient, mainAgentId: string, currency: string): Promise<number> {
+  const rows = await prisma.$queryRaw<Array<{ count: string }>>`
+    SELECT COUNT(*)::text AS count
+    FROM app.remittances
+    WHERE main_agent_id = ${mainAgentId}::uuid
+      AND status = 'PENDING_COMPLIANCE'
+      AND btrim(currency_code) = ${currency}
+  `;
+  return Number(rows[0]?.count ?? "0");
+}
+
+async function countPendingReviews(prisma: PrismaClient, membershipId: string, currency: string): Promise<number> {
+  const rows = await prisma.$queryRaw<Array<{ count: string }>>`
+    SELECT COUNT(*)::text AS count
+    FROM app.remittances r
+    JOIN app.remittance_agent_participations p
+      ON p.remittance_id = r.id
+     AND p.main_agent_id = r.main_agent_id
+     AND p.side = 'SEND'
+     AND p.membership_id = ${membershipId}::uuid
+    WHERE r.status = 'PENDING_COMPLIANCE'
+      AND btrim(r.currency_code) = ${currency}
+  `;
+  return Number(rows[0]?.count ?? "0");
+}
+
+async function readOpenDraft(prisma: PrismaClient, mainAgentId: string, appUserId: string): Promise<string | null> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT r.id::text AS id
+    FROM app.remittances r
+    WHERE r.main_agent_id = ${mainAgentId}::uuid
+      AND r.actor_user_id = ${appUserId}::uuid
+      AND r.status = 'DRAFT'
+    ORDER BY r.updated_at DESC
+    LIMIT 1
+  `;
+  return rows[0]?.id ?? null;
 }
 
 async function readAsOf(prisma: PrismaClient): Promise<Date> {
@@ -703,6 +767,7 @@ async function branchPage(
       code: row.code,
       name: row.name,
       status: row.status,
+      assignedCapMinor: room?.cap == null ? null : room.cap.toString(),
       completedSends: metrics(sends?.get("SEND"), input.configured),
       reversals: reversalMetrics(sends?.get("REVERSAL"), input.configured),
       availableToSend: branchSpendable({

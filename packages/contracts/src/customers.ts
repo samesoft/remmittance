@@ -27,11 +27,35 @@ export const mobileChangeSchema = z.object({
   assignedAt: z.string().optional(),
 });
 
-export const servedCustomerQuerySchema = z.object({
-  e164: z.string().trim().regex(/^\+[1-9][0-9]{1,14}$/),
+export const servedCustomerQuerySchema = z
+  .object({
+    e164: z.string().trim().regex(/^\+[1-9][0-9]{1,14}$/).optional(),
+    customerReference: z.string().trim().min(1).max(64).optional(),
+    membershipId: z.uuid().optional(),
+    operatorId: z.uuid().optional(),
+    customerId: z.uuid().optional(),
+  })
+  .refine((value) => Boolean(value.e164) !== Boolean(value.customerReference));
+
+export const servedReceiverQuerySchema = z.object({
+  q: z.string().trim().max(80).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+  cursor: z.string().trim().min(1).max(300).optional(),
   membershipId: z.uuid().optional(),
   operatorId: z.uuid().optional(),
-  customerId: z.uuid().optional(),
+});
+
+export const servedReceiverPageSchema = z.object({
+  items: z.array(
+    z.object({
+      customerId: z.uuid(),
+      givenName: z.string(),
+      familyName: z.string(),
+      mobile: z.string().nullable(),
+      residenceCountry: z.string().nullable(),
+    }),
+  ),
+  nextCursor: z.string().nullable(),
 });
 
 export const transferQuerySchema = z.object({

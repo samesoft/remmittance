@@ -305,7 +305,7 @@ async function decisionView(
     mainAgentId: string;
     operatorStatus: string;
     intakeRole: string;
-    residenceCountry: string;
+    residenceCountry: string | null;
     firstName: string | null;
     middleName: string | null;
     lastName: string | null;
@@ -339,7 +339,7 @@ async function decisionView(
     intakeId: session.id,
     operatorStatus: session.operatorStatus,
     intakeRole: session.intakeRole,
-    residenceCountry: session.residenceCountry.trim(),
+    residenceCountry: session.residenceCountry?.trim() ?? "",
     firstName: session.firstName,
     middleName: session.middleName,
     lastName: session.lastName,
@@ -421,5 +421,5 @@ async function issuingCountry(prisma: PrismaClient, intakeId: string): Promise<s
     return field.suggestedValue.toUpperCase();
   }
   const session = await prisma.customerIntakeSession.findUnique({ where: { id: intakeId }, select: { residenceCountry: true } });
-  return session?.residenceCountry.trim() || "US";
+  return session?.residenceCountry?.trim() || "US";
 }

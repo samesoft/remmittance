@@ -17,6 +17,8 @@ import { createReceiptIssuers, type ReceiptIssuerRepository } from "./receipt-is
 import { createCompliance, type ComplianceRepository } from "./compliance";
 import { createSendingRules, type SendingRulesRepository } from "./sending-rules";
 import { createDashboard, type DashboardRepository } from "./dashboard";
+import { createFeeSchedule, type FeeScheduleRepository } from "./fee-schedule";
+import { createTransferPricing, type TransferPricingRepository } from "./transfer-pricing";
 import { createFundingSetup, type FundingSetupRepository } from "./funding-setup";
 import { createPlatform, type PlatformRepository } from "./platform";
 import { createTransfers, type TransferRepository } from "./transfers";
@@ -49,6 +51,8 @@ export type Database = {
   agentSetup: AgentSetupRepository;
   agentImports: AgentImportRepository;
   receiptIssuers: ReceiptIssuerRepository;
+  fees: FeeScheduleRepository;
+  transferPricing: TransferPricingRepository;
 };
 
 export type CreateDatabaseOptions = {
@@ -147,6 +151,8 @@ export function createDatabase(
     agentSetup: createAgentSetup(prisma),
     agentImports: createAgentImport(prisma),
     receiptIssuers: createReceiptIssuers(prisma),
+    fees: createFeeSchedule(prisma),
+    transferPricing: createTransferPricing(prisma),
     check(): Promise<boolean> {
       return checkDatabase(prisma as unknown as DatabaseProbe);
     },

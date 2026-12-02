@@ -15,6 +15,7 @@ export type SetupDraft = {
   region?: string | null;
   postalCode?: string | null;
   countryCode?: string | null;
+  operatingCountry?: string | null;
 };
 
 export type SetupChecklistItem = ChecklistItem & {
@@ -152,6 +153,16 @@ const labels: Record<string, string> = {
   CHANGES_REQUESTED: "Changes requested",
   EXPIRED: "Expired",
 };
+
+async function readOperatingCountry(prisma: PrismaClient, mainAgentId: string): Promise<string | null> {
+  const rows = await prisma.$queryRaw<Array<{ operating_country: string | null }>>(Prisma.sql`
+    SELECT btrim(operating_country) AS operating_country
+    FROM app.main_agents
+    WHERE id = ${mainAgentId}::uuid
+  `);
+  const code = rows[0]?.operating_country?.trim().toUpperCase() ?? "";
+  return /^[A-Z]{2}$/.test(code) ? code : null;
+}
 
 function blank(value: string | null | undefined): string | null {
   const trimmed = value?.trim() ?? "";
@@ -321,6 +332,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       region: legalCase?.region ?? null,
       postalCode: legalCase?.postalCode ?? null,
       countryCode: legalCase?.countryCode ?? null,
+      operatingCountry: await readOperatingCountry(prisma, mainAgentId),
     };
     const stored = legalCase?.status ?? "SETUP_REQUIRED";
     const [registrationRows, documentRows, matched, receiptRows] = await Promise.all([
@@ -484,6 +496,23 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
         const id = saved[0]?.id;
         if (!id) {
           return { status: "not_found" };
+        }
+        if (subAgentId) {
+          await prisma.$executeRaw(Prisma.sql`
+            UPDATE app.sub_agents
+            SET country_code = ${country},
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ${subAgentId}::uuid AND main_agent_id = ${input.mainAgentId}::uuid
+          `);
+        }
+        if (!subAgentId && input.operatingCountry !== undefined) {
+          const operating = blank(input.operatingCountry)?.toUpperCase() ?? null;
+          await prisma.$executeRaw(Prisma.sql`
+            UPDATE app.main_agents
+            SET operating_country = ${operating},
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ${input.mainAgentId}::uuid
+          `);
         }
         await audit(input.mainAgentId, actorUserId, "agent_legal.draft_saved", id);
       } catch (error) {

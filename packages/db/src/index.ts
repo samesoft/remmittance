@@ -79,6 +79,10 @@ export type {
 } from "./customer-forms";
 export { createDashboard, decodeDashboardCursor, encodeDashboardCursor } from "./dashboard";
 export type { Capacity, DashboardBody, DashboardRead, DashboardRepository, DashboardResult } from "./dashboard";
+export { createFeeSchedule } from "./fee-schedule";
+export type { FeeCatalog, FeeResult, FeeScheduleRepository } from "./fee-schedule";
+export { createTransferPricing } from "./transfer-pricing";
+export type { OperatorQuote, TransferPricingRepository } from "./transfer-pricing";
 export { createFundingSetup } from "./funding-setup";
 export type {
   BranchFunding,
@@ -90,7 +94,7 @@ export type {
   Readiness,
 } from "./funding-setup";
 export type { FinanceRepository, FinanceResult, FundingPosition } from "./finance";
-export { createBranchAdmin } from "./branch-admin";
+export { createBranchAdmin, staffRoleDecision } from "./branch-admin";
 export type {
   AcceptedInvitation,
   BranchAdminRepository,
@@ -98,7 +102,11 @@ export type {
   BranchList,
   BranchSummary,
   IssuedInvitation,
+  StaffEdit,
   StaffRow,
+  StaffScope,
+  StaffSignIn,
+  TenantUser,
 } from "./branch-admin";
 export { createPlatform } from "./platform";
 export type {
@@ -107,6 +115,7 @@ export type {
   CompanyProfile,
   InvitationIssue,
   PlatformRepository,
+  PlatformUser,
   RegistrationReceipt,
 } from "./platform";
 export { createDatabase } from "./client";

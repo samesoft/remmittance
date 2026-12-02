@@ -60,6 +60,7 @@ export default function AgentRequirementDetailPage() {
 
   return (
     <DetailPage
+      className="ui-settings"
       header={
         <PageHeader
           title={rule ? rule.title : "Agent requirement"}

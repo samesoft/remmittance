@@ -276,6 +276,7 @@ model MainAgent {
   region             String?
   postalCode         String?            @map("postal_code")
   countryCode        String?            @map("country_code") @db.Char(2)
+  operatingCountry   String?            @map("operating_country") @db.Char(2)
   legalSetupStatus   String             @default("SETUP_REQUIRED") @map("legal_setup_status")
   status             OrganizationStatus @default(ACTIVE)
   deactivatedAt      DateTime?          @map("deactivated_at") @db.Timestamptz(6)
@@ -321,6 +322,7 @@ model MainAgent {
   sendingRules         SendingRuleVersion[]
   customerSendingLimits CustomerSendingLimit[]
   completedSendFacts   CompletedSendFact[]
+  customerForms        CustomerFormVersion[]
 
   @@unique([code])
   @@map("main_agents")
@@ -427,6 +429,15 @@ model Membership {
   @@unique([mainAgentId, subAgentId, appUserId, role])
   @@unique([mainAgentId, appUserId], map: "memberships_one_operator_per_user", where: raw("role = 'OPERATOR'"))
   @@map("memberships")
+  @@schema("app")
+}
+
+model RoleMenuGrant {
+  role String
+  href String
+
+  @@id([role, href])
+  @@map("role_menu_grants")
   @@schema("app")
 }
 
@@ -606,6 +617,7 @@ model DocumentUploadGrant {
 
 model CustomerFormVersion {
   id            String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId   String?           @map("main_agent_id") @db.Uuid
   formKey       String            @map("form_key")
   versionNumber Int               @map("version_number")
   title         String
@@ -620,6 +632,7 @@ model CustomerFormVersion {
   supersedesId  String?           @map("supersedes_id") @db.Uuid
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  mainAgent     MainAgent?                           @relation(fields: [mainAgentId], references: [id])
   createdBy     AppUser                              @relation("FormCreator", fields: [createdById], references: [id])
   publishedBy   AppUser?                             @relation("FormPublisher", fields: [publishedById], references: [id])
   supersedes    CustomerFormVersion?                 @relation("FormLineage", fields: [supersedesId], references: [id])
@@ -671,8 +684,9 @@ model CustomerIntakeSession {
   subAgentId       String     @map("sub_agent_id") @db.Uuid
   membershipId     String     @map("membership_id") @db.Uuid
   intakeRole       IntakeRole @map("intake_role")
-  residenceCountry String     @map("residence_country") @db.Char(2)
+  residenceCountry String?    @map("residence_country") @db.Char(2)
   residenceRegion  String?    @map("residence_region")
+  outletCountry    String?    @map("outlet_country") @db.Char(2)
   formVersionId    String     @map("form_version_id") @db.Uuid
   status           String
   customerId       String?    @map("customer_id") @db.Uuid
@@ -819,6 +833,9 @@ model SendingRuleVersion {
   currencyCode        String    @map("currency_code") @db.Char(3)
   timezone            String
   effectiveOn         DateTime  @map("effective_on") @db.Date
+  exactLimitAction    String    @default("CONTINUE") @map("exact_limit_action")
+  excessPolicy        String    @default("REVIEW_ANY_EXCESS") @map("excess_policy")
+  jurisdictionBasis   String    @default("SENDER_RESIDENCE") @map("jurisdiction_basis")
   exceededOutcome     String    @default("REQUIRE_COMPLIANCE_REVIEW") @map("exceeded_outcome")
   createdById         String    @map("created_by") @db.Uuid
   publishedById       String?   @map("published_by") @db.Uuid
@@ -830,8 +847,23 @@ model SendingRuleVersion {
   currency    Currency  @relation(fields: [currencyCode], references: [code])
   createdBy   AppUser   @relation("SendingRuleCreator", fields: [createdById], references: [id])
   publishedBy AppUser?  @relation("SendingRulePublisher", fields: [publishedById], references: [id])
+  excessBands SendingRuleExcessBand[]
 
   @@map("sending_rule_versions")
+  @@schema("app")
+}
+
+model SendingRuleExcessBand {
+  ruleId             String  @map("rule_id") @db.Uuid
+  sortOrder          Int     @map("sort_order")
+  fromExclusiveMinor BigInt  @map("from_exclusive_minor")
+  toInclusiveMinor   BigInt? @map("to_inclusive_minor")
+  action             String
+
+  rule SendingRuleVersion @relation(fields: [ruleId], references: [id])
+
+  @@id([ruleId, sortOrder])
+  @@map("sending_rule_excess_bands")
   @@schema("app")
 }
 
@@ -1432,5 +1464,156 @@ model TransferReceiptIssue {
 
   @@unique([remittanceId, receiptType], map: "transfer_receipt_issues_one")
   @@map("transfer_receipt_issues")
+  @@schema("app")
+}
+
+model FeeDefaultVersion {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  versionNumber   Int       @map("version_number")
+  rateNumerator   Int       @map("rate_numerator")
+  rateDenominator Int       @map("rate_denominator")
+  status          String
+  createdById     String    @map("created_by") @db.Uuid
+  publishedById   String?   @map("published_by") @db.Uuid
+  publishedAt     DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("fee_default_versions")
+  @@schema("app")
+}
+
+model FeeCorridorVersion {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fromCountry     String    @map("from_country") @db.Char(2)
+  toCountry       String    @map("to_country") @db.Char(2)
+  versionNumber   Int       @map("version_number")
+  rateNumerator   Int       @map("rate_numerator")
+  rateDenominator Int       @map("rate_denominator")
+  status          String
+  createdById     String    @map("created_by") @db.Uuid
+  publishedById   String?   @map("published_by") @db.Uuid
+  publishedAt     DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("fee_corridor_versions")
+  @@schema("app")
+}
+
+model FeePromotion {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title           String
+  rateNumerator   Int       @map("rate_numerator")
+  rateDenominator Int       @map("rate_denominator")
+  allCorridors    Boolean   @map("all_corridors")
+  timezone        String
+  startsAt        DateTime  @map("starts_at") @db.Timestamptz(6)
+  endsAt          DateTime  @map("ends_at") @db.Timestamptz(6)
+  status          String
+  createdById     String    @map("created_by") @db.Uuid
+  publishedById   String?   @map("published_by") @db.Uuid
+  publishedAt     DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  corridors       FeePromotionCorridor[]
+
+  @@map("fee_promotions")
+  @@schema("app")
+}
+
+model FeePromotionCorridor {
+  promotionId String @map("promotion_id") @db.Uuid
+  fromCountry String @map("from_country") @db.Char(2)
+  toCountry   String @map("to_country") @db.Char(2)
+  promotion   FeePromotion @relation(fields: [promotionId], references: [id])
+
+  @@id([promotionId, fromCountry, toCountry])
+  @@map("fee_promotion_corridors")
+  @@schema("app")
+}
+
+model FeeAgentGrant {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mainAgentId     String    @map("main_agent_id") @db.Uuid
+  fromCountry     String    @map("from_country") @db.Char(2)
+  toCountry       String    @map("to_country") @db.Char(2)
+  currencyCode    String    @map("currency_code") @db.Char(3)
+  thresholdMinor  BigInt    @map("threshold_minor")
+  rateNumerator   Int       @map("rate_numerator")
+  rateDenominator Int       @map("rate_denominator")
+  timezone        String
+  startsAt        DateTime  @map("starts_at") @db.Timestamptz(6)
+  endsAt          DateTime  @map("ends_at") @db.Timestamptz(6)
+  allowDelegation Boolean   @map("allow_delegation")
+  status          String
+  createdById     String    @map("created_by") @db.Uuid
+  publishedById   String?   @map("published_by") @db.Uuid
+  publishedAt     DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("fee_agent_grants")
+  @@schema("app")
+}
+
+model CommissionPlanVersion {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  versionNumber       Int       @map("version_number")
+  platformBps         Int       @map("platform_bps")
+  poolBps             Int       @map("pool_bps")
+  sendingSubAgentBps  Int       @map("sending_sub_agent_bps")
+  payingAgentBps      Int       @map("paying_agent_bps")
+  status              String
+  createdById         String    @map("created_by") @db.Uuid
+  publishedById       String?   @map("published_by") @db.Uuid
+  publishedAt         DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("commission_plan_versions")
+  @@schema("app")
+}
+
+model TransferQuote {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  membershipId       String    @map("membership_id") @db.Uuid
+  mainAgentId        String    @map("main_agent_id") @db.Uuid
+  subAgentId         String    @map("sub_agent_id") @db.Uuid
+  fromCountry        String    @map("from_country") @db.Char(2)
+  toCountry          String    @map("to_country") @db.Char(2)
+  currencyCode       String    @map("currency_code") @db.Char(3)
+  principalMinor     BigInt    @map("principal_minor")
+  feeMinor           BigInt    @map("fee_minor")
+  totalMinor         BigInt    @map("total_minor")
+  rateNumerator      Int       @map("rate_numerator")
+  rateDenominator    Int       @map("rate_denominator")
+  defaultVersionId   String?   @map("default_version_id") @db.Uuid
+  corridorVersionId  String?   @map("corridor_version_id") @db.Uuid
+  promotionId        String?   @map("promotion_id") @db.Uuid
+  grantId            String?   @map("grant_id") @db.Uuid
+  planId             String    @map("plan_id") @db.Uuid
+  platformMinor      BigInt    @map("platform_minor")
+  sendingMainMinor   BigInt    @map("sending_main_minor")
+  sendingSubMinor    BigInt    @map("sending_sub_minor")
+  payingMinor        BigInt    @map("paying_minor")
+  expiresAt          DateTime  @map("expires_at") @db.Timestamptz(6)
+  remittanceId       String?   @unique @map("remittance_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("transfer_quotes")
+  @@schema("app")
+}
+
+model TransferCommissionLine {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  remittanceId   String    @map("remittance_id") @db.Uuid
+  role           String
+  amountMinor    BigInt    @map("amount_minor")
+  status         String
+  subAgentId     String?   @map("sub_agent_id") @db.Uuid
+  earnedAt       DateTime? @map("earned_at") @db.Timestamptz(6)
+
+  @@unique([remittanceId, role])
+  @@map("transfer_commission_lines")
   @@schema("app")
 }

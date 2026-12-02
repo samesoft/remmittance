@@ -60,6 +60,7 @@ export default function MainAgentsPage() {
 
   return (
     <ListPage
+      className="ui-list-compact"
       header={
         <PageHeader
           title="Main agents"
@@ -80,14 +81,16 @@ export default function MainAgentsPage() {
           }
         />
       }
-      filters={
-        phase === "ready" && agents.length > 0 ? (
-          <FilterBar id="main-agent-search" label="Search" value={query} onChange={setQuery} placeholder="Name, code, or country" />
-        ) : null
-      }
     >
-      {session.principal?.platformRoles.includes("PLATFORM_ADMIN") ? (
-        <AgentImportPanel kind="main-agent" onImported={load} />
+      {phase === "ready" && agents.length > 0 || session.principal?.platformRoles.includes("PLATFORM_ADMIN") ? (
+        <div className="agent-toolbar">
+          {phase === "ready" && agents.length > 0 ? (
+            <FilterBar id="main-agent-search" label="Search" value={query} onChange={setQuery} placeholder="Name, code, or country" />
+          ) : null}
+          {session.principal?.platformRoles.includes("PLATFORM_ADMIN") ? (
+            <AgentImportPanel kind="main-agent" compact onImported={load} />
+          ) : null}
+        </div>
       ) : null}
       {phase === "loading" ? <LoadingState label="Loading main agents." /> : null}
       {phase === "error" ? <ErrorState title="Main agents could not be loaded" detail={error} /> : null}

@@ -116,6 +116,26 @@ export async function apiRequest<T>(
   return { ok: true, status: response.status, data: data as T };
 }
 
+export function transientApiStatus(status: number): boolean {
+  return status === 0 || status >= 500;
+}
+
+export async function requestUntilSettled<T>(
+  request: () => Promise<ApiResult<T>>,
+  attempts = 8,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<ApiResult<T>> {
+  let last: ApiResult<T> = { ok: false, status: 0, error: "unavailable" };
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    last = await request();
+    if (last.ok || !transientApiStatus(last.status) || attempt === attempts - 1) {
+      return last;
+    }
+    await wait(300 * (attempt + 1));
+  }
+  return last;
+}
+
 export async function apiDownload(
   path: string,
   token: string,

@@ -9,15 +9,20 @@ export type NavTask = {
 const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
   organization: [
     { href: "/platform/company", label: "Company" },
+    { href: "/platform/users", label: "Users" },
+    { href: "/platform/role-menus", label: "Role menus" },
     { href: "/platform/main-agents", label: "Main agents" },
     { href: "/platform/settings/customer-forms", label: "Customer forms" },
     { href: "/platform/settings/agent-requirements", label: "Agent requirements" },
     { href: "/platform/settings/local-issuer", label: "Local issuer & printing" },
     { href: "/platform/settings/sending-rules", label: "Regional sending rules" },
     { href: "/platform/settings/transfer-purposes", label: "Transfer purposes" },
+    { href: "/platform/settings/fees", label: "Fees & commissions" },
   ],
   "main-agent": [
+    { href: "/agent", label: "Overview" },
     { href: "/agent/sub-agents", label: "Sub-agents" },
+    { href: "/agent/users", label: "Users" },
     { href: "/agent/legal-profile", label: "Legal profile & documents" },
     { href: "/desk/funding", label: "Funding" },
     { href: "/desk/reconciliation", label: "Reconciliation" },
@@ -25,6 +30,7 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/desk/organization", label: "Organization" },
   ],
   branch: [
+    { href: "/branch", label: "Overview" },
     { href: "/branch/users", label: "Users" },
     { href: "/branch/legal-profile", label: "Legal profile & documents" },
   ],
@@ -42,10 +48,82 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
   ],
   funding: [
     { href: "/desk/funding", label: "Funding" },
+    { href: "/platform/settings/fees", label: "Fees & commissions" },
     { href: "/desk/reconciliation", label: "Reconciliation" },
     { href: "/desk/controls", label: "Controls" },
   ],
 };
+
+export const menuCatalog: NavTask[] = [
+  { href: "/platform/company", label: "Company" },
+  { href: "/platform/users", label: "Platform users" },
+  { href: "/platform/role-menus", label: "Role menus" },
+  { href: "/platform/main-agents", label: "Main agents" },
+  { href: "/platform/settings/customer-forms", label: "Customer forms" },
+  { href: "/platform/settings/agent-requirements", label: "Agent requirements" },
+  { href: "/platform/settings/local-issuer", label: "Local issuer & printing" },
+  { href: "/platform/settings/sending-rules", label: "Regional sending rules" },
+  { href: "/platform/settings/transfer-purposes", label: "Transfer purposes" },
+  { href: "/platform/settings/fees", label: "Fees & commissions" },
+  { href: "/agent", label: "Main-agent overview" },
+  { href: "/agent/sub-agents", label: "Sub-agents" },
+  { href: "/agent/users", label: "Main-agent users" },
+  { href: "/agent/legal-profile", label: "Main-agent legal profile" },
+  { href: "/branch", label: "Branch overview" },
+  { href: "/branch/users", label: "Branch users" },
+  { href: "/branch/legal-profile", label: "Branch legal profile" },
+  { href: "/desk", label: "Desk" },
+  { href: "/desk/transfers/new", label: "New transfer" },
+  { href: "/desk/intake", label: "Customer intake" },
+  { href: "/desk/payout", label: "Payout" },
+  { href: "/desk/customers", label: "Serve a customer" },
+  { href: "/desk/compliance", label: "Compliance" },
+  { href: "/desk/funding", label: "Funding" },
+  { href: "/desk/reconciliation", label: "Reconciliation" },
+  { href: "/desk/controls", label: "Controls" },
+  { href: "/desk/organization", label: "Organization" },
+];
+
+export function menuRoleForWorkspace(choice: WorkspaceChoice, principal: Principal): string {
+  if (choice.kind === "organization") {
+    return "PLATFORM_ADMIN";
+  }
+  if (choice.kind === "funding") {
+    return "PLATFORM_FINANCE";
+  }
+  const membership = principal.memberships.find((item) => item.id === choice.membershipId) ?? principal.memberships[0];
+  if (membership?.role === "MAIN_ADMIN" || membership?.role === "MAIN_AGENT_ADMIN") {
+    return "MAIN_AGENT_ADMIN";
+  }
+  if (membership?.role === "BRANCH_ADMIN" || membership?.role === "SUB_AGENT_ADMIN") {
+    return "SUB_AGENT_ADMIN";
+  }
+  if (membership?.role === "DOCUMENT_REVIEWER") {
+    return "DOCUMENT_REVIEWER";
+  }
+  return "OPERATOR";
+}
+
+export function assignedTasks(choice: WorkspaceChoice, hrefs: readonly string[]): NavTask[] {
+  const allowed = new Set(hrefs);
+  const visible = tasks[choice.kind].filter((task) => allowed.has(task.href));
+  if (choice.kind === "organization" && !visible.some((task) => task.href === "/platform/role-menus")) {
+    visible.splice(2, 0, { href: "/platform/role-menus", label: "Role menus" });
+  }
+  return visible;
+}
+
+export function menuAllows(pathname: string, hrefs: readonly string[]): boolean {
+  const matches = menuCatalog.filter((task) => pathname === task.href || pathname.startsWith(`${task.href}/`));
+  if (matches.length === 0) {
+    return true;
+  }
+  const longest = matches.reduce((best, task) => (task.href.length > best.href.length ? task : best));
+  if (longest.href === "/platform/role-menus") {
+    return true;
+  }
+  return hrefs.includes(longest.href);
+}
 
 export function tasksForWorkspace(choice: WorkspaceChoice): NavTask[] {
   return tasks[choice.kind];
@@ -63,6 +141,13 @@ function ofKind(choices: WorkspaceChoice[], kind: WorkspaceChoice["kind"], membe
 
 export function workspaceForPath(principal: Principal, pathname: string, membershipId = ""): WorkspaceChoice | null {
   const choices = workspaceChoices(principal);
+  if (pathname.startsWith("/platform/settings/fees")) {
+    return (
+      choices.find((choice) => choice.kind === "organization") ??
+      choices.find((choice) => choice.kind === "funding") ??
+      null
+    );
+  }
   if (pathname.startsWith("/platform")) {
     return choices.find((choice) => choice.kind === "organization") ?? null;
   }
@@ -89,6 +174,10 @@ export function workspaceForPath(principal: Principal, pathname: string, members
   return null;
 }
 
-export function taskIsCurrent(pathname: string, href: string): boolean {
-  return pathname === href || pathname.startsWith(`${href}/`);
+export function taskIsCurrent(pathname: string, href: string, hrefs: readonly string[] = [href]): boolean {
+  const matches = (candidate: string) => pathname === candidate || pathname.startsWith(`${candidate}/`);
+  if (!matches(href)) {
+    return false;
+  }
+  return !hrefs.some((other) => other.length > href.length && matches(other));
 }

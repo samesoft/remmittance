@@ -149,19 +149,21 @@ export function DataTable({
   caption,
   columns,
   rows,
+  className,
 }: {
   caption: string;
-  columns: Array<{ key: string; header: string }>;
+  columns: Array<{ key: string; header: string; align?: "start" | "end"; priority?: "primary" | "secondary" }>;
   rows: Array<{ id: string; cells: Record<string, ReactNode> }>;
+  className?: string;
 }) {
   return (
-    <div className="ui-table-wrap">
+    <div className={join("ui-table-wrap", className)}>
       <table className="ui-table">
         <caption className="ui-caption">{caption}</caption>
         <thead>
           <tr>
             {columns.map((column) => (
-              <th key={column.key} scope="col">
+              <th key={column.key} scope="col" className={columnClass(column)}>
                 {column.header}
               </th>
             ))}
@@ -171,7 +173,9 @@ export function DataTable({
           {rows.map((row) => (
             <tr key={row.id}>
               {columns.map((column) => (
-                <td key={column.key}>{row.cells[column.key]}</td>
+                <td key={column.key} className={columnClass(column)}>
+                  {row.cells[column.key]}
+                </td>
               ))}
             </tr>
           ))}
@@ -235,6 +239,10 @@ export function FormTabs({
       ))}
     </div>
   );
+}
+
+function columnClass(column: { align?: "start" | "end"; priority?: "primary" | "secondary" }): string | undefined {
+  return join(column.align === "end" ? "is-end" : undefined, column.priority === "secondary" ? "is-secondary" : undefined) || undefined;
 }
 
 function join(...parts: Array<string | undefined>): string {

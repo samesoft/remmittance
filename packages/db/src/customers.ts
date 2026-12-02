@@ -3,6 +3,46 @@ import type { PrismaClient } from "./generated/prisma/client";
 import type { WriteResult } from "./authorization";
 
 const e164Pattern = /^\+[1-9][0-9]{1,14}$/;
+const receiverCursorId =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function likePattern(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return null;
+  }
+  return `%${trimmed.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
+}
+
+function encodeReceiverCursor(row: { family_name: string; given_name: string; id: string }): string {
+  return Buffer.from(JSON.stringify({ f: row.family_name, g: row.given_name, i: row.id }), "utf8").toString("base64url");
+}
+
+function decodeReceiverCursor(
+  value: string | undefined,
+): { family: string; given: string; id: string } | null | "invalid" {
+  if (!value) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as {
+      f?: unknown;
+      g?: unknown;
+      i?: unknown;
+    };
+    if (
+      typeof parsed.f !== "string" ||
+      typeof parsed.g !== "string" ||
+      typeof parsed.i !== "string" ||
+      !receiverCursorId.test(parsed.i)
+    ) {
+      return "invalid";
+    }
+    return { family: parsed.f, given: parsed.g, id: parsed.i };
+  } catch {
+    return "invalid";
+  }
+}
 
 export type VisibleTransfer = {
   id: string;
@@ -18,6 +58,8 @@ export type TransferReceipt = VisibleTransfer & {
   senderName: string;
   receiverName: string;
   businessName: string | null;
+  feeMinor: number;
+  totalMinor: number;
 };
 
 export type CustomerProfile = {
@@ -38,6 +80,15 @@ export type ServedParty = {
 export type ServedCustomerLookup = {
   customer: ServedParty;
   receivers: ServedParty[];
+};
+
+export type ServedReceiver = ServedParty & {
+  residenceCountry: string | null;
+};
+
+export type ServedReceiverPage = {
+  items: ServedReceiver[];
+  nextCursor: string | null;
 };
 
 export type TransferPage = {
@@ -101,8 +152,11 @@ export type CustomerRepository = {
     input: OperatorScope & { customerId: string },
   ): Promise<WriteResult<CustomerProfile>>;
   lookupServedCustomer(
-    input: OperatorScope & { e164: string },
+    input: OperatorScope & { e164?: string; customerReference?: string },
   ): Promise<WriteResult<ServedCustomerLookup>>;
+  listSenderReceivers(
+    input: OperatorScope & { customerId: string; search?: string; limit: number; cursor?: string },
+  ): Promise<WriteResult<ServedReceiverPage>>;
   listVisibleTransfers(
     input: OperatorScope & {
       customerId: string;
@@ -340,25 +394,45 @@ export function createCustomers(prisma: PrismaClient): CustomerRepository {
     },
 
     async lookupServedCustomer(input) {
-      if (!e164Pattern.test(input.e164)) {
+      const mobile = input.e164?.trim() ?? "";
+      const reference = input.customerReference?.trim() ?? "";
+      if ((mobile.length > 0) === (reference.length > 0) || reference.length > 64) {
+        return { status: "invalid" };
+      }
+      if (mobile && !e164Pattern.test(mobile)) {
         return { status: "invalid" };
       }
       const operator = await loadOperator(prisma, input);
       if (operator.status !== "ok") {
         return operator;
       }
-      const owners = await prisma.$queryRaw<
-        Array<{ id: string; given_name: string; family_name: string; e164: string }>
-      >`
-        SELECT c.id, c.given_name, c.family_name, a.e164
-        FROM app.customer_mobile_assignments a
-        JOIN app.customers c
-          ON c.id = a.customer_id AND c.main_agent_id = a.main_agent_id
-        WHERE a.main_agent_id = ${input.mainAgentId}::uuid
-          AND a.e164 = ${input.e164}
-          AND a.ended_at IS NULL
-        LIMIT 1
-      `;
+      const owners = mobile
+        ? await prisma.$queryRaw<
+            Array<{ id: string; given_name: string; family_name: string; e164: string | null }>
+          >`
+            SELECT c.id, c.given_name, c.family_name, a.e164
+            FROM app.customer_mobile_assignments a
+            JOIN app.customers c
+              ON c.id = a.customer_id AND c.main_agent_id = a.main_agent_id
+            WHERE a.main_agent_id = ${input.mainAgentId}::uuid
+              AND a.e164 = ${mobile}
+              AND a.ended_at IS NULL
+            LIMIT 1
+          `
+        : await prisma.$queryRaw<
+            Array<{ id: string; given_name: string; family_name: string; e164: string | null }>
+          >`
+            SELECT c.id, c.given_name, c.family_name, mobile.e164
+            FROM app.customers c
+            LEFT JOIN app.customer_mobile_assignments mobile
+              ON mobile.customer_id = c.id
+             AND mobile.main_agent_id = c.main_agent_id
+             AND mobile.is_active_contact = true
+             AND mobile.ended_at IS NULL
+            WHERE c.main_agent_id = ${input.mainAgentId}::uuid
+              AND c.customer_reference = ${reference}
+            LIMIT 1
+          `;
       const owner = owners[0];
       if (!owner) {
         return { status: "not_found" };
@@ -413,6 +487,84 @@ export function createCustomers(prisma: PrismaClient): CustomerRepository {
             .sort((left, right) =>
               `${left.familyName} ${left.givenName}`.localeCompare(`${right.familyName} ${right.givenName}`),
             ),
+        },
+      };
+    },
+
+    async listSenderReceivers(input) {
+      const cursor = decodeReceiverCursor(input.cursor);
+      if (cursor === "invalid" || !Number.isInteger(input.limit) || input.limit < 1 || input.limit > 50) {
+        return { status: "invalid" };
+      }
+      const operator = await loadOperator(prisma, input);
+      if (operator.status !== "ok") {
+        return operator;
+      }
+      const served = await canServe(prisma, input.membershipId, input.mainAgentId, input.customerId);
+      if (!served) {
+        return { status: "not_found" };
+      }
+      const pattern = likePattern(input.search);
+      const rows = await prisma.$queryRaw<
+        Array<{
+          id: string;
+          given_name: string;
+          family_name: string;
+          mobile: string | null;
+          residence_country: string | null;
+        }>
+      >`
+        SELECT receiver.id,
+               receiver.given_name,
+               receiver.family_name,
+               mobile.e164 AS mobile,
+               receiver.residence_country
+        FROM (
+          SELECT DISTINCT r.receiver_customer_id AS id
+          FROM app.remittances r
+          JOIN app.remittance_agent_participations p
+            ON p.remittance_id = r.id
+           AND p.main_agent_id = r.main_agent_id
+           AND p.membership_id = ${input.membershipId}::uuid
+           AND p.side = 'SEND'
+          WHERE r.main_agent_id = ${input.mainAgentId}::uuid
+            AND r.sender_customer_id = ${input.customerId}::uuid
+            AND r.receiver_customer_id <> ${input.customerId}::uuid
+        ) eligible
+        JOIN app.customers receiver
+          ON receiver.id = eligible.id
+         AND receiver.main_agent_id = ${input.mainAgentId}::uuid
+        LEFT JOIN app.customer_mobile_assignments mobile
+          ON mobile.customer_id = receiver.id
+         AND mobile.main_agent_id = receiver.main_agent_id
+         AND mobile.is_active_contact = true
+         AND mobile.ended_at IS NULL
+        WHERE (
+          ${pattern}::text IS NULL
+          OR receiver.given_name ILIKE ${pattern} ESCAPE '\\'
+          OR receiver.family_name ILIKE ${pattern} ESCAPE '\\'
+        )
+          AND (
+            ${cursor?.id ?? null}::uuid IS NULL
+            OR (receiver.family_name, receiver.given_name, receiver.id)
+              > (${cursor?.family ?? ""}, ${cursor?.given ?? ""}, ${cursor?.id ?? null}::uuid)
+          )
+        ORDER BY receiver.family_name, receiver.given_name, receiver.id
+        LIMIT ${input.limit + 1}
+      `;
+      const page = rows.slice(0, input.limit);
+      const last = page.at(-1);
+      return {
+        status: "ok",
+        value: {
+          items: page.map((row) => ({
+            customerId: row.id,
+            givenName: row.given_name,
+            familyName: row.family_name,
+            mobile: row.mobile,
+            residenceCountry: row.residence_country?.trim() || null,
+          })),
+          nextCursor: rows.length > input.limit && last ? encodeReceiverCursor(last) : null,
         },
       };
     },
@@ -482,6 +634,8 @@ export function createCustomers(prisma: PrismaClient): CustomerRepository {
         SELECT r.id,
                r.transfer_reference,
                r.source_amount_minor,
+               r.fee_minor,
+               r.total_debit_minor,
                r.currency_code,
                r.status::text AS status,
                CASE WHEN p.side = 'SEND' THEN 'sender' ELSE 'receiver' END AS customer_role,
@@ -768,6 +922,8 @@ type ReceiptRow = {
   id: string;
   transfer_reference: string;
   source_amount_minor: bigint;
+  fee_minor: bigint;
+  total_debit_minor: bigint;
   currency_code: string;
   status: string;
   customer_role: "sender" | "receiver";
@@ -805,6 +961,8 @@ function toReceipt(row: ReceiptRow): TransferReceipt {
     senderName: `${row.sender_given_name} ${row.sender_family_name}`,
     receiverName: `${row.receiver_given_name} ${row.receiver_family_name}`,
     businessName: row.business_name,
+    feeMinor: Number(row.fee_minor),
+    totalMinor: Number(row.total_debit_minor),
     transferReference: row.transfer_reference,
     sourceAmountMinor: Number(row.source_amount_minor),
     currencyCode: row.currency_code.trim(),

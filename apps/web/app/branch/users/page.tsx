@@ -8,6 +8,7 @@ import { readMembershipId } from "../../lib/workspace";
 import { Button, DataTable, EmptyState, InlineAlert, PageHeader, StatusBadge } from "../../ui/components";
 import { ListPage } from "../../ui/patterns";
 import { entryPreview } from "../../ui/preview-principals";
+import { roleLabel, staffError, StaffEditor } from "../../ui/staff-editor";
 import { statusTone } from "../../ui/status";
 
 type Staff = {
@@ -33,7 +34,9 @@ export default function BranchUsersPage() {
   const [email, setEmail] = useState("");
   const [review, setReview] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
+  const [editing, setEditing] = useState<Staff | null>(null);
   const idempotency = useRef("");
 
   function headers(): HeadersInit {
@@ -105,6 +108,44 @@ export default function BranchUsersPage() {
     await load();
   }
 
+  async function saveName(input: { name: string }): Promise<void> {
+    if (!editing?.membershipId) {
+      return;
+    }
+    setPending(true);
+    setNotice("");
+    const result = await apiRequest<{ membershipId: string }>(`/branch/users/${editing.membershipId}`, session.token, {
+      method: "PATCH",
+      headers: headers(),
+      body: JSON.stringify({ name: input.name }),
+    });
+    setPending(false);
+    if (!result.ok) {
+      setError(staffError(result.error));
+      return;
+    }
+    setEditing(null);
+    setError("");
+    await load();
+  }
+
+  async function resetPassword(person: Staff): Promise<void> {
+    setPending(true);
+    setNotice("");
+    setError("");
+    const result = await apiRequest<{ sent: boolean }>(
+      `/branch/users/${person.membershipId}/password-reset`,
+      session.token,
+      { method: "POST", headers: headers() },
+    );
+    setPending(false);
+    if (!result.ok) {
+      setError(staffError(result.error));
+      return;
+    }
+    setNotice(`A password reset email was sent to ${person.email || "that user"}.`);
+  }
+
   return (
     <ListPage
       header={
@@ -131,6 +172,7 @@ export default function BranchUsersPage() {
       }
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+      {notice ? <InlineAlert tone="info">{notice}</InlineAlert> : null}
       {listed && listed.staff.length === 0 ? (
         <EmptyState title="No staff yet" description="Invite an operator for this branch. An operator cap is optional and does not create money." />
       ) : null}
@@ -150,13 +192,23 @@ export default function BranchUsersPage() {
             cells: {
               name: person.name,
               email: person.email,
-              role: person.role,
+              role: roleLabel(person.role),
               membership: <StatusBadge tone={statusTone(person.membershipStatus)}>{person.membershipStatus}</StatusBadge>,
               invitation: <StatusBadge tone={statusTone(person.invitationStatus)}>{person.invitationStatus}</StatusBadge>,
               actions: (
                 <>
                   {person.role === "OPERATOR" && person.membershipId ? (
                     <Link href={`/branch/users/${person.membershipId}`}>Spending limit</Link>
+                  ) : null}{" "}
+                  {person.role === "OPERATOR" && person.membershipId ? (
+                    <Button variant="secondary" disabled={pending} onClick={() => setEditing(person)}>
+                      Edit
+                    </Button>
+                  ) : null}{" "}
+                  {person.membershipId ? (
+                    <Button variant="secondary" disabled={pending} onClick={() => void resetPassword(person)}>
+                      Reset password
+                    </Button>
                   ) : null}{" "}
                   {person.role === "OPERATOR" && person.membershipStatus === "ACTIVE" ? (
                     <Button variant="secondary" disabled={pending} onClick={() => void disable(person.membershipId)}>
@@ -167,6 +219,16 @@ export default function BranchUsersPage() {
               ),
             },
           }))}
+        />
+      ) : null}
+      {editing ? (
+        <StaffEditor
+          name={editing.name}
+          role={editing.role}
+          canEditRole={false}
+          pending={pending}
+          onCancel={() => setEditing(null)}
+          onSave={(input) => void saveName(input)}
         />
       ) : null}
       <form className="ui-form"

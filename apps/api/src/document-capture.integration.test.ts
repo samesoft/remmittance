@@ -141,6 +141,7 @@ test("document fixtures do not create a confirmed customer until names are confi
     })).statusCode, 200);
 
     async function openIntake(country: string): Promise<string> {
+      await admin.query(`UPDATE app.sub_agents SET country_code = $1 WHERE id = $2`, [country, branch]);
       const opened = await app.inject({
         method: "POST",
         url: "/customer-intakes",
