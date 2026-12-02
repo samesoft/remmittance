@@ -28,18 +28,20 @@ If the live directory name on the server differs, edit only those two lines in `
 - Hosted Supabase project (Postgres, Auth JWT secret, Storage). Do not run `pnpm exec supabase start` on this host
 - Wildcard certificate already installed and readable by Nginx
 
-Do **not** run `deploy/server-setup.sh` as root. Run it as the deploy user.
+Do **not** run `deploy/server-setup.sh` as root. Run it as the app user (`samesoft` on srv1200235).
+
+Production app path used by CI/CD: `/home/samesoft/apps/remmittance`. If that path changes, update `APP_DIR` in `.github/workflows/deploy.yml`.
 
 ## First deploy
 
-Clone to a stable path, for example `/var/www/remittance`.
+Clone to `/home/samesoft/apps/remmittance` (or another stable path, then update `APP_DIR`).
 
 ### 1. Environment files
 
 Copy the production examples and fill real secrets. Never commit the filled files.
 
 ```bash
-cd /apps/remmittance
+cd /home/samesoft/apps/remmittance
 cp deploy/env/api.env.example apps/api/.env
 cp deploy/env/web.env.example apps/web/.env.production
 cp deploy/env/db.env.example packages/db/.env
@@ -65,7 +67,7 @@ Required production values:
 After env files are filled:
 
 ```bash
-cd /var/www/remittance
+cd /home/samesoft/apps/remmittance
 bash deploy/server-setup.sh
 ```
 
@@ -117,10 +119,12 @@ Open `https://remit.samesoftware.app`. Liveness is process-up. Readiness is `200
 Pull, then re-run the same script (it reloads PM2 when apps already exist):
 
 ```bash
-cd /var/www/remittance
+cd /home/samesoft/apps/remmittance
 git pull
 bash deploy/server-setup.sh
 ```
+
+Or push to `master` and let GitHub Actions CD run after CI (see below).
 
 Rebuild is included; run it whenever `NEXT_PUBLIC_*` values change.
 
@@ -131,10 +135,54 @@ Rebuild is included; run it whenever `NEXT_PUBLIC_*` values change.
 
 Database rollback is a restore, not a migrate reverse. Follow `docs/backup-restore.md`.
 
+## GitHub Actions CI/CD
+
+### CI (GitHub-hosted)
+
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every push and pull request on `ubuntu-latest` (typecheck, lint, tests). It does not deploy.
+
+### CD (self-hosted on srv1200235)
+
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) starts after the **CI** workflow completes successfully for a **push** to `master`. It runs on a self-hosted runner labeled `remit-prod`, then:
+
+1. `git pull --ff-only` in `/home/samesoft/apps/remmittance`
+2. `bash deploy/server-setup.sh`
+3. Smoke-checks `http://127.0.0.1:5065/health/live`
+
+Secrets are **not** injected from GitHub Secrets. The server `.env` files must already be filled. Nginx is not changed by CD.
+
+### One-time: install the self-hosted runner
+
+On GitHub: **Settings → Actions → Runners → New self-hosted runner** (Linux x64). Copy the download and `./config.sh` commands GitHub shows.
+
+On `srv1200235` as `samesoft`:
+
+```bash
+mkdir -p /home/samesoft/actions-runner && cd /home/samesoft/actions-runner
+# paste GitHub's curl + tar commands here, then:
+./config.sh --url https://github.com/samesoft/remmittance --labels remit-prod
+# complete the interactive token prompt from the GitHub UI
+sudo ./svc.sh install
+sudo ./svc.sh start
+```
+
+Confirm:
+
+- Runner appears **Idle** in the repo’s Actions → Runners list with labels `self-hosted`, `linux`, `remit-prod`.
+- `samesoft` can `git pull` in `/home/samesoft/apps/remmittance` (SSH deploy key or equivalent).
+- Env files under that path are already present; the runner can read them and write `node_modules` / PM2 state.
+- Do **not** use this runner for untrusted fork PR jobs. It can read production `.env`. Only `master` push after green CI deploys.
+
+### After the runner is online
+
+Push to `master` → CI (GitHub-hosted) → on success, Deploy (self-hosted). Watch **Actions → Deploy**.
+
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
+| `.github/workflows/ci.yml` | GitHub-hosted CI |
+| `.github/workflows/deploy.yml` | Self-hosted CD on srv1200235 |
 | `deploy/ecosystem.config.cjs` | PM2 apps `remit-web` and `remit-api` |
 | `deploy/nginx/` | Site templates and proxy snippets (manual install) |
 | `deploy/env/` | Production env examples |
