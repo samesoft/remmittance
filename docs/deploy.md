@@ -30,11 +30,11 @@ If the live directory name on the server differs, edit only those two lines in `
 
 Do **not** run `deploy/server-setup.sh` as root. Run it as the app user (`samesoft` on srv1200235).
 
-Production app path used by CI/CD: `/home/samesoft/apps/remmittance`. If that path changes, update `APP_DIR` in `.github/workflows/deploy.yml`.
+Production app path used by CI/CD: `/home/samesoft/apps/remmittance`. If that path changes, update the path in `.github/workflows/ci-cd.yml`.
 
 ## First deploy
 
-Clone to `/home/samesoft/apps/remmittance` (or another stable path, then update `APP_DIR`).
+Clone to `/home/samesoft/apps/remmittance` (or another stable path, then update the path in `.github/workflows/ci-cd.yml`).
 
 ### 1. Environment files
 
@@ -137,19 +137,14 @@ Database rollback is a restore, not a migrate reverse. Follow `docs/backup-resto
 
 ## GitHub Actions CI/CD
 
-### CI (GitHub-hosted)
+[`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) is one workflow, the same shape as EMS.
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every push and pull request on `ubuntu-latest` (typecheck, lint, tests). It does not deploy.
+- Pull requests, pushes to `master`, and manual `workflow_dispatch` start it.
+- Jobs `staging` and `security` run on GitHub-hosted `ubuntu-24.04` (typecheck, lint, tests). Playwright 1.56.1 does not support the current `ubuntu-latest` image.
+- Job `deploy` needs both of those jobs. It runs only for a push to `master` or a manual dispatch, on the self-hosted runner (`self-hosted`, `linux`).
+- On the server it runs `git fetch origin master`, `git reset --hard origin/master`, then `bash deploy/server-setup.sh`.
 
-### CD (self-hosted on srv1200235)
-
-[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) starts after the **CI** workflow completes successfully for a **push** to `master`. It runs on a self-hosted runner labeled `remit-prod`, then:
-
-1. `git pull --ff-only` in `/home/samesoft/apps/remmittance`
-2. `bash deploy/server-setup.sh`
-3. Smoke-checks `http://127.0.0.1:5065/health/live`
-
-Secrets are **not** injected from GitHub Secrets. The server `.env` files must already be filled. Nginx is not changed by CD.
+Secrets are **not** injected from GitHub Secrets. The server `.env` files must already be filled. Nginx is not changed by CD. `server-setup.sh` checks `http://127.0.0.1:5065/health/live` and `http://127.0.0.1:4065`.
 
 ### One-time: install the self-hosted runner
 
@@ -160,7 +155,7 @@ On `srv1200235` as `samesoft`:
 ```bash
 mkdir -p /home/samesoft/actions-runner && cd /home/samesoft/actions-runner
 # paste GitHub's curl + tar commands here, then:
-./config.sh --url https://github.com/samesoft/remmittance --labels remit-prod
+./config.sh --url https://github.com/samesoft/remmittance
 # complete the interactive token prompt from the GitHub UI
 sudo ./svc.sh install
 sudo ./svc.sh start
@@ -168,21 +163,20 @@ sudo ./svc.sh start
 
 Confirm:
 
-- Runner appears **Idle** in the repo’s Actions → Runners list with labels `self-hosted`, `linux`, `remit-prod`.
-- `samesoft` can `git pull` in `/home/samesoft/apps/remmittance` (SSH deploy key or equivalent).
+- Runner appears **Idle** in the repo’s Actions → Runners list with labels `self-hosted` and `linux`.
+- `samesoft` can `git fetch` in `/home/samesoft/apps/remmittance` (SSH deploy key or equivalent).
 - Env files under that path are already present; the runner can read them and write `node_modules` / PM2 state.
-- Do **not** use this runner for untrusted fork PR jobs. It can read production `.env`. Only `master` push after green CI deploys.
+- Do **not** use this runner for untrusted fork PR jobs. It can read production `.env`. Only a `master` push or a manual dispatch deploys, and only after both CI jobs pass.
 
 ### After the runner is online
 
-Push to `master` → CI (GitHub-hosted) → on success, Deploy (self-hosted). Watch **Actions → Deploy**.
+Push to `master`. Watch **Actions → CI/CD**. Deploy starts after `staging` and `security` succeed.
 
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
-| `.github/workflows/ci.yml` | GitHub-hosted CI |
-| `.github/workflows/deploy.yml` | Self-hosted CD on srv1200235 |
+| `.github/workflows/ci-cd.yml` | GitHub-hosted CI plus self-hosted deploy on srv1200235 |
 | `deploy/ecosystem.config.cjs` | PM2 apps `remit-web` and `remit-api` |
 | `deploy/nginx/` | Site templates and proxy snippets (manual install) |
 | `deploy/env/` | Production env examples |

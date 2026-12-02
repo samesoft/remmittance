@@ -1,8 +1,17 @@
-name: CI
+name: CI/CD
 
 on:
-  push:
   pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   staging:
@@ -102,3 +111,21 @@ jobs:
           echo "SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
           echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY" >> "$GITHUB_ENV"
       - run: pnpm test:security
+
+  deploy:
+    needs: [staging, security]
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # Runs on the VPS (same pattern as EMS) — avoids inbound SSH from GitHub.
+    runs-on: [self-hosted, linux]
+    concurrency:
+      group: deploy-remit-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy to production
+        run: |
+          set -euo pipefail
+          cd /home/samesoft/apps/remmittance
+          git fetch origin master
+          git reset --hard origin/master
+          chmod +x deploy/server-setup.sh
+          bash deploy/server-setup.sh
