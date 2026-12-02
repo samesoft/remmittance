@@ -6,7 +6,7 @@ on:
 
 jobs:
   staging:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:18
@@ -49,7 +49,7 @@ jobs:
       - run: node scripts/ci-test.mjs
 
   security:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:18
