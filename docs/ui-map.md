@@ -28,14 +28,14 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | Route | Intended layout | Pattern | This pass |
 | --- | --- | --- | --- |
 | `/` | Redirects to sign-in or the only workspace | — | Unchanged |
-| `/login` | StaffPortalLayout | Sign-in, then workspace choice | Wrapped |
+| `/login` | StaffPortalLayout | Sign-in, then a required password change when the account still has a temporary password | Wrapped |
 | `/invitations/accept` | StaffPortalLayout | Form | Unchanged |
 | `/platform/company` | WorkspaceLayout | Form | Migrated |
 | `/platform/users` | WorkspaceLayout | List | A platform administrator sees platform users, creates one with a username and password, edits a username and password after the current password matches and the new password is confirmed, and saves one platform role for another person |
 | `/platform/role-menus` | WorkspaceLayout | Form | A platform administrator selects a role and the menus that role can open |
-| `/platform/main-agents` | WorkspaceLayout | List | Pilot |
-| `/platform/main-agents/new` | WorkspaceLayout | Form | Pilot |
-| `/platform/main-agents/[id]` | WorkspaceLayout | Detail | Migrated |
+| `/platform/main-agents` | WorkspaceLayout | List | Sign-in shows whether the administrator still has a temporary password |
+| `/platform/main-agents/new` | WorkspaceLayout | Form | A platform administrator sets a username and temporary password. No invitation is sent |
+| `/platform/main-agents/[id]` | WorkspaceLayout | Detail | The administrator can be given a new temporary password. Delete is available when the agent has no transfer and no posted funding. Transfers and posted funding that keep the agent are listed on the overview |
 | `/platform/settings/customer-forms` | WorkspaceLayout | List | Migrated |
 | `/platform/settings/customer-forms/[id]` | WorkspaceLayout | Form | Migrated |
 | `/platform/settings/agent-requirements` | WorkspaceLayout | List | Migrated |
@@ -44,7 +44,7 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/platform/settings/sending-rules` | WorkspaceLayout | Form | A platform administrator chooses a country, with agent countries first, and the monthly action. The basis shown is verified sender residence |
 | `/platform/settings/transfer-purposes` | WorkspaceLayout | List | Migrated |
 | `/platform/settings/fees` | WorkspaceLayout | Form | Platform finance drafts a fee and a commission plan. A different finance user publishes each one. Allocation preview stays on this page |
-| `/agent` | WorkspaceLayout | Dashboard | Migrated |
+| `/agent` | WorkspaceLayout | Dashboard | Main-agent overview of available funding, completed sends, pending compliance, and branch capacity. Aggregates only |
 | `/agent/sub-agents` | WorkspaceLayout | List | Migrated |
 | `/agent/users` | WorkspaceLayout | List | A main-agent administrator sees staff in that tenant, including the username from the sign-in email, edits a name and role, and emails a password reset |
 | `/agent/sub-agents/[id]` | WorkspaceLayout | Detail | Migrated |
@@ -64,7 +64,7 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/desk/compliance` | WorkspaceLayout | List | Old desk shell |
 | `/desk/funding` | WorkspaceLayout | Detail | Old desk shell |
 | `/desk/reconciliation` | WorkspaceLayout | List | Old desk shell |
-| `/desk/controls` | WorkspaceLayout | Detail | Old desk shell |
+| `/desk/controls` | WorkspaceLayout | List | Financial controls for the funding workspace. Records come from the adjustment list: date, reference, type, amount and currency, and status. A main-agent workspace cannot read that list, so its menu omits this route and a direct visit shows an access message |
 | `/desk/organization` | WorkspaceLayout | Form | Migrated |
 | `/intake/open` | CustomerCaptureLayout | Form | Header only |
 

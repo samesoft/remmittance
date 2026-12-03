@@ -1,25 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
-import { readMembershipId } from "../../lib/workspace";
-import { Button, DataTable, EmptyState, InlineAlert, PageHeader, StatusBadge } from "../../ui/components";
+import { readMembershipId, subscribeMembership } from "../../lib/workspace";
 import { AgentTemplateActions } from "../../ui/agent-template-actions";
-import { AgentImportPanel, onboardingHref } from "../../ui/agent-import-panel";
-import { ListPage } from "../../ui/patterns";
+import { AgentImportPanel } from "../../ui/agent-import-panel";
+import { Button, ButtonLink, DataTable, EmptyState, FilterBar, InlineAlert, PageHeader, StatusBadge } from "../../ui/components";
 import { entryPreview } from "../../ui/preview-principals";
-import { statusTone } from "../../ui/status";
-
-type Address = {
-  addressLine1: string;
-  addressLine2: string;
-  locality: string;
-  region: string;
-  postalCode: string;
-  countryCode: string;
-};
+import { branchStatusLabel, filterBranches, signInLabel } from "./branch-directory";
 
 type Branch = {
   id: string;
@@ -27,254 +17,321 @@ type Branch = {
   name: string;
   status: string;
   invitationStatus: string;
+  signInState?: string;
 };
 
 type BranchList = {
   mainAgentName: string;
-  mainAgentAddress: Address;
   branches: Branch[];
 };
 
-const empty = {
-  code: "",
-  name: "",
-  email: "",
-  phone: "",
-  timezone: "UTC",
-  addressLine1: "",
-  addressLine2: "",
-  locality: "",
-  region: "",
-  postalCode: "",
-  countryCode: "",
-  administratorName: "",
-  administratorEmail: "",
-};
+type Phase = "loading" | "ready" | "error";
 
 export default function SubAgentsPage() {
   const session = useSession();
+  const importButtonRef = useRef<HTMLButtonElement>(null);
+  const listedFor = useRef("");
   const [listed, setListed] = useState<BranchList | null>(null);
-  const [form, setForm] = useState(empty);
-  const [copyAddress, setCopyAddress] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState("");
+  const [membershipId, setMembershipId] = useState("");
+  const [membershipReady, setMembershipReady] = useState(false);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  const [phase, setPhase] = useState<Phase>(entryPreview ? "ready" : "loading");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [importOpen, setImportOpen] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [notice, setNotice] = useState("");
-  const [pending, setPending] = useState(false);
-  const registrationKey = useRef("");
 
-  async function load(): Promise<void> {
-    const result = await apiRequest<BranchList>("/agent/sub-agents", session.token, {
-      headers: { "x-membership-id": readMembershipId() },
-    });
-    if (result.ok) {
-      setListed(result.data);
-      setError("");
-    } else {
-      setError(result.error);
+  useEffect(() => {
+    const sync = () => {
+      setMembershipId(readMembershipId());
+      setMembershipReady(true);
+    };
+    sync();
+    return subscribeMembership(sync);
+  }, []);
+
+  useEffect(() => {
+    setQuery("");
+    setStatus("");
+  }, [membershipId]);
+
+  useEffect(() => {
+    const created = new URLSearchParams(window.location.search).get("created");
+    if (created === "signin") {
+      setNotice("Branch saved. The administrator signs in with the username and must change the temporary password. No invitation was sent.");
+    } else if (created === "pending") {
+      setNotice("Branch saved. The administrator invitation is still pending delivery.");
+    } else if (created === "sent") {
+      setNotice("Branch saved and the administrator invitation was sent.");
     }
-  }
+  }, []);
 
   useEffect(() => {
     if (entryPreview) {
-      const membership = session.principal?.memberships.find((item) => item.id === readMembershipId());
+      const membership = session.principal?.memberships.find((item) => item.id === membershipId);
       setListed({
         mainAgentName: membership?.businessName || "Name unavailable",
-        mainAgentAddress: { addressLine1: "", addressLine2: "", locality: "", region: "", postalCode: "", countryCode: "" },
         branches: [],
       });
+      setPhase("ready");
       return;
     }
-    if (session.token && readMembershipId()) {
-      void load();
-    }
-  }, [session.token, session.principal]);
-
-  function update(field: keyof typeof empty, value: string): void {
-    if (
-      field === "addressLine1" ||
-      field === "addressLine2" ||
-      field === "locality" ||
-      field === "region" ||
-      field === "postalCode" ||
-      field === "countryCode"
-    ) {
-      setCopyAddress(false);
-    }
-    setForm((current) => ({ ...current, [field]: value }));
-  }
-
-  function useParentAddress(): void {
-    if (!listed) {
+    if (!membershipReady || !session.token) {
       return;
     }
-    setCopyAddress(true);
-    setForm((current) => ({ ...current, ...listed.mainAgentAddress }));
-  }
-
-  async function create(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    if (entryPreview) {
-      setPending(false);
-      setError("This preview does not create branches.");
+    if (!membershipId) {
+      setListed(null);
+      setPhase("error");
       return;
     }
-    setPending(true);
-    setError("");
-    const result = await apiRequest<Branch>("/agent/sub-agents", session.token, {
-      method: "POST",
-      headers: {
-        "x-membership-id": readMembershipId(),
-        "idempotency-key": registrationKey.current,
-      },
-      body: JSON.stringify({ ...form, copyMainAgentAddress: copyAddress }),
+    let cancel = false;
+    if (listedFor.current !== membershipId) {
+      setListed(null);
+      setPhase("loading");
+    }
+    void apiRequest<BranchList>("/agent/sub-agents", session.token, {
+      headers: { "x-membership-id": membershipId },
+    }).then((result) => {
+      if (cancel) {
+        return;
+      }
+      if (result.ok) {
+        listedFor.current = membershipId;
+        setListed(result.data);
+        setPhase("ready");
+        return;
+      }
+      if (listedFor.current !== membershipId) {
+        setListed(null);
+      }
+      setPhase("error");
     });
-    setPending(false);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setNotice(
-      result.data.invitationStatus.includes("FAILED")
-        ? "Branch saved. The administrator invitation is still pending delivery."
-        : "Branch saved and the administrator invitation was sent.",
-    );
-    setCreating(false);
-    await load();
+    return () => {
+      cancel = true;
+    };
+  }, [session.token, session.principal, membershipId, membershipReady, reloadKey]);
+
+  const branches = listed?.branches ?? [];
+  const filtered = filterBranches(branches, query, status);
+  const filtersActive = query.trim().length > 0 || status.length > 0;
+  const membership = session.principal?.memberships.find((item) => item.id === membershipId);
+  const agentName = (phase === "ready" ? listed?.mainAgentName : "") || membership?.businessName || "this main agent";
+
+  function clearFilters(): void {
+    setQuery("");
+    setStatus("");
+  }
+
+  function closeImport(): void {
+    setImportOpen(false);
+    requestAnimationFrame(() => importButtonRef.current?.focus());
   }
 
   return (
-    <ListPage
-      header={
-        <PageHeader
-          title="Sub-agents"
-          description={listed ? listed.mainAgentName : "Branches for this main agent."}
-          action={
-            <div className="ui-page-action">
-              <Button
-                onClick={() => {
-                  registrationKey.current = crypto.randomUUID();
-                  setForm(empty);
-                  setCopyAddress(false);
-                  setCreating(true);
-                  setNotice("");
-                }}
-              >
-                Create sub-agent
-              </Button>
-              <AgentTemplateActions kind="sub-agent" />
-            </div>
-          }
-        />
-      }
-    >
-      <AgentImportPanel kind="sub-agent" onImported={() => void load()} />
-      {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
-      {listed && listed.branches.length > 0 ? (
-        <DataTable
-          caption="Sub-agents"
-          columns={[
-            { key: "code", header: "Code" },
-            { key: "name", header: "Name" },
-            { key: "status", header: "Branch status" },
-            { key: "invitation", header: "Invitation status" },
-          ]}
-          rows={listed.branches.map((branch) => ({
-            id: branch.id,
-            cells: {
-              code: <Link href={`/agent/sub-agents/${branch.id}`}>{branch.code}</Link>,
-              name: (
-                <>
-                  {branch.name}
-                  {branch.status === "DRAFT" ? (
-                    <>
-                      {" "}
-                      <Link href={onboardingHref("sub-agent", branch.id)}>Complete onboarding</Link>
-                    </>
-                  ) : null}
-                </>
-              ),
-              status: <StatusBadge tone={statusTone(branch.status)}>{branch.status}</StatusBadge>,
-              invitation: <StatusBadge tone={statusTone(branch.invitationStatus)}>{branch.invitationStatus}</StatusBadge>,
-            },
-          }))}
-        />
-      ) : null}
-      {listed && listed.branches.length === 0 ? (
-        <EmptyState title="No branches yet" description="A sub-agent is a branch under this main agent. Its cap does not create a separate balance." />
-      ) : null}
-      {creating ? (
-        <form className="ui-form" onSubmit={create}>
-          <fieldset>
-            <legend>Branch</legend>
-            <label>
-              Branch code
-              <input value={form.code} onChange={(event) => update("code", event.target.value)} required />
-            </label>
-            <label>
-              Branch name
-              <input value={form.name} onChange={(event) => update("name", event.target.value)} required />
-            </label>
-            <label>
-              Business email
-              <input type="email" value={form.email} onChange={(event) => update("email", event.target.value)} required />
-            </label>
-            <label>
-              Phone
-              <input value={form.phone} onChange={(event) => update("phone", event.target.value)} required />
-            </label>
-            <label>
-              Timezone
-              <input value={form.timezone} onChange={(event) => update("timezone", event.target.value)} required />
-            </label>
-          </fieldset>
-          <fieldset>
-            <legend>Operating address</legend>
-            <Button variant="secondary" onClick={useParentAddress}>
-              Copy main-agent address
+    <section className="agent-directory branch-directory">
+      <PageHeader
+        title="Sub-agents"
+        description={`Manage branches for ${agentName}.`}
+        action={
+          <div className="ui-page-action">
+            <Button
+              ref={importButtonRef}
+              variant="secondary"
+              aria-haspopup="dialog"
+              aria-expanded={importOpen}
+              onClick={() => setImportOpen(true)}
+            >
+              Import Excel
             </Button>
-            <label>
-              Address line 1
-              <input value={form.addressLine1} onChange={(event) => update("addressLine1", event.target.value)} required={!copyAddress} />
+            <ButtonLink href="/agent/sub-agents/new">+ Create sub-agent</ButtonLink>
+          </div>
+        }
+      />
+      {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
+      <div className="agent-panel" aria-busy={phase === "loading"}>
+        {phase === "ready" && branches.length > 0 ? (
+          <div className="agent-filters">
+            <FilterBar
+              id="branch-search"
+              label="Search"
+              value={query}
+              onChange={setQuery}
+              placeholder="Search by branch name or code…"
+            />
+            <label className="branch-status-filter" htmlFor="branch-status">
+              Branch status
+              <select id="branch-status" value={status} onChange={(event) => setStatus(event.target.value)}>
+                <option value="">All statuses</option>
+                <option value="DRAFT">Draft</option>
+                <option value="ACTIVE">Active</option>
+                <option value="SUSPENDED">Suspended</option>
+              </select>
             </label>
-            <label>
-              Address line 2
-              <input value={form.addressLine2} onChange={(event) => update("addressLine2", event.target.value)} />
-            </label>
-            <label>
-              Locality
-              <input value={form.locality} onChange={(event) => update("locality", event.target.value)} required={!copyAddress} />
-            </label>
-            <label>
-              Region
-              <input value={form.region} onChange={(event) => update("region", event.target.value)} />
-            </label>
-            <label>
-              Postal code
-              <input value={form.postalCode} onChange={(event) => update("postalCode", event.target.value)} />
-            </label>
-            <label>
-              Country
-              <input value={form.countryCode} onChange={(event) => update("countryCode", event.target.value)} required={!copyAddress} />
-            </label>
-          </fieldset>
-          <fieldset>
-            <legend>First branch administrator</legend>
-            <label>
-              Name
-              <input value={form.administratorName} onChange={(event) => update("administratorName", event.target.value)} required />
-            </label>
-            <label>
-              Email
-              <input type="email" value={form.administratorEmail} onChange={(event) => update("administratorEmail", event.target.value)} required />
-            </label>
-          </fieldset>
-          {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
-          <Button type="submit" disabled={pending}>
-            {pending ? "Saving..." : "Save branch"}
-          </Button>
-        </form>
+          </div>
+        ) : null}
+        {phase === "loading" ? <DirectorySkeleton /> : null}
+        {phase === "error" ? (
+          <div className="agent-note" role="alert">
+            <p>The branch directory could not be loaded.</p>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                listedFor.current = "";
+                setMembershipId(readMembershipId());
+                setReloadKey((key) => key + 1);
+              }}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : null}
+        {phase === "ready" && branches.length === 0 ? (
+          <EmptyState
+            title="No branches yet"
+            description="A sub-agent is a branch under this main agent. Its cap does not create a separate balance."
+          />
+        ) : null}
+        {phase === "ready" && branches.length > 0 && filtered.length === 0 ? (
+          <div className="agent-note">
+            <p>No branches match this search.</p>
+            <Button variant="secondary" onClick={clearFilters} disabled={!filtersActive}>
+              Clear filters
+            </Button>
+          </div>
+        ) : null}
+        {phase === "ready" && filtered.length > 0 ? (
+          <DataTable
+            className="agent-table"
+            caption="Sub-agents"
+            columns={[
+              { key: "name", header: "Branch" },
+              { key: "status", header: "Branch status", label: "Branch status" },
+              { key: "invite", header: "Sign-in", label: "Sign-in" },
+              { key: "view", header: "View", priority: "secondary" },
+            ]}
+            rows={filtered.map((branch) => {
+              const branchStatus = branchStatusLabel(branch.status);
+              const invite = signInLabel(branch.signInState);
+              return {
+                id: branch.id,
+                cells: {
+                  name: (
+                    <div>
+                      <Link href={`/agent/sub-agents/${branch.id}`}>
+                        <strong>{branch.name}</strong>
+                      </Link>
+                      <span className="agent-code">Code: {branch.code}</span>
+                    </div>
+                  ),
+                  status: <StatusBadge tone={branchStatus.tone}>{branchStatus.text}</StatusBadge>,
+                  invite: <StatusBadge tone={invite.tone}>{invite.text}</StatusBadge>,
+                  view: <Link href={`/agent/sub-agents/${branch.id}`}>View</Link>,
+                },
+              };
+            })}
+          />
+        ) : null}
+      </div>
+      {importOpen ? (
+        <ImportDrawer wide={reviewing} onClose={closeImport}>
+          <AgentImportPanel
+            key={membershipId}
+            kind="sub-agent"
+            titleId="import-excel-title"
+            destination={agentName}
+            beforeFile={<AgentTemplateActions kind="sub-agent" />}
+            onReview={setReviewing}
+            onImported={() => setReloadKey((key) => key + 1)}
+          />
+        </ImportDrawer>
       ) : null}
-      {notice && !creating ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
-    </ListPage>
+    </section>
+  );
+}
+
+function ImportDrawer({
+  wide,
+  onClose,
+  children,
+}: {
+  wide: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) {
+      return;
+    }
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    return () => {
+      dialog.dataset.ignoreClose = "true";
+      if (dialog.open) {
+        dialog.close();
+      }
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      className={wide ? "agent-drawer is-side is-wide" : "agent-drawer is-side"}
+      aria-labelledby="import-excel-title"
+      onClose={(event) => {
+        const dialog = event.currentTarget;
+        if (dialog.dataset.ignoreClose === "true") {
+          delete dialog.dataset.ignoreClose;
+          return;
+        }
+        onClose();
+      }}
+    >
+      {children}
+      <form method="dialog">
+        <Button type="submit" variant="secondary">
+          Close
+        </Button>
+      </form>
+    </dialog>
+  );
+}
+
+function DirectorySkeleton() {
+  return (
+    <div role="status" aria-label="Loading branches.">
+      <table className="ui-table agent-skeleton-table">
+        <thead>
+          <tr>
+            <th>Branch</th>
+            <th>Branch status</th>
+            <th>Administrator invite</th>
+            <th>View</th>
+          </tr>
+        </thead>
+        <tbody>
+          {["one", "two", "three", "four"].map((row) => (
+            <tr key={row}>
+              <td>
+                <span className="agent-skeleton agent-skeleton-name" />
+              </td>
+              <td>
+                <span className="agent-skeleton" />
+              </td>
+              <td>
+                <span className="agent-skeleton" />
+              </td>
+              <td>
+                <span className="agent-skeleton agent-skeleton-short" />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

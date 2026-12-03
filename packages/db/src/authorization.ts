@@ -23,6 +23,7 @@ export type Principal = {
   authUserId: string;
   platformRoles: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE">;
   platformCompanyName?: string;
+  mustChangePassword?: boolean;
   memberships: ActiveMembership[];
 };
 
@@ -39,7 +40,7 @@ export type WriteStatus =
   | "invalid"
   | "expired";
 
-export type WriteResult<T> = { status: "ok"; value: T } | { status: WriteStatus };
+export type WriteResult<T> = { status: "ok"; value: T } | { status: WriteStatus; reason?: string };
 
 export type StaffGrant = {
   mainAgentId: string;
@@ -121,7 +122,32 @@ export type AuthorizationRepository = {
   listHandledTransfers(
     membershipIds: readonly string[],
   ): Promise<Array<{ id: string; transferReference: string }>>;
+  changeOwnPassword(
+    actorUserId: string,
+    input: { currentPassword: string; newPassword: string },
+  ): Promise<WriteResult<{ changed: true }> | { status: "current_password" }>;
 };
+
+function passwordErrorText(error: unknown): string {
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  const visit = (current: unknown): void => {
+    if (!current || typeof current !== "object" || seen.has(current) || parts.length > 20) {
+      return;
+    }
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    for (const key of ["code", "message"]) {
+      if (typeof record[key] === "string") {
+        parts.push(record[key]);
+      }
+    }
+    visit(record.meta);
+    visit(record.cause);
+  };
+  visit(error);
+  return parts.join("\n");
+}
 
 function isUniqueViolation(error: unknown): boolean {
   return (
@@ -142,6 +168,7 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
           id: true,
           authUserId: true,
           disabledAt: true,
+          mustChangePassword: true,
           platformGrants: { select: { role: true } },
           memberships: {
             where: {
@@ -185,6 +212,7 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
           authUserId: user.authUserId,
           platformRoles,
           ...(platformCompanyName ? { platformCompanyName } : {}),
+          ...(user.mustChangePassword ? { mustChangePassword: true } : {}),
           memberships: user.memberships.map((membership) => ({
             id: membership.id,
             mainAgentId: membership.mainAgentId,
@@ -198,6 +226,35 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
           })),
         },
       };
+    },
+
+    async changeOwnPassword(actorUserId, input) {
+      try {
+        const rows = await prisma.$queryRaw<Array<{ app_user_id: string }>>`
+          SELECT app_user_id
+          FROM app.change_own_password(
+            ${actorUserId}::uuid,
+            ${input.currentPassword},
+            ${input.newPassword}
+          )
+        `;
+        if (!rows[0]) {
+          return { status: "invalid" };
+        }
+        return { status: "ok", value: { changed: true } };
+      } catch (error) {
+        const text = passwordErrorText(error);
+        if (/28P01|current_password/.test(text)) {
+          return { status: "current_password" };
+        }
+        if (/22023|\binvalid\b/.test(text)) {
+          return { status: "invalid" };
+        }
+        if (/42501|\bforbidden\b/.test(text) || /P0002|\bnot_found\b/.test(text)) {
+          return { status: "forbidden" };
+        }
+        throw error;
+      }
     },
 
     async provisionMainAgent(input) {

@@ -15,7 +15,9 @@ export type Draft = {
   postalCode: string;
   countryCode: string;
   administratorName: string;
-  administratorEmail: string;
+  administratorUsername: string;
+  administratorPassword: string;
+  confirmPassword: string;
 };
 
 export type ChecklistItem = {
@@ -71,7 +73,9 @@ export function emptyDraft(): Draft {
     postalCode: "",
     countryCode: "",
     administratorName: "",
-    administratorEmail: "",
+    administratorUsername: "",
+    administratorPassword: "",
+    confirmPassword: "",
   };
 }
 
@@ -133,9 +137,13 @@ export function createFields(input: { regionRequired: boolean; registrationRequi
     { key: "locality", tab: "address", label: "City", required: true, max: 120 },
     { key: "postalCode", tab: "address", label: "Postal code", required: false, max: 32 },
     { key: "administratorName", tab: "administrator", label: "Administrator name", required: true, max: 200 },
-    { key: "administratorEmail", tab: "administrator", label: "Administrator email", required: true, max: 200 },
+    { key: "administratorUsername", tab: "administrator", label: "Username", required: true, max: 32 },
+    { key: "administratorPassword", tab: "administrator", label: "Temporary password", required: true, max: 72 },
+    { key: "confirmPassword", tab: "administrator", label: "Confirm temporary password", required: true, max: 72 },
   ];
 }
+
+const usernamePattern = /^[a-z0-9][a-z0-9._-]{1,31}$/;
 
 export function validateCreateAgent(
   draft: Draft,
@@ -156,12 +164,38 @@ export function validateCreateAgent(
       issues.push({ key: field.key, tab: field.tab, message: `${field.label} must be ${field.max} characters or fewer.` });
       continue;
     }
-    if ((field.key === "email" || field.key === "administratorEmail") && value.length > 0 && !emailPattern.test(value)) {
+    if (field.key === "email" && value.length > 0 && !emailPattern.test(value)) {
       issues.push({ key: field.key, tab: field.tab, message: `Enter a valid ${field.label.toLowerCase()}.` });
+    }
+    if (field.key === "administratorUsername" && value.length > 0 && !usernamePattern.test(value.toLowerCase())) {
+      issues.push({ key: field.key, tab: field.tab, message: "Use 2 to 32 characters: letters, numbers, and . _ -." });
+    }
+    if (field.key === "administratorPassword" && value.length > 0 && value.length < 8) {
+      issues.push({ key: field.key, tab: field.tab, message: "Use a temporary password of at least 8 characters." });
     }
     if (field.key === "countryCode" && value.length > 0 && !/^[A-Z]{2}$/.test(value)) {
       issues.push({ key: field.key, tab: field.tab, message: "Select the registration country." });
     }
+  }
+  const username = draft.administratorUsername.trim().toLowerCase();
+  if (
+    draft.administratorPassword.length > 0 &&
+    username.length > 0 &&
+    draft.administratorPassword.toLowerCase() === username &&
+    !issues.some((issue) => issue.key === "administratorPassword")
+  ) {
+    issues.push({
+      key: "administratorPassword",
+      tab: "administrator",
+      message: "The temporary password cannot match the username.",
+    });
+  }
+  if (draft.administratorPassword !== draft.confirmPassword && !issues.some((issue) => issue.key === "confirmPassword" && issue.message.startsWith("Enter the"))) {
+    issues.push({
+      key: "confirmPassword",
+      tab: "administrator",
+      message: "Enter the temporary password the same way in both fields.",
+    });
   }
   return issues;
 }

@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { apiBaseUrl } from "../lib/api";
 import { useSession } from "../lib/session";
-import { readMembershipId } from "../lib/workspace";
+import { readMembershipId, subscribeMembership } from "../lib/workspace";
 import { entryPreview } from "./preview-principals";
 import { Button, DataTable, InlineAlert, StatusBadge } from "./components";
 
@@ -41,20 +41,27 @@ export function AgentImportPanel({
   compact = false,
   titleId,
   onReview,
+  destination,
+  beforeFile,
 }: {
   kind: "main-agent" | "sub-agent";
   onImported: () => void;
   compact?: boolean;
   titleId?: string;
   onReview?: (reviewing: boolean) => void;
+  destination?: string;
+  beforeFile?: ReactNode;
 }) {
   const session = useSession();
   const [file, setFile] = useState<File | null>(null);
+  const [fileKey, setFileKey] = useState(0);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [message, setMessage] = useState("");
   const [tone, setTone] = useState<"danger" | "success">("danger");
   const [pending, setPending] = useState(false);
+  const previewScope = useRef("");
+  const abortRef = useRef<AbortController | null>(null);
 
   const readyCount = preview ? preview.totals.ready + preview.totals.warning : 0;
   const base = kind === "main-agent" ? "/platform/agent-imports" : "/agent/sub-agent-imports";
@@ -63,12 +70,56 @@ export function AgentImportPanel({
     onReview?.(preview !== null || result !== null);
   }, [onReview, preview, result]);
 
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
+
+  useEffect(() => {
+    if (kind !== "sub-agent") {
+      return;
+    }
+    const scope = { current: null as string | null };
+    const invalidate = () => {
+      const next = readMembershipId();
+      if (scope.current === null) {
+        scope.current = next;
+        return;
+      }
+      if (scope.current === next) {
+        return;
+      }
+      scope.current = next;
+      previewScope.current = "";
+      abortRef.current?.abort();
+      setFile(null);
+      setPreview(null);
+      setResult(null);
+      setMessage("");
+      setPending(false);
+      setFileKey((key) => key + 1);
+    };
+    invalidate();
+    return subscribeMembership(invalidate);
+  }, [kind]);
+
   function headers(): Record<string, string> {
     const values: Record<string, string> = { authorization: `Bearer ${session.token}` };
     if (kind === "sub-agent") {
       values["x-membership-id"] = readMembershipId();
     }
     return values;
+  }
+
+  function workspaceMoved(scope: string): boolean {
+    return kind === "sub-agent" && readMembershipId() !== scope;
+  }
+
+  function discardMovedWorkspace(): void {
+    setPreview(null);
+    setResult(null);
+    setTone("danger");
+    setMessage("The workspace changed. Validate the workbook again.");
+    setPending(false);
   }
 
   async function validate(): Promise<void> {
@@ -92,50 +143,112 @@ export function AgentImportPanel({
       setMessage("This workbook is larger than 2 MB.");
       return;
     }
+    const scope = kind === "sub-agent" ? readMembershipId() : "";
+    const requestHeaders = headers();
+    if (kind === "sub-agent" && (requestHeaders["x-membership-id"] ?? "") !== scope) {
+      discardMovedWorkspace();
+      return;
+    }
     setPending(true);
     setMessage("");
     setResult(null);
-    const response = await fetch(`${apiBaseUrl()}${base}`, {
-      method: "POST",
-      headers: {
-        ...headers(),
-        "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "x-file-name": file.name,
-      },
-      body: await file.arrayBuffer(),
-    });
-    const body = await readJson(response);
-    setPending(false);
-    if (!response.ok || !isPreview(body)) {
-      setPreview(null);
-      setTone("danger");
-      setMessage(response.status === 413 ? "This workbook is larger than 2 MB." : response.status === 403 ? "You cannot import into this workspace." : errorText(body));
+    const controller = new AbortController();
+    abortRef.current?.abort();
+    abortRef.current = controller;
+    const bodyBytes = await file.arrayBuffer();
+    if (controller.signal.aborted) {
       return;
     }
-    setPreview(body);
+    if (workspaceMoved(scope)) {
+      discardMovedWorkspace();
+      return;
+    }
+    try {
+      const response = await fetch(`${apiBaseUrl()}${base}`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          ...requestHeaders,
+          "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "x-file-name": file.name,
+        },
+        body: bodyBytes,
+      });
+      const body = await readJson(response);
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (workspaceMoved(scope)) {
+        discardMovedWorkspace();
+        return;
+      }
+      setPending(false);
+      if (!response.ok || !isPreview(body)) {
+        setPreview(null);
+        setTone("danger");
+        setMessage(response.status === 413 ? "This workbook is larger than 2 MB." : response.status === 403 ? "You cannot import into this workspace." : errorText(body));
+        return;
+      }
+      previewScope.current = scope;
+      setPreview(body);
+    } catch {
+      if (controller.signal.aborted) {
+        return;
+      }
+      setPending(false);
+      setPreview(null);
+      setTone("danger");
+      setMessage("The workbook could not be imported.");
+    }
   }
 
   async function confirm(): Promise<void> {
     if (!preview || readyCount === 0) {
       return;
     }
-    setPending(true);
-    setMessage("");
-    const response = await fetch(`${apiBaseUrl()}${base}/${preview.batchId}/commit`, {
-      method: "POST",
-      headers: headers(),
-    });
-    const body = await readJson(response);
-    setPending(false);
-    if (!response.ok || !isResult(body)) {
-      setTone("danger");
-      setMessage(errorText(body));
+    const scope = kind === "sub-agent" ? previewScope.current : "";
+    const requestHeaders = headers();
+    if (workspaceMoved(scope) || (kind === "sub-agent" && (requestHeaders["x-membership-id"] ?? "") !== scope)) {
+      discardMovedWorkspace();
       return;
     }
-    setResult(body);
-    setTone("success");
-    setMessage(`Imported ${body.imported} drafts into ${body.destinationName}.`);
-    onImported();
+    setPending(true);
+    setMessage("");
+    const controller = new AbortController();
+    abortRef.current?.abort();
+    abortRef.current = controller;
+    try {
+      const response = await fetch(`${apiBaseUrl()}${base}/${preview.batchId}/commit`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: requestHeaders,
+      });
+      const body = await readJson(response);
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (workspaceMoved(scope)) {
+        discardMovedWorkspace();
+        return;
+      }
+      setPending(false);
+      if (!response.ok || !isResult(body)) {
+        setTone("danger");
+        setMessage(errorText(body));
+        return;
+      }
+      setResult(body);
+      setTone("success");
+      setMessage(`Imported ${body.imported} drafts into ${body.destinationName}.`);
+      onImported();
+    } catch {
+      if (controller.signal.aborted) {
+        return;
+      }
+      setPending(false);
+      setTone("danger");
+      setMessage("The workbook could not be imported.");
+    }
   }
 
   async function downloadReport(batchId: string): Promise<void> {
@@ -158,9 +271,12 @@ export function AgentImportPanel({
     <section className={compact ? `ui-import ui-import-compact${open ? " is-open" : ""}` : "ui-import"} aria-label="Excel import">
       {compact ? null : <h2 id={titleId}>Import from Excel</h2>}
       {compact ? null : <p>Upload the template, review the rows, then confirm. Validation does not create agents.</p>}
+      {!preview && !result && destination ? <p>Destination: {destination}</p> : null}
+      {beforeFile}
       <label htmlFor={`${kind}-import-file`}>
         Workbook
         <input
+          key={fileKey}
           id={`${kind}-import-file`}
           type="file"
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

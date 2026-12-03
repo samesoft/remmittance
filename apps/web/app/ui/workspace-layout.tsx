@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { apiRequest } from "../lib/api";
 import { useSession } from "../lib/session";
 import { workspaceChoices, type WorkspaceChoice } from "../lib/staff-session";
-import { readMembershipId, saveMembershipId } from "../lib/workspace";
+import { readMembershipId, readWorkspaceId, saveMembershipId, saveWorkspaceId, subscribeMembership, subscribeWorkspace } from "../lib/workspace";
 import { Button } from "./components";
 import { AccessDenied, LoadingState } from "./states";
 import {
@@ -25,15 +25,34 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const menuId = useId();
   const accountId = useId();
+  const chosenWorkspaceId = useRef("");
   const principal = session.principal;
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const [hrefs, setHrefs] = useState<string[] | null>(null);
   const [menuVersion, setMenuVersion] = useState(0);
-  const savedMembershipId = readMembershipId();
-  const activeWorkspace = principal ? workspaceForPath(principal, pathname, savedMembershipId) : null;
+  const [storedIds, setStoredIds] = useState({ membershipId: "", workspaceId: "" });
+  const [idsReady, setIdsReady] = useState(false);
+  const activeWorkspace =
+    principal && idsReady
+      ? workspaceForPath(principal, pathname, storedIds.membershipId, storedIds.workspaceId)
+      : null;
   const menuRole = principal && activeWorkspace ? menuRoleForWorkspace(activeWorkspace, principal) : "";
+
+  useEffect(() => {
+    const sync = () => {
+      setStoredIds({ membershipId: readMembershipId(), workspaceId: readWorkspaceId() });
+      setIdsReady(true);
+    };
+    sync();
+    const stopWorkspace = subscribeWorkspace(sync);
+    const stopMembership = subscribeMembership(sync);
+    return () => {
+      stopWorkspace();
+      stopMembership();
+    };
+  }, []);
 
   useEffect(() => {
     if (!session.token || !menuRole) {
@@ -70,18 +89,45 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
     setAccountOpen(false);
   }, [pathname]);
 
-  if (!principal) {
-    return <LoadingState label="Loading the session." />;
+  const activeWorkspaceId = activeWorkspace?.id ?? "";
+
+  useEffect(() => {
+    if (!idsReady || !activeWorkspace?.membershipId) {
+      return;
+    }
+    if (activeWorkspace.membershipId === storedIds.membershipId) {
+      return;
+    }
+    saveMembershipId(activeWorkspace.membershipId);
+  }, [activeWorkspace?.membershipId, idsReady, storedIds.membershipId]);
+
+  useEffect(() => {
+    if (!idsReady || !activeWorkspaceId) {
+      return;
+    }
+    if (chosenWorkspaceId.current && chosenWorkspaceId.current !== activeWorkspaceId) {
+      return;
+    }
+    if (readWorkspaceId() !== activeWorkspaceId) {
+      saveWorkspaceId(activeWorkspaceId);
+    }
+  }, [activeWorkspaceId, idsReady, pathname]);
+
+  useEffect(() => {
+    if (principal?.mustChangePassword) {
+      router.replace("/login");
+    }
+  }, [principal, router]);
+
+  if (!idsReady || !principal) {
+    return <LoadingState label={principal ? "Loading the workspace." : "Loading the session."} />;
+  }
+
+  if (principal.mustChangePassword) {
+    return <LoadingState label="A password change is required." />;
   }
 
   const active = activeWorkspace;
-  if (
-    typeof window !== "undefined" &&
-    active?.membershipId &&
-    active.membershipId !== savedMembershipId
-  ) {
-    saveMembershipId(active.membershipId);
-  }
   if (!active) {
     return <AccessDenied onSignOut={session.signOut} />;
   }
@@ -89,9 +135,13 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
   const choices = workspaceChoices(principal);
   const tasks = hrefs ? assignedTasks(active, hrefs) : tasksForWorkspace(active);
   const place = workspaceDisplayName(active);
-  const menuHidden = hrefs !== null && !menuAllows(pathname, hrefs);
+  const controlsClosed =
+    (pathname === "/desk/controls" || pathname.startsWith("/desk/controls/")) && active.kind !== "funding";
+  const menuHidden = hrefs !== null && !menuAllows(pathname, hrefs) && !controlsClosed;
 
   function chooseWorkspace(choice: WorkspaceChoice): void {
+    chosenWorkspaceId.current = choice.id;
+    saveWorkspaceId(choice.id);
     if (choice.membershipId) {
       saveMembershipId(choice.membershipId);
     }

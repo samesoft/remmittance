@@ -1,6 +1,14 @@
 import { formatMinorUnits } from "./money";
 
 export const dashboardLoadError = "Unable to load";
+export const metricUnavailable = "—";
+
+export type DashboardNotice = {
+  id: string;
+  message: string;
+  href?: string;
+  hrefLabel?: string;
+};
 
 export type CapacityState = "available" | "zero" | "not_configured" | "suspended" | "disabled" | "inactive";
 
@@ -58,6 +66,60 @@ const reasonLabels: Record<LimitingReason, string> = {
 
 export function limitingReasonLabel(reason: LimitingReason): string {
   return reasonLabels[reason];
+}
+
+export function displayAmount(minor: string | null, currency: string, exponent: number | null): string {
+  if (minor == null) {
+    return metricUnavailable;
+  }
+  return formatDashboardMoney(minor, currency, exponent);
+}
+
+export function unavailableReason(reason: LimitingReason): string {
+  const labels: Partial<Record<LimitingReason, string>> = {
+    not_configured: "No spending cap is assigned",
+    suspended: "Suspended",
+    disabled: "Disabled",
+    inactive: "Inactive",
+    transferred: "Transferred to another branch",
+  };
+  return labels[reason] ?? "Not available";
+}
+
+export function mainAgentNotices(input: {
+  timezoneConfigured: boolean;
+  canPublishSendingRules: boolean;
+  fundingState: CapacityState;
+  missingBranchCap: boolean;
+}): DashboardNotice[] {
+  const notices: DashboardNotice[] = [];
+  if (!input.timezoneConfigured) {
+    notices.push({
+      id: "dash-notice-timezone",
+      message: input.canPublishSendingRules
+        ? "Sent today and sent this month are omitted because this agent has no reporting timezone. Publish the regional sending calendar for this agent."
+        : "Sent today and sent this month are omitted because this agent has no reporting timezone. Ask a platform administrator to publish the regional sending calendar.",
+      href: input.canPublishSendingRules ? "/platform/settings/sending-rules" : undefined,
+      hrefLabel: input.canPublishSendingRules ? "Regional sending rules" : undefined,
+    });
+  }
+  if (input.fundingState === "suspended" || input.fundingState === "inactive") {
+    const suspended = input.fundingState === "suspended";
+    notices.push({
+      id: "dash-notice-funding",
+      message: suspended
+        ? "Available funding is omitted because this agent is suspended. Ask a platform administrator to restore it."
+        : "Available funding is omitted because this agent is not active. Ask a platform administrator to activate it.",
+    });
+  } else if (input.missingBranchCap) {
+    notices.push({
+      id: "dash-notice-caps",
+      message: "Branches without a spending cap show an em dash for available to send and assigned cap. A cap limits use of the shared funding and does not set money aside.",
+      href: "/agent/sub-agents",
+      hrefLabel: "Sub-agents",
+    });
+  }
+  return notices;
 }
 
 export function formatDashboardMoney(minor: string | null, currency: string, exponent: number | null): string {

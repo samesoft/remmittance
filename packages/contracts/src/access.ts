@@ -67,6 +67,7 @@ export const principalResponseSchema = z.object({
   authUserId: z.uuid(),
   platformRoles: z.array(z.enum(["PLATFORM_ADMIN", "PLATFORM_FINANCE"])),
   platformCompanyName: z.string().trim().min(1).optional(),
+  mustChangePassword: z.boolean().optional(),
   memberships: z.array(
     z.object({
       id: z.uuid(),

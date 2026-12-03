@@ -135,3 +135,33 @@ test("a missing platform company name stays a label", () => {
   assert.ok(active);
   assert.equal(workspaceDisplayName(active), "Name unavailable");
 });
+
+test("financial controls follow the open workspace", () => {
+  const caller = principal();
+  caller.platformRoles = ["PLATFORM_FINANCE"];
+  caller.memberships = [
+    {
+      id: "membership-main",
+      mainAgentId: "tenant",
+      subAgentId: "branch",
+      businessName: "Harbor Exchange",
+      branchName: "Central Branch",
+      role: "MAIN_ADMIN",
+    },
+  ];
+  const asMainAgent = workspaceForPath(caller, "/desk/controls", "membership-main", "membership-main");
+  assert.ok(asMainAgent);
+  assert.equal(asMainAgent.kind, "main-agent");
+  assert.equal(tasksForWorkspace(asMainAgent).some((task) => task.href === "/desk/controls"), false);
+  assert.equal(workspaceForPath(caller, "/desk/controls", "membership-main", "")?.kind, "main-agent");
+
+  const asFunding = workspaceForPath(caller, "/desk/controls", "membership-main", "platform-finance");
+  assert.ok(asFunding);
+  assert.equal(asFunding.kind, "funding");
+  assert.equal(tasksForWorkspace(asFunding).find((task) => task.href === "/desk/controls")?.label, "Financial controls");
+
+  const financeOnly = principal();
+  financeOnly.platformRoles = ["PLATFORM_FINANCE"];
+  financeOnly.memberships = [];
+  assert.equal(workspaceForPath(financeOnly, "/desk/controls")?.kind, "funding");
+});

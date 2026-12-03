@@ -15,7 +15,7 @@ type AgentRow = {
   countryCode: string;
   locality: string;
   status: string;
-  inviteState: string;
+  signInState: string;
 };
 
 type Phase = "loading" | "ready" | "error" | "denied" | "expired";
@@ -198,7 +198,7 @@ export default function MainAgentsPage() {
         {phase === "ready" && agents.length === 0 ? (
           <EmptyState
             title="No agents yet"
-            description="Create the first main agent to register an agent business and invite its administrator."
+            description="Create the first main agent and give its administrator a temporary password."
           />
         ) : null}
         {phase === "ready" && agents.length > 0 && filtered.length === 0 ? (
@@ -218,12 +218,12 @@ export default function MainAgentsPage() {
               { key: "city", header: "City", priority: "secondary" },
               { key: "country", header: "Country", priority: "secondary" },
               { key: "status", header: "Status" },
-              { key: "invite", header: "Invitation", priority: "secondary" },
+              { key: "invite", header: "Sign-in", priority: "secondary" },
               { key: "view", header: "View" },
             ]}
             rows={filtered.map((agent) => {
               const agentStatus = statusPresentation(agent.status);
-              const invite = invitePresentation(agent.inviteState);
+              const invite = signInPresentation(agent.signInState);
               const place = cityOf(agent).length > 0 ? cityOf(agent) : "Not set";
               return {
                 id: agent.id,
@@ -235,7 +235,7 @@ export default function MainAgentsPage() {
                       <div className="agent-more">
                         <p>City: {place}</p>
                         <p>Country: {countryName(agent.countryCode)}</p>
-                        <p>Invitation: {invite.text}</p>
+                        <p>Sign-in: {invite.text}</p>
                       </div>
                     </div>
                   ),
@@ -319,7 +319,7 @@ function DirectorySkeleton() {
             <th>City</th>
             <th>Country</th>
             <th>Status</th>
-            <th>Invitation</th>
+            <th>Sign-in</th>
             <th>View</th>
           </tr>
         </thead>
@@ -376,18 +376,12 @@ function statusPresentation(status: string): { text: string; tone: "neutral" | "
   return { text: "Unknown", tone: "neutral" };
 }
 
-function invitePresentation(state: string): { text: string; tone: "neutral" | "success" | "warning" | "danger" | "info" } {
-  if (state === "pending") {
-    return { text: "Invitation pending", tone: "warning" };
+function signInPresentation(state: string): { text: string; tone: "neutral" | "success" | "warning" | "danger" | "info" } {
+  if (state === "temporary") {
+    return { text: "Temporary password", tone: "warning" };
   }
-  if (state === "sent") {
-    return { text: "Invitation sent", tone: "info" };
+  if (state === "ready") {
+    return { text: "Ready", tone: "success" };
   }
-  if (state === "failed") {
-    return { text: "Invitation failed", tone: "danger" };
-  }
-  if (state === "accepted") {
-    return { text: "Invitation accepted", tone: "success" };
-  }
-  return { text: "No invitation", tone: "neutral" };
+  return { text: "No sign-in", tone: "neutral" };
 }

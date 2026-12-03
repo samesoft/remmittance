@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import type { ButtonHTMLAttributes, InputHTMLAttributes, KeyboardEvent, ReactNode, SelectHTMLAttributes } from "react";
+import { cloneElement, isValidElement, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactElement, type ReactNode, type Ref, type SelectHTMLAttributes } from "react";
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "quiet";
+  ref?: Ref<HTMLButtonElement>;
 };
 
-export function Button({ variant = "primary", className, type = "button", ...props }: ButtonProps) {
-  return <button type={type} className={join("ui-button", `ui-button-${variant}`, className)} {...props} />;
+export function Button({ variant = "primary", className, type = "button", ref, ...props }: ButtonProps) {
+  return <button ref={ref} type={type} className={join("ui-button", `ui-button-${variant}`, className)} {...props} />;
 }
 
 export function ButtonLink({
@@ -63,19 +64,41 @@ export function FormField({
   label,
   children,
   hint,
+  required = false,
+  optional = false,
+  error,
 }: {
   id: string;
   label: string;
   children: ReactNode;
   hint?: string;
+  required?: boolean;
+  optional?: boolean;
+  error?: string;
 }) {
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = error ? `${id}-error` : undefined;
+  const describedBy = [hintId, errorId].filter((item) => item && item.length > 0).join(" ") || undefined;
   return (
     <div className="ui-field">
-      <label htmlFor={id}>{label}</label>
-      {children}
+      <label htmlFor={id}>
+        {label}
+        {required ? (
+          <span className="ui-required" aria-hidden="true">
+            *
+          </span>
+        ) : null}
+        {optional ? <span className="ui-optional"> (optional)</span> : null}
+      </label>
+      {markControl(children, { id, required, invalid: Boolean(error), describedBy })}
       {hint ? (
-        <p id={`${id}-hint`} className="ui-hint">
+        <p id={hintId} className="ui-hint">
           {hint}
+        </p>
+      ) : null}
+      {error ? (
+        <p id={errorId} className="ui-field-error">
+          {error}
         </p>
       ) : null}
     </div>
@@ -152,7 +175,7 @@ export function DataTable({
   className,
 }: {
   caption: string;
-  columns: Array<{ key: string; header: string; align?: "start" | "end"; priority?: "primary" | "secondary" }>;
+  columns: Array<{ key: string; header: ReactNode; label?: string; align?: "start" | "end"; priority?: "primary" | "secondary" }>;
   rows: Array<{ id: string; cells: Record<string, ReactNode> }>;
   className?: string;
 }) {
@@ -173,7 +196,7 @@ export function DataTable({
           {rows.map((row) => (
             <tr key={row.id}>
               {columns.map((column) => (
-                <td key={column.key} className={columnClass(column)}>
+                <td key={column.key} className={columnClass(column)} data-label={column.label}>
                   {row.cells[column.key]}
                 </td>
               ))}
@@ -239,6 +262,24 @@ export function FormTabs({
       ))}
     </div>
   );
+}
+
+function markControl(
+  children: ReactNode,
+  state: { id: string; required: boolean; invalid: boolean; describedBy?: string },
+): ReactNode {
+  if (!isValidElement(children) || typeof children.type !== "string" || !["input", "select", "textarea"].includes(children.type)) {
+    return children;
+  }
+  const control = children as ReactElement<{ id?: string; required?: boolean; "aria-required"?: boolean; "aria-invalid"?: boolean; "aria-describedby"?: string }>;
+  const described = [control.props["aria-describedby"], state.describedBy].filter((item) => item && item.length > 0).join(" ") || undefined;
+  return cloneElement(control, {
+    id: control.props.id ?? state.id,
+    required: state.required || undefined,
+    "aria-required": state.required || undefined,
+    "aria-invalid": state.invalid || undefined,
+    "aria-describedby": described,
+  });
 }
 
 function columnClass(column: { align?: "start" | "end"; priority?: "primary" | "secondary" }): string | undefined {

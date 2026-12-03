@@ -2,10 +2,10 @@
 
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { clearToken, readToken, saveCachedPrincipal, saveToken, transientApiStatus, type Principal } from "../lib/api";
+import { apiRequest, clearToken, readToken, saveCachedPrincipal, saveToken, transientApiStatus, type Principal } from "../lib/api";
 import { loadCurrentPrincipal, logSessionDiag, resetPrincipalLoad } from "../lib/session-bootstrap";
 import { signInWithPassword, workspaceChoices, type WorkspaceChoice } from "../lib/staff-session";
-import { saveMembershipId } from "../lib/workspace";
+import { saveMembershipId, saveWorkspaceId } from "../lib/workspace";
 import { releaseMark } from "../lib/release";
 import { StaffPortalLayout } from "../ui/staff-portal-layout";
 
@@ -16,6 +16,7 @@ type Phase =
   | { kind: "unavailable" }
   | { kind: "denied" }
   | { kind: "unassigned" }
+  | { kind: "password"; notice: string }
   | { kind: "choose"; choices: WorkspaceChoice[] };
 
 const preview = process.env.NEXT_PUBLIC_ENTRY_PREVIEW === "demo";
@@ -54,6 +55,9 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [nextPassword, setNextPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [needCurrent, setNeedCurrent] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
   // Same first paint on server and client. sessionStorage is read only after mount.
@@ -61,6 +65,7 @@ export default function LoginPage() {
   const bootstrapGeneration = useRef(0);
 
   function openWorkspace(choice: WorkspaceChoice): void {
+    saveWorkspaceId(choice.id);
     if (choice.membershipId) {
       saveMembershipId(choice.membershipId);
     }
@@ -118,6 +123,12 @@ export default function LoginPage() {
       return;
     }
     saveCachedPrincipal(trimmed, load.result.data);
+    if (load.result.data.mustChangePassword) {
+      setNeedCurrent(password.length === 0);
+      setPhase({ kind: "password", notice: "" });
+      return;
+    }
+    setPassword("");
     routePrincipal(load.result.data);
   }
 
@@ -146,13 +157,43 @@ export default function LoginPage() {
     event.preventDefault();
     setPending(true);
     const signedIn = await signInWithPassword(email, password);
-    setPassword("");
     setPending(false);
     if (!signedIn.ok) {
+      setPassword("");
       setPhase(signedIn.reason === "invalid_credentials" ? { kind: "credentials" } : { kind: "unavailable" });
       return;
     }
     await continueWithToken(signedIn.accessToken);
+  }
+
+  async function changePassword(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (nextPassword.length < 8 || nextPassword !== confirmPassword) {
+      setPhase({ kind: "password", notice: "Enter a new password of at least 8 characters, the same way in both fields." });
+      return;
+    }
+    if (needCurrent && password.length === 0) {
+      setPhase({ kind: "password", notice: "Enter the temporary password." });
+      return;
+    }
+    setPending(true);
+    const result = await apiRequest<{ changed: boolean }>("/me/password", readToken(), {
+      method: "POST",
+      body: JSON.stringify({ currentPassword: password, newPassword: nextPassword }),
+    });
+    setPending(false);
+    if (!result.ok) {
+      setPhase({
+        kind: "password",
+        notice: result.error === "current_password" ? "The temporary password is incorrect." : "The password could not be changed.",
+      });
+      return;
+    }
+    setPassword("");
+    setNextPassword("");
+    setConfirmPassword("");
+    setNeedCurrent(false);
+    await continueWithToken(readToken(), { fresh: true });
   }
 
   function signOut(): void {
@@ -160,6 +201,8 @@ export default function LoginPage() {
     clearToken();
     setEmail("");
     setPassword("");
+    setNextPassword("");
+    setConfirmPassword("");
     setPhase({ kind: "form" });
   }
 
@@ -215,6 +258,47 @@ export default function LoginPage() {
         <div className="entry-form">
           <h2>Staff sign-in</h2>
           {phase.kind === "checking" ? <p>Checking the session.</p> : null}
+          {phase.kind === "password" ? (
+            <form onSubmit={changePassword}>
+              <h2>Change your temporary password</h2>
+              <p>This password was set for you. Choose a new one before opening a workspace.</p>
+              {needCurrent ? (
+                <>
+                  <label htmlFor="current-password">Temporary password</label>
+                  <input
+                    id="current-password"
+                    type="password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    autoComplete="current-password"
+                    required
+                  />
+                </>
+              ) : null}
+              <label htmlFor="new-password">New password</label>
+              <input
+                id="new-password"
+                type="password"
+                value={nextPassword}
+                onChange={(event) => setNextPassword(event.target.value)}
+                autoComplete="new-password"
+                required
+              />
+              <label htmlFor="confirm-password">Confirm new password</label>
+              <input
+                id="confirm-password"
+                type="password"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                autoComplete="new-password"
+                required
+              />
+              {phase.notice ? <p className="error">{phase.notice}</p> : null}
+              <button type="submit" disabled={pending}>
+                {pending ? "Saving..." : "Save password"}
+              </button>
+            </form>
+          ) : null}
           {showForm ? (
             <form onSubmit={signIn}>
               <label htmlFor="staff-email">Email or username</label>

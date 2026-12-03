@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { apiRequest, type ApiResult } from "../lib/api";
 import { readCounterTransfer } from "../lib/counter-transfer";
@@ -7,12 +9,16 @@ import {
   capacityText,
   countText,
   dashboardLoadError,
+  displayAmount,
   filterDashboardRows,
   formatDashboardMoney,
   limitingReasonLabel,
+  mainAgentNotices,
+  metricUnavailable,
   principalText,
   refreshedLabel,
   sortDashboardRows,
+  unavailableReason,
   visibleReport,
   type Capacity,
   type DashboardRow,
@@ -91,10 +97,14 @@ type OperatorItem = {
 };
 
 const capacityNote =
-  "Available to send is shared spending capacity for the total debit, including fees. Submission checks funding and compliance again.";
+  "Available to send is shared spending capacity for the total debit, including fees. A branch cap is a ceiling on that shared funding and does not set money aside. Submission checks funding and compliance again.";
+
+const completedSendsDefinition =
+  "Completed sends count the principal after payout. Fees are not included, and a reversal does not reduce this total.";
 
 export function DashboardScreen() {
   const session = useSession();
+  const pathname = usePathname();
   const [membershipId, setMembershipId] = useState("");
   const [loaded, setLoaded] = useState<{ membershipId: string; body: DashboardBody } | null>(null);
   const [error, setError] = useState("");
@@ -142,6 +152,30 @@ export function DashboardScreen() {
 
   const rows = useMemo(() => (body ? displayRows(body) : []), [body]);
   const shown = useMemo(() => sortDashboardRows(filterDashboardRows(rows, query), sortKey), [rows, query, sortKey]);
+  const refresh = () => setRefreshKey((current) => current + 1);
+
+  if (pathname === "/agent") {
+    if (denied) {
+      return <AccessDenied title="Access denied" detail="This workspace cannot open this overview." />;
+    }
+    const loading = !membershipId || (!body && !error);
+    const report = body?.permission === "dashboard.main_agent_report" ? body : null;
+    return (
+      <MainAgentOverview
+        loading={loading}
+        failed={!loading && (!report || !membership || Boolean(error))}
+        businessName={membership?.businessName ?? ""}
+        canPublishSendingRules={session.principal?.platformRoles.includes("PLATFORM_ADMIN") ?? false}
+        body={report}
+        rows={shown}
+        query={query}
+        sortKey={sortKey}
+        onQuery={setQuery}
+        onSort={setSortKey}
+        onRefresh={refresh}
+      />
+    );
+  }
 
   if (!membershipId || (!body && !error && !denied)) {
     return <LoadingState label="Loading the dashboard." />;
@@ -154,7 +188,7 @@ export function DashboardScreen() {
       <ErrorState
         title={dashboardLoadError}
         detail="The dashboard did not load. These figures are not shown as zero."
-        onRetry={() => setRefreshKey((current) => current + 1)}
+        onRetry={refresh}
       />
     );
   }
@@ -180,7 +214,7 @@ export function DashboardScreen() {
           description={descriptionFor(body, membership.businessName, membership.branchName)}
           action={
             <>
-              <Button variant="secondary" onClick={() => setRefreshKey((current) => current + 1)}>
+              <Button variant="secondary" onClick={refresh}>
                 Refresh
               </Button>
               {body.permission === "dashboard.operator_report" ? (
@@ -261,6 +295,281 @@ export function DashboardScreen() {
         />
       )}
     </ListPage>
+  );
+}
+
+function MainAgentOverview({
+  loading,
+  failed,
+  businessName,
+  canPublishSendingRules,
+  body,
+  rows,
+  query,
+  sortKey,
+  onQuery,
+  onSort,
+  onRefresh,
+}: {
+  loading: boolean;
+  failed: boolean;
+  businessName: string;
+  canPublishSendingRules: boolean;
+  body: Extract<DashboardBody, { permission: "dashboard.main_agent_report" }> | null;
+  rows: DashboardRow[];
+  query: string;
+  sortKey: SortKey;
+  onQuery: (value: string) => void;
+  onSort: (value: SortKey) => void;
+  onRefresh: () => void;
+}) {
+  const currency = body?.reporting.currencyCode ?? "";
+  const exponent = body?.reporting.currencyExponent ?? null;
+  const notices = body
+    ? mainAgentNotices({
+        timezoneConfigured: body.reporting.timezoneConfigured,
+        canPublishSendingRules,
+        fundingState: body.summary.availableToSend.state,
+        missingBranchCap: body.rows.items.some((item) => item.assignedCapMinor == null),
+      })
+    : [];
+  const calendarNotice = notices.find((notice) => notice.id === "dash-notice-timezone")?.id;
+  const meta = body
+    ? [
+        body.reporting.currencyCode,
+        body.reporting.timezoneConfigured && body.reporting.timezone ? body.reporting.timezone : "",
+        `Updated ${refreshedLabel(body.reporting.asOf, body.reporting.timezoneConfigured ? body.reporting.timezone : "UTC")}`,
+      ]
+        .filter((part) => part.length > 0)
+        .join(" · ")
+    : "";
+
+  return (
+    <section className="agent-overview">
+      <PageHeader
+        title={businessName ? `${businessName} · Main-agent overview` : "Main-agent overview"}
+        description={meta || undefined}
+        action={
+          body ? (
+            <Button className="dash-refresh" variant="secondary" onClick={onRefresh}>
+              Refresh
+            </Button>
+          ) : null
+        }
+      />
+      {loading ? (
+        <div className="dash-kpis" aria-busy="true" aria-label="Loading the dashboard.">
+          {["Available funding", "Sent today", "Sent this month", "Pending compliance"].map((label) => (
+            <div key={label} className="ui-fact dash-skeleton" />
+          ))}
+        </div>
+      ) : null}
+      {failed ? (
+        <div className="ui-empty" role="alert">
+          <h2>{dashboardLoadError}</h2>
+          <p>The dashboard did not load. These figures are not shown as zero.</p>
+          <Button variant="secondary" onClick={onRefresh}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+      {body && !failed ? (
+        <>
+          {notices.map((notice) => (
+            <p key={notice.id} id={notice.id} className="dash-notice" role="status">
+              {notice.message}
+              {notice.href && notice.hrefLabel ? (
+                <>
+                  {" "}
+                  <Link href={notice.href}>{notice.hrefLabel}</Link>
+                </>
+              ) : null}
+            </p>
+          ))}
+          <div className="dash-kpis">
+            <Kpi
+              label="Available funding"
+              value={displayAmount(body.summary.availableToSend.amountMinor, currency, exponent)}
+              unavailableLabel={unavailableReason(body.summary.availableToSend.limitingReason)}
+              describedBy={notices.some((notice) => notice.id === "dash-notice-funding") ? "dash-notice-funding" : undefined}
+            />
+            <Kpi
+              label="Sent today"
+              value={displayAmount(body.summary.completedSends.today?.principalMinor ?? null, currency, exponent)}
+              unavailableLabel="Reporting period is not available"
+              describedBy={calendarNotice}
+            />
+            <Kpi
+              label="Sent this month"
+              value={displayAmount(body.summary.completedSends.month?.principalMinor ?? null, currency, exponent)}
+              unavailableLabel="Reporting period is not available"
+              describedBy={calendarNotice}
+            />
+            <Kpi label="Pending compliance" value={String(body.pendingComplianceCount)} detail="Transfers waiting for review" />
+          </div>
+          <p className="ui-hint" id="completed-sends-definition">
+            {completedSendsDefinition}
+          </p>
+          <section className="dash-panel" aria-labelledby="my-branches">
+            <div className="dash-panel-bar">
+              <h2 id="my-branches">My branches</h2>
+              <div className="dash-toolbar">
+                <FilterBar id="dashboard-search" label="Search" value={query} onChange={onQuery} placeholder="Name or code" />
+                <label className="ui-field" htmlFor="dashboard-sort">
+                  Sort
+                  <Select id="dashboard-sort" value={sortKey} onChange={(event) => onSort(event.target.value as SortKey)}>
+                    <option value="name">Name</option>
+                    <option value="available">Available to send</option>
+                    <option value="sentToday">Sent today</option>
+                  </Select>
+                </label>
+              </div>
+            </div>
+            {body.rows.items.length === 0 ? (
+              <EmptyState title="No branches" description="This list includes branches with no completed sends. None are assigned here." />
+            ) : rows.length === 0 ? (
+              <EmptyState title="No matches" description="Try another name or code." />
+            ) : (
+              <DataTable
+                className="dash-table"
+                caption="My branches"
+                columns={[
+                  { key: "name", header: "Branch", priority: "primary" },
+                  { key: "status", header: "Status", label: "Status", priority: "primary" },
+                  { key: "cap", header: "Assigned cap", label: "Assigned cap", align: "end", priority: "secondary" },
+                  {
+                    key: "available",
+                    header: <ColumnHelp label="Available to send" text={capacityNote} />,
+                    label: "Available to send",
+                    align: "end",
+                    priority: "primary",
+                  },
+                  { key: "today", header: "Sent today", label: "Sent today", align: "end", priority: "primary" },
+                  { key: "month", header: "Sent this month", label: "Sent this month", align: "end", priority: "secondary" },
+                  { key: "count", header: "Transfers today", label: "Transfers today", align: "end", priority: "secondary" },
+                ]}
+                rows={rows.map((row) => ({
+                  id: row.id,
+                  cells: {
+                    name: (
+                      <div className="dash-branch">
+                        <strong>{row.name}</strong>
+                        {row.code ? <span className="dash-code">{row.code}</span> : null}
+                        <details className="dash-expand">
+                          <summary>More</summary>
+                          <p>Assigned cap: {displayAmount(row.assignedCapMinor, currency, exponent)}</p>
+                          <p>Sent this month: {displayAmount(row.sentMonth?.principalMinor ?? null, currency, exponent)}</p>
+                          <p>Transfers today: {row.sentToday ? String(row.sentToday.count) : metricUnavailable}</p>
+                        </details>
+                      </div>
+                    ),
+                    status: <StatusBadge tone={statusTone(row.status)}>{statusLabel(row.status)}</StatusBadge>,
+                    cap: <Amount minor={row.assignedCapMinor} currency={currency} exponent={exponent} label="No spending cap is assigned" />,
+                    available: (
+                      <Amount
+                        minor={row.available.amountMinor}
+                        currency={currency}
+                        exponent={exponent}
+                        label={unavailableReason(row.available.limitingReason)}
+                      />
+                    ),
+                    today: (
+                      <Amount
+                        minor={row.sentToday?.principalMinor ?? null}
+                        currency={currency}
+                        exponent={exponent}
+                        label="Reporting period is not available"
+                        describedBy={calendarNotice}
+                      />
+                    ),
+                    month: (
+                      <Amount
+                        minor={row.sentMonth?.principalMinor ?? null}
+                        currency={currency}
+                        exponent={exponent}
+                        label="Reporting period is not available"
+                        describedBy={calendarNotice}
+                      />
+                    ),
+                    count: row.sentToday ? (
+                      <span className="dash-num">{row.sentToday.count}</span>
+                    ) : (
+                      <span className="dash-dash" aria-label="Reporting period is not available">
+                        {metricUnavailable}
+                      </span>
+                    ),
+                  },
+                }))}
+              />
+            )}
+          </section>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+function Kpi({
+  label,
+  value,
+  detail,
+  unavailableLabel,
+  describedBy,
+}: {
+  label: string;
+  value: string;
+  detail?: string;
+  unavailableLabel?: string;
+  describedBy?: string;
+}) {
+  const unavailable = value === metricUnavailable;
+  return (
+    <article className="ui-fact">
+      <p>{label}</p>
+      <p
+        className="ui-fact-value"
+        aria-label={unavailable ? unavailableLabel : undefined}
+        aria-describedby={unavailable ? describedBy : undefined}
+      >
+        {value}
+      </p>
+      {detail ? <p className="dash-reason">{detail}</p> : null}
+    </article>
+  );
+}
+
+function Amount({
+  minor,
+  currency,
+  exponent,
+  label,
+  describedBy,
+}: {
+  minor: string | null;
+  currency: string;
+  exponent: number | null;
+  label: string;
+  describedBy?: string;
+}) {
+  if (minor == null) {
+    return (
+      <span className="dash-dash" aria-label={label} aria-describedby={describedBy}>
+        {metricUnavailable}
+      </span>
+    );
+  }
+  return <span className="dash-num">{formatDashboardMoney(minor, currency, exponent)}</span>;
+}
+
+function ColumnHelp({ label, text }: { label: string; text: string }) {
+  return (
+    <span className="dash-col-label">
+      {label}
+      <details className="dash-help">
+        <summary>Help</summary>
+        <p>{text}</p>
+      </details>
+    </span>
   );
 }
 

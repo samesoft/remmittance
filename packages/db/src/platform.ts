@@ -33,10 +33,14 @@ export type RegisterMainAgentInput = {
   postalCode?: string;
   countryCode: string;
   administratorName: string;
-  administratorEmail: string;
+  administratorUsername: string;
+  administratorPassword: string;
 };
 
-export type UpdateMainAgentInput = Omit<RegisterMainAgentInput, "code" | "administratorName" | "administratorEmail">;
+export type UpdateMainAgentInput = Omit<
+  RegisterMainAgentInput,
+  "code" | "administratorName" | "administratorUsername" | "administratorPassword"
+>;
 
 const invitationDays = 7;
 
@@ -63,7 +67,7 @@ export type AgentSummary = {
   countryCode: string;
   locality: string;
   status: "DRAFT" | "ACTIVE" | "SUSPENDED";
-  inviteState: "none" | "pending" | "sent" | "failed" | "accepted";
+  signInState: "none" | "temporary" | "ready";
   fundingLabel: string;
 };
 
@@ -80,9 +84,26 @@ export type AgentDetail = AgentSummary & {
   postalCode: string;
   administrators: Array<{
     name: string;
-    email: string;
+    username: string;
     role: string;
     state: string;
+  }>;
+  deletable: boolean;
+  retainedTransfers: Array<{
+    id: string;
+    reference: string;
+    status: string;
+    amountMinor: string;
+    currencyCode: string;
+    createdAt: string;
+  }>;
+  retainedJournals: Array<{
+    id: string;
+    kind: string;
+    currencyCode: string;
+    postedAt: string;
+    reference: string;
+    amountMinor: string;
   }>;
   subAgents: Array<{
     id: string;
@@ -99,11 +120,14 @@ export type AgentDetail = AgentSummary & {
 
 export type RegistrationReceipt = {
   agent: AgentSummary;
-  invitationId: string;
-  deliveryStatus: string;
   replay: boolean;
-  token: string | null;
-  administratorEmail: string;
+  username: string;
+};
+
+export type TemporaryPasswordInput = {
+  name?: string;
+  username?: string;
+  password: string;
 };
 
 export type InvitationIssue = {
@@ -124,10 +148,16 @@ export type PlatformRepository = {
     registrationKey: string,
     input: RegisterMainAgentInput,
   ): Promise<WriteResult<RegistrationReceipt>>;
+  setTemporaryPassword(
+    actorUserId: string,
+    mainAgentId: string,
+    input: TemporaryPasswordInput,
+  ): Promise<WriteResult<AgentDetail>>;
   recordDelivery(invitationId: string, delivered: boolean): Promise<string>;
   reissueInvitation(mainAgentId: string): Promise<WriteResult<InvitationIssue>>;
   activateAgent(actorUserId: string, mainAgentId: string): Promise<WriteResult<AgentSummary>>;
   suspendAgent(actorUserId: string, mainAgentId: string): Promise<WriteResult<AgentSummary>>;
+  deleteAgent(actorUserId: string, mainAgentId: string): Promise<WriteResult<{ id: string }>>;
   listPlatformUsers(actorUserId: string): Promise<PlatformUser[]>;
   provisionPlatformUser(
     actorUserId: string,
@@ -231,24 +261,16 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
       if (!summary) {
         return null;
       }
-      const [invitations, memberships, branches, audit] = await Promise.all([
-        prisma.staffInvitation.findMany({
-          where: { mainAgentId, membershipRole: { in: ["MAIN_AGENT_ADMIN", "MAIN_ADMIN"] } },
-          orderBy: { createdAt: "desc" },
-          select: {
-            inviteeName: true,
-            email: true,
-            membershipRole: true,
-            status: true,
-            deliveryStatus: true,
-          },
-        }),
+      const [memberships, branches, audit, transfers, journals, transferRows, journalRows] = await Promise.all([
         prisma.membership.findMany({
           where: { mainAgentId, role: { in: ["MAIN_AGENT_ADMIN", "MAIN_ADMIN"] } },
+          orderBy: { createdAt: "asc" },
           select: {
             role: true,
             deactivatedAt: true,
-            appUser: { select: { displayName: true } },
+            appUser: {
+              select: { id: true, authUserId: true, displayName: true, disabledAt: true, mustChangePassword: true },
+            },
           },
         }),
         prisma.subAgent.findMany({
@@ -262,9 +284,53 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
           take: 50,
           select: { id: true, action: true, recordedAt: true },
         }),
+        prisma.remittance.count({ where: { mainAgentId } }),
+        prisma.journalEntry.count({ where: { mainAgentId } }),
+        prisma.remittance.findMany({
+          where: { mainAgentId },
+          orderBy: { createdAt: "desc" },
+          take: 20,
+          select: {
+            id: true,
+            transferReference: true,
+            status: true,
+            totalDebitMinor: true,
+            currencyCode: true,
+            createdAt: true,
+          },
+        }),
+        prisma.journalEntry.findMany({
+          where: { mainAgentId },
+          orderBy: { postedAt: "desc" },
+          take: 20,
+          select: {
+            id: true,
+            kind: true,
+            currencyCode: true,
+            postedAt: true,
+            receipt: { select: { reference: true, amountMinor: true } },
+          },
+        }),
       ]);
       return {
         ...summary,
+        deletable: transfers === 0 && journals === 0,
+        retainedTransfers: transferRows.map((transfer) => ({
+          id: transfer.id,
+          reference: transfer.transferReference,
+          status: transfer.status,
+          amountMinor: transfer.totalDebitMinor.toString(),
+          currencyCode: transfer.currencyCode,
+          createdAt: transfer.createdAt.toISOString(),
+        })),
+        retainedJournals: journalRows.map((entry) => ({
+          id: entry.id,
+          kind: entry.kind,
+          currencyCode: entry.currencyCode,
+          postedAt: entry.postedAt.toISOString(),
+          reference: entry.receipt?.reference ?? "",
+          amountMinor: entry.receipt?.amountMinor.toString() ?? "",
+        })),
         tradingName: row.tradingName ?? "",
         registrationNumber: row.registrationNumber ?? "",
         email: row.email ?? "",
@@ -275,20 +341,7 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
         locality: row.locality ?? "",
         region: row.region ?? "",
         postalCode: row.postalCode ?? "",
-        administrators: [
-          ...invitations.map((invitation) => ({
-            name: invitation.inviteeName ?? "",
-            email: invitation.email,
-            role: invitation.membershipRole ?? "",
-            state: `${invitation.status} · ${invitation.deliveryStatus}`,
-          })),
-          ...memberships.map((membership) => ({
-            name: membership.appUser.displayName,
-            email: "",
-            role: membership.role,
-            state: membership.deactivatedAt ? "DISABLED" : "ACTIVE",
-          })),
-        ],
+        administrators: await administratorRows(prisma, memberships),
         subAgents: branches,
         audit: audit.map((event) => ({
           id: event.id,
@@ -338,7 +391,7 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
             if (existing.registrationHash !== hash) {
               return { status: "conflict" as const };
             }
-            return { status: "ok" as const, value: await receipt(tx, existing, true, null) };
+            return { status: "ok" as const, value: await receipt(tx, existing, true) };
           }
           const company = await tx.platformCompany.findFirst({ select: { id: true } });
           const created = await tx.mainAgent.create({
@@ -364,32 +417,103 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
               registrationHash: hash,
             },
           });
-          const token = randomBytes(32).toString("hex");
-          await tx.staffInvitation.create({
-            data: {
-              email: input.administratorEmail,
-              inviteeName: input.administratorName,
-              membershipRole: "MAIN_AGENT_ADMIN",
-              mainAgentId: created.id,
-              status: "PENDING",
-              expiresAt: new Date(Date.now() + invitationDays * 24 * 60 * 60 * 1000),
-              tokenSha256: createHash("sha256").update(token).digest("hex"),
-              deliveryStatus: "PENDING",
-              invitedById: actorUserId,
+          const rows = await tx.$queryRaw<Array<{ sign_in_username: string }>>`
+            SELECT sign_in_username
+            FROM app.provision_main_agent_admin(
+              ${actorUserId}::uuid,
+              ${created.id}::uuid,
+              ${input.administratorName},
+              ${input.administratorUsername},
+              ${input.administratorPassword}
+            )
+          `;
+          const username = rows[0]?.sign_in_username ?? "";
+          if (!username) {
+            throw new Error("administrator was not created");
+          }
+          return {
+            status: "ok" as const,
+            value: {
+              replay: false,
+              username,
+              agent: summaryFromRow(created, "temporary", false),
             },
-          });
-          return { status: "ok" as const, value: await receipt(tx, created, false, token) };
+          };
         });
       } catch (error) {
+        const mapped = provisionFailure(error);
+        if (mapped) {
+          return mapped;
+        }
         if (!isUnique(error)) {
           throw error;
         }
         const existing = await prisma.mainAgent.findUnique({ where: { registrationKey } });
         if (existing && existing.registrationHash === hash) {
-          return { status: "ok", value: await receipt(prisma, existing, true, null) };
+          return { status: "ok", value: await receipt(prisma, existing, true) };
         }
         return { status: "conflict" };
       }
+    },
+
+    async setTemporaryPassword(actorUserId, mainAgentId, input) {
+      const agent = await prisma.mainAgent.findUnique({ where: { id: mainAgentId }, select: { id: true } });
+      if (!agent) {
+        return { status: "not_found" };
+      }
+      const existing = await prisma.membership.findFirst({
+        where: {
+          mainAgentId,
+          role: { in: ["MAIN_AGENT_ADMIN", "MAIN_ADMIN"] },
+          deactivatedAt: null,
+          appUser: { disabledAt: null },
+        },
+        select: { id: true },
+      });
+      try {
+        if (existing) {
+          await prisma.$queryRaw`
+            SELECT app_user_id
+            FROM app.set_main_agent_temporary_password(
+              ${actorUserId}::uuid,
+              ${mainAgentId}::uuid,
+              ${input.password}
+            )
+          `;
+        } else {
+          const username = input.username?.trim().toLowerCase() ?? "";
+          const invited = await prisma.staffInvitation.findFirst({
+            where: { mainAgentId, membershipRole: { in: ["MAIN_AGENT_ADMIN", "MAIN_ADMIN"] } },
+            orderBy: { createdAt: "desc" },
+            select: { inviteeName: true },
+          });
+          const name = input.name?.trim() || invited?.inviteeName?.trim() || "";
+          if (!username || !name) {
+            return { status: "invalid" };
+          }
+          await prisma.$queryRaw`
+            SELECT app_user_id
+            FROM app.provision_main_agent_admin(
+              ${actorUserId}::uuid,
+              ${mainAgentId}::uuid,
+              ${name},
+              ${username},
+              ${input.password}
+            )
+          `;
+        }
+      } catch (error) {
+        const mapped = provisionFailure(error);
+        if (mapped) {
+          return mapped;
+        }
+        throw error;
+      }
+      const detail = await this.readAgent(mainAgentId);
+      if (!detail) {
+        return { status: "not_found" };
+      }
+      return { status: "ok", value: detail };
     },
 
     async recordDelivery(invitationId, delivered) {
@@ -442,6 +566,27 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
 
     suspendAgent(actorUserId, mainAgentId) {
       return setStatus(prisma, actorUserId, mainAgentId, "SUSPENDED");
+    },
+
+    async deleteAgent(actorUserId, mainAgentId) {
+      try {
+        await prisma.$queryRaw`
+          SELECT (app.delete_unused_main_agent(${actorUserId}::uuid, ${mainAgentId}::uuid) IS NOT NULL) AS deleted
+        `;
+        return { status: "ok" as const, value: { id: mainAgentId } };
+      } catch (error) {
+        const text = databaseErrorText(error);
+        if (/P0002|\bnot_found\b/.test(text)) {
+          return { status: "not_found" as const };
+        }
+        if (/P0001|has_transactions/.test(text)) {
+          return { status: "conflict" as const };
+        }
+        if (/42501|\bforbidden\b/.test(text)) {
+          return { status: "forbidden" as const };
+        }
+        throw error;
+      }
     },
 
     async listPlatformUsers(actorUserId) {
@@ -608,7 +753,7 @@ async function summarize(prisma: PrismaClient, rows: AgentRow[]): Promise<AgentS
   if (ids.length === 0) {
     return [];
   }
-  const [facilities, prepaid, invitations, memberships] = await Promise.all([
+  const [facilities, prepaid, memberships] = await Promise.all([
     prisma.fundingFacility.groupBy({
       by: ["mainAgentId"],
       where: { mainAgentId: { in: ids } },
@@ -623,21 +768,14 @@ async function summarize(prisma: PrismaClient, rows: AgentRow[]): Promise<AgentS
         AND l.main_agent_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
       GROUP BY l.main_agent_id
     `),
-    prisma.staffInvitation.findMany({
-      where: {
-        mainAgentId: { in: ids },
-        membershipRole: { in: ["MAIN_AGENT_ADMIN", "MAIN_ADMIN"] },
-      },
-      orderBy: { createdAt: "desc" },
-      select: { mainAgentId: true, status: true, deliveryStatus: true },
-    }),
     prisma.membership.findMany({
       where: {
         mainAgentId: { in: ids },
         role: { in: ["MAIN_AGENT_ADMIN", "MAIN_ADMIN"] },
         deactivatedAt: null,
+        appUser: { disabledAt: null },
       },
-      select: { mainAgentId: true },
+      select: { mainAgentId: true, appUser: { select: { mustChangePassword: true } } },
     }),
   ]);
   const funded = new Set<string>();
@@ -651,20 +789,13 @@ async function summarize(prisma: PrismaClient, rows: AgentRow[]): Promise<AgentS
       funded.add(row.main_agent_id);
     }
   }
-  const accepted = new Set(memberships.map((row) => row.mainAgentId));
-  return rows.map((row) => {
-    const invitation = invitations.find((item) => item.mainAgentId === row.id);
-    return {
-      id: row.id,
-      code: row.code,
-      legalName: row.legalName ?? row.name,
-      countryCode: row.countryCode ?? "",
-      locality: row.locality ?? "",
-      status: row.status,
-      inviteState: inviteState(invitation, accepted.has(row.id)),
-      fundingLabel: fundingLabel(row.status, funded.has(row.id)),
-    };
-  });
+  return rows.map((row) =>
+    summaryFromRow(
+      row,
+      signInState(memberships.filter((item) => item.mainAgentId === row.id).map((item) => item.appUser.mustChangePassword)),
+      funded.has(row.id),
+    ),
+  );
 }
 
 async function setStatus(
@@ -701,35 +832,78 @@ async function receipt(
   db: PrismaClient | Prisma.TransactionClient,
   agent: AgentRow,
   replay: boolean,
-  token: string | null,
 ): Promise<RegistrationReceipt> {
-  const invitation = await db.staffInvitation.findFirst({
-    where: { mainAgentId: agent.id, status: "PENDING", membershipRole: "MAIN_AGENT_ADMIN" },
-    orderBy: { createdAt: "desc" },
+  const admins = await db.membership.findMany({
+    where: {
+      mainAgentId: agent.id,
+      role: { in: ["MAIN_AGENT_ADMIN", "MAIN_ADMIN"] },
+      deactivatedAt: null,
+      appUser: { disabledAt: null },
+    },
+    orderBy: { createdAt: "asc" },
+    select: { appUser: { select: { authUserId: true, mustChangePassword: true } } },
   });
-  if (!invitation) {
-    throw new Error("pending invitation missing");
+  const authId = admins[0]?.appUser.authUserId;
+  let username = "";
+  if (authId) {
+    const rows = await db.$queryRaw<Array<{ email: string | null }>>`
+      SELECT app.sign_in_email(${authId}::uuid) AS email
+    `;
+    username = (rows[0]?.email ?? "").split("@")[0] ?? "";
   }
   const funded = await db.fundingFacility.count({
     where: { mainAgentId: agent.id, approvedCreditMinor: { gt: 0 } },
   });
   return {
     replay,
-    token,
-    invitationId: invitation.id,
-    deliveryStatus: invitation.deliveryStatus,
-    administratorEmail: invitation.email,
-    agent: {
-      id: agent.id,
-      code: agent.code,
-      legalName: agent.legalName ?? agent.name,
-      countryCode: agent.countryCode ?? "",
-      locality: agent.locality ?? "",
-      status: agent.status,
-      inviteState: inviteState(invitation, false),
-      fundingLabel: fundingLabel(agent.status, funded > 0),
-    },
+    username,
+    agent: summaryFromRow(
+      agent,
+      signInState(admins.map((item) => item.appUser.mustChangePassword)),
+      funded > 0,
+    ),
   };
+}
+
+async function administratorRows(
+  prisma: PrismaClient,
+  memberships: Array<{
+    role: string;
+    deactivatedAt: Date | null;
+    appUser: {
+      id: string;
+      authUserId: string;
+      displayName: string;
+      disabledAt: Date | null;
+      mustChangePassword: boolean;
+    };
+  }>,
+): Promise<AgentDetail["administrators"]> {
+  const emails = await signInEmails(
+    prisma,
+    memberships.map((membership) => membership.appUser.authUserId),
+  );
+  const seen = new Set<string>();
+  const rows: AgentDetail["administrators"] = [];
+  for (const membership of memberships) {
+    if (seen.has(membership.appUser.id)) {
+      continue;
+    }
+    seen.add(membership.appUser.id);
+    const email = emails.get(membership.appUser.authUserId) ?? "";
+    rows.push({
+      name: membership.appUser.displayName,
+      username: email.split("@")[0] ?? "",
+      role: membership.role,
+      state:
+        membership.deactivatedAt || membership.appUser.disabledAt
+          ? "Disabled"
+          : membership.appUser.mustChangePassword
+            ? "Temporary password"
+            : "Ready",
+    });
+  }
+  return rows;
 }
 
 function companyProfile(company: {
@@ -764,23 +938,24 @@ function companyProfile(company: {
   };
 }
 
-function inviteState(
-  invitation: { status: string; deliveryStatus: string } | undefined,
-  acceptedMembership: boolean,
-): AgentSummary["inviteState"] {
-  if (invitation?.status === "PENDING") {
-    if (invitation.deliveryStatus === "FAILED") {
-      return "failed";
-    }
-    if (invitation.deliveryStatus === "SENT") {
-      return "sent";
-    }
-    return "pending";
+function signInState(flags: boolean[]): AgentSummary["signInState"] {
+  if (flags.length === 0) {
+    return "none";
   }
-  if (invitation?.status === "ACCEPTED" || acceptedMembership) {
-    return "accepted";
-  }
-  return "none";
+  return flags.some(Boolean) ? "temporary" : "ready";
+}
+
+function summaryFromRow(agent: AgentRow, state: AgentSummary["signInState"], funded: boolean): AgentSummary {
+  return {
+    id: agent.id,
+    code: agent.code,
+    legalName: agent.legalName ?? agent.name,
+    countryCode: agent.countryCode ?? "",
+    locality: agent.locality ?? "",
+    status: agent.status,
+    signInState: state,
+    fundingLabel: fundingLabel(agent.status, funded),
+  };
 }
 
 function fundingLabel(status: AgentRow["status"], available: boolean): string {
@@ -799,7 +974,8 @@ function blank(value: string | undefined): string | null {
 }
 
 function canonical(value: RegisterMainAgentInput): string {
-  return JSON.stringify(value, Object.keys(value).sort());
+  const { administratorPassword: _password, ...rest } = value;
+  return JSON.stringify(rest, Object.keys(rest).sort());
 }
 
 function money(value: bigint | number | string | null | undefined): bigint {

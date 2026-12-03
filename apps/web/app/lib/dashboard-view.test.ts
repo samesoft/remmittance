@@ -3,8 +3,11 @@ import test from "node:test";
 import {
   capacityText,
   dashboardLoadError,
+  displayAmount,
   filterDashboardRows,
   limitingReasonLabel,
+  mainAgentNotices,
+  metricUnavailable,
   sortDashboardRows,
   visibleReport,
   type Capacity,
@@ -39,6 +42,59 @@ test("shared capacity stays the lesser amount and names the limit", () => {
   assert.equal(limitingReasonLabel("operator_headroom"), "Limited by this operator cap");
   assert.equal(limitingReasonLabel("main_funding").toLowerCase().includes("cash"), false);
   assert.equal(dashboardLoadError, "Unable to load");
+});
+
+test("null amounts stay unavailable and a real zero stays zero", () => {
+  assert.equal(displayAmount(null, "USD", 2), metricUnavailable);
+  assert.equal(displayAmount("0", "USD", 2), "USD 0.00");
+  assert.equal(displayAmount("500", "USD", 2), "USD 5.00");
+});
+
+test("one notice names a shared missing calendar, and a platform admin gets the existing setting", () => {
+  const hidden = mainAgentNotices({
+    timezoneConfigured: false,
+    canPublishSendingRules: false,
+    fundingState: "available",
+    missingBranchCap: false,
+  });
+  assert.equal(hidden.length, 1);
+  assert.equal(hidden[0]?.href, undefined);
+  assert.equal(hidden[0]?.message.includes("platform administrator"), true);
+  const linked = mainAgentNotices({
+    timezoneConfigured: false,
+    canPublishSendingRules: true,
+    fundingState: "zero",
+    missingBranchCap: true,
+  });
+  assert.deepEqual(linked.map((notice) => notice.id), ["dash-notice-timezone", "dash-notice-caps"]);
+  assert.equal(linked[0]?.href, "/platform/settings/sending-rules");
+  assert.equal(linked[1]?.href, "/agent/sub-agents");
+});
+
+test("an inactive agent and a missing cap do not share one invented cause", () => {
+  const inactive = mainAgentNotices({
+    timezoneConfigured: true,
+    canPublishSendingRules: false,
+    fundingState: "inactive",
+    missingBranchCap: true,
+  });
+  assert.equal(inactive.length, 1);
+  assert.equal(inactive[0]?.href, undefined);
+  assert.equal(inactive[0]?.message.includes("not active"), true);
+  const caps = mainAgentNotices({
+    timezoneConfigured: true,
+    canPublishSendingRules: false,
+    fundingState: "available",
+    missingBranchCap: true,
+  });
+  assert.equal(caps[0]?.href, "/agent/sub-agents");
+  const ready = mainAgentNotices({
+    timezoneConfigured: true,
+    canPublishSendingRules: false,
+    fundingState: "zero",
+    missingBranchCap: false,
+  });
+  assert.deepEqual(ready, []);
 });
 
 test("search and sort use branch name, available capacity, and sent today", () => {

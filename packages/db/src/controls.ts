@@ -6,11 +6,13 @@ export type Adjustment = {
   mainAgentId: string;
   kind: "PREPAID_TOPUP" | "CREDIT_REPAYMENT" | "REVERSAL";
   amountMinor: number | null;
+  currencyCode: string | null;
   remittanceId: string | null;
   reference: string | null;
   status: "PROPOSED" | "POSTED" | "REJECTED";
   proposedBy: string;
   decidedBy: string | null;
+  createdAt: string;
 };
 
 export type ReconciliationReport = {

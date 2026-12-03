@@ -46,7 +46,8 @@ const agent = {
   postalCode: "02111",
   countryCode: "US",
   administratorName: "Mina Cole",
-  administratorEmail: "mina@harborlight.example",
+  administratorUsername: "mina.cole",
+  administratorPassword: "TempPass1",
 };
 
 async function sign(authUserId: string): Promise<string> {
@@ -80,6 +81,9 @@ test("platform setup is limited to platform admin", { skip }, async () => {
 
   try {
     await admin.query("TRUNCATE app.platform_companies, app.main_agents, app.app_users CASCADE");
+    await admin.query(
+      `DELETE FROM auth.users WHERE lower(email) = 'mina.cole@staff.remit.local'`,
+    ).catch(() => undefined);
     await admin.query(
       `INSERT INTO app.currencies (code, minor_unit_exponent, is_enabled)
        VALUES ('USD', 2, true)
@@ -167,11 +171,13 @@ test("platform setup is limited to platform admin", { skip }, async () => {
       payload: agent,
     });
     assert.equal(created.statusCode, 201);
-    const createdBody = created.json() as { id: string; status: string; deliveryStatus: string; token?: string };
+    const createdBody = created.json() as { id: string; status: string; signInState: string; username: string; token?: string };
     assert.equal(createdBody.status, "DRAFT");
-    assert.equal(createdBody.deliveryStatus, "FAILED");
+    assert.equal(createdBody.signInState, "temporary");
+    assert.equal(createdBody.username, "mina.cole");
     assert.equal(createdBody.token, undefined);
-    assert.equal(deliveries, 1);
+    assert.equal(JSON.stringify(created.json()).includes("TempPass1"), false);
+    assert.equal(deliveries, 0);
 
     const replay = await app.inject({
       method: "POST",
@@ -181,12 +187,23 @@ test("platform setup is limited to platform admin", { skip }, async () => {
     });
     assert.equal(replay.statusCode, 200);
     assert.equal((replay.json() as { id: string }).id, createdBody.id);
-    assert.equal(deliveries, 1);
+    assert.equal(deliveries, 0);
     const invitations = await admin.query(
       "SELECT count(*)::int AS count FROM app.staff_invitations WHERE main_agent_id = $1",
       [createdBody.id],
     );
-    assert.equal(invitations.rows[0].count, 1);
+    assert.equal(invitations.rows[0].count, 0);
+    const seated = await admin.query(
+      `SELECT m.role::text AS role, u.must_change_password AS must_change,
+              (SELECT count(*)::int FROM app.sub_agent_limits WHERE main_agent_id = m.main_agent_id) AS caps
+       FROM app.memberships m
+       JOIN app.app_users u ON u.id = m.app_user_id
+       WHERE m.main_agent_id = $1`,
+      [createdBody.id],
+    );
+    assert.equal(seated.rows[0]?.role, "MAIN_AGENT_ADMIN");
+    assert.equal(seated.rows[0]?.must_change, true);
+    assert.equal(seated.rows[0]?.caps, 0);
 
     const conflict = await app.inject({
       method: "POST",
@@ -196,19 +213,45 @@ test("platform setup is limited to platform admin", { skip }, async () => {
     });
     assert.equal(conflict.statusCode, 409);
 
-    const resent = await app.inject({
+    const reset = await app.inject({
       method: "POST",
-      url: `/platform/main-agents/${createdBody.id}/invitation`,
+      url: `/platform/main-agents/${createdBody.id}/temporary-password`,
       headers: { authorization: `Bearer ${adminToken}` },
+      payload: { password: "NextTemp1" },
     });
-    assert.equal(resent.statusCode, 200);
-    assert.equal((resent.json() as { deliveryStatus: string }).deliveryStatus, "SENT");
-    assert.equal(deliveries, 2);
-    const invitationsAfterResend = await admin.query(
-      "SELECT count(*)::int AS count FROM app.staff_invitations WHERE main_agent_id = $1",
+    assert.equal(reset.statusCode, 200);
+    assert.equal(JSON.stringify(reset.json()).includes("NextTemp1"), false);
+    assert.equal(deliveries, 0);
+    const authUser = await admin.query<{ auth_user_id: string; app_user_id: string }>(
+      `SELECT u.auth_user_id::text AS auth_user_id, u.id::text AS app_user_id
+       FROM app.app_users u
+       JOIN app.memberships m ON m.app_user_id = u.id
+       WHERE m.main_agent_id = $1`,
       [createdBody.id],
     );
-    assert.equal(invitationsAfterResend.rows[0].count, 1);
+    const adminSession = await sign(authUser.rows[0]?.auth_user_id ?? "");
+    const wrong = await app.inject({
+      method: "POST",
+      url: "/me/password",
+      headers: { authorization: `Bearer ${adminSession}` },
+      payload: { currentPassword: "TempPass1", newPassword: "ChosenPass1" },
+    });
+    assert.equal(wrong.statusCode, 401);
+    const changed = await app.inject({
+      method: "POST",
+      url: "/me/password",
+      headers: { authorization: `Bearer ${adminSession}` },
+      payload: { currentPassword: "NextTemp1", newPassword: "ChosenPass1" },
+    });
+    assert.equal(changed.statusCode, 200);
+    assert.equal(JSON.stringify(changed.json()).includes("ChosenPass1"), false);
+    const me = await app.inject({
+      method: "GET",
+      url: "/me",
+      headers: { authorization: `Bearer ${adminSession}` },
+    });
+    assert.equal(me.statusCode, 200);
+    assert.equal((me.json() as { mustChangePassword?: boolean }).mustChangePassword, undefined);
 
     const activated = await app.inject({
       method: "POST",

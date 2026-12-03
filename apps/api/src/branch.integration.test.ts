@@ -36,7 +36,7 @@ const market = {
   code: "market",
   name: "Market Desk",
   email: "market@example.com",
-  phone: "+15551002000",
+  phone: "+12015550100",
   timezone: "UTC",
   addressLine1: "20 Market Street",
   locality: "Boston",
@@ -44,6 +44,7 @@ const market = {
   copyMainAgentAddress: false,
   administratorName: "Mina Cole",
   administratorEmail: "branch@example.com",
+  sendInvitation: true,
 };
 
 async function sign(authUserId: string): Promise<string> {
@@ -165,6 +166,85 @@ test("branch administration stays inside the selected workspace", { skip }, asyn
     assert.equal(createdBody.invitationStatus, "PENDING · FAILED");
     assert.equal(createdBody.token, undefined);
 
+    const kenyaLocal = await app.inject({
+      method: "POST",
+      url: "/agent/sub-agents",
+      headers: { ...mainHeaders, "idempotency-key": "branch-kenya-local" },
+      payload: { ...market, code: "kenya-local", name: "Kenya Local", phone: "0712 345 678", phoneCountry: "KE", countryCode: "KE", locality: "Nairobi" },
+    });
+    assert.equal(kenyaLocal.statusCode, 201);
+    const kenyaInternational = await app.inject({
+      method: "POST",
+      url: "/agent/sub-agents",
+      headers: { ...mainHeaders, "idempotency-key": "branch-kenya-intl" },
+      payload: { ...market, code: "kenya-intl", name: "Kenya International", phone: "+254712345678", phoneCountry: "US", countryCode: "KE", locality: "Nairobi" },
+    });
+    assert.equal(kenyaInternational.statusCode, 201);
+    const kenyaPhones = await admin.query(
+      "SELECT code, phone FROM app.sub_agents WHERE code IN ('kenya-local', 'kenya-intl') ORDER BY code",
+    );
+    assert.equal(kenyaPhones.rows[0].phone, "+254712345678");
+    assert.equal(kenyaPhones.rows[1].phone, "+254712345678");
+
+    const passwordBranch = await app.inject({
+      method: "POST",
+      url: "/agent/sub-agents",
+      headers: { ...mainHeaders, "idempotency-key": "branch-sign-in-01" },
+      payload: {
+        code: "sign-in",
+        name: "Sign-in Desk",
+        email: "",
+        phone: "+12015550109",
+        timezone: "UTC",
+        addressLine1: "1 Sign Street",
+        locality: "Boston",
+        countryCode: "US",
+        copyMainAgentAddress: false,
+        administratorName: "Sign Admin",
+        administratorUsername: "sign.admin",
+        administratorPassword: "temporary-pass",
+      },
+    });
+    assert.equal(passwordBranch.statusCode, 201, passwordBranch.body);
+    const signedBody = passwordBranch.json() as { id: string; signInState: string; invitationStatus: string };
+    assert.equal(signedBody.signInState, "temporary");
+    assert.equal(signedBody.invitationStatus, "none");
+    assert.equal(passwordBranch.body.includes("temporary-pass"), false);
+    const signedInvites = await admin.query(
+      "SELECT count(*)::int AS count FROM app.staff_invitations WHERE sub_agent_id = $1",
+      [signedBody.id],
+    );
+    assert.equal(signedInvites.rows[0].count, 0);
+    const signedAdmin = await admin.query(
+      `SELECT u.must_change_password, m.role::text AS role
+       FROM app.memberships m
+       JOIN app.app_users u ON u.id = m.app_user_id
+       WHERE m.sub_agent_id = $1`,
+      [signedBody.id],
+    );
+    assert.equal(signedAdmin.rows[0].role, "SUB_AGENT_ADMIN");
+    assert.equal(signedAdmin.rows[0].must_change_password, true);
+    const signedLimits = await admin.query(
+      "SELECT count(*)::int AS count FROM app.sub_agent_limits WHERE sub_agent_id = $1",
+      [signedBody.id],
+    );
+    assert.equal(signedLimits.rows[0].count, 0);
+    const signedEmail = await admin.query("SELECT email FROM app.sub_agents WHERE id = $1", [signedBody.id]);
+    assert.equal(signedEmail.rows[0].email, null);
+
+    const duplicateCode = await app.inject({
+      method: "POST",
+      url: "/agent/sub-agents",
+      headers: { ...mainHeaders, "idempotency-key": "branch-market-taken" },
+      payload: { ...market, name: "Second Market" },
+    });
+    assert.equal(duplicateCode.statusCode, 409);
+    assert.equal((duplicateCode.json() as { field?: string; message?: string }).field, "code");
+    assert.match(
+      (duplicateCode.json() as { message?: string }).message ?? "",
+      /already used under this main agent/,
+    );
+
     const replay = await app.inject({
       method: "POST",
       url: "/agent/sub-agents",
@@ -200,11 +280,12 @@ test("branch administration stays inside the selected workspace", { skip }, asyn
         code: "east",
         name: "East Desk",
         email: "east-desk@example.com",
-        phone: "+15551003000",
+        phone: "+12015550101",
         timezone: "UTC",
         copyMainAgentAddress: true,
         administratorName: "East Admin",
         administratorEmail: "east@example.com",
+        sendInvitation: true,
       },
     });
     assert.equal(copied.statusCode, 201);
@@ -382,7 +463,7 @@ test("branch administration stays inside the selected workspace", { skip }, asyn
         code: "field",
         name: "Field Desk",
         email: "field@example.com",
-        phone: "+15551004000",
+        phone: "+12015550102",
         timezone: "UTC",
         addressLine1: "9 Other Street",
         locality: "Cambridge",
@@ -390,6 +471,7 @@ test("branch administration stays inside the selected workspace", { skip }, asyn
         copyMainAgentAddress: false,
         administratorName: "Amina Ode",
         administratorEmail: "operator@example.com",
+        sendInvitation: true,
       },
     });
     assert.equal(field.statusCode, 201);

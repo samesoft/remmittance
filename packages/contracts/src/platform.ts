@@ -42,13 +42,35 @@ export const registerMainAgentSchema = z.object({
   postalCode: z.string().trim().max(32).optional(),
   countryCode,
   administratorName: line,
-  administratorEmail: email,
+  administratorUsername: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9._-]{1,31}$/),
+  administratorPassword: z.string().min(8).max(72),
 });
 
 export const updateMainAgentSchema = registerMainAgentSchema.omit({
   code: true,
   administratorName: true,
-  administratorEmail: true,
+  administratorUsername: true,
+  administratorPassword: true,
+});
+
+export const mainAgentTemporaryPasswordSchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9._-]{1,31}$/)
+    .optional(),
+  password: z.string().min(8).max(72),
+});
+
+export const changeOwnPasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(72),
+  newPassword: z.string().min(8).max(72),
 });
 
 export type PlatformCompanyInput = z.infer<typeof platformCompanySchema>;

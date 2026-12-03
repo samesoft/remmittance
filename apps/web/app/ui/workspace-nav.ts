@@ -26,7 +26,6 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/agent/legal-profile", label: "Legal profile & documents" },
     { href: "/desk/funding", label: "Funding" },
     { href: "/desk/reconciliation", label: "Reconciliation" },
-    { href: "/desk/controls", label: "Controls" },
     { href: "/desk/organization", label: "Organization" },
   ],
   branch: [
@@ -50,7 +49,7 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/desk/funding", label: "Funding" },
     { href: "/platform/settings/fees", label: "Fees & commissions" },
     { href: "/desk/reconciliation", label: "Reconciliation" },
-    { href: "/desk/controls", label: "Controls" },
+    { href: "/desk/controls", label: "Financial controls" },
   ],
 };
 
@@ -80,7 +79,7 @@ export const menuCatalog: NavTask[] = [
   { href: "/desk/compliance", label: "Compliance" },
   { href: "/desk/funding", label: "Funding" },
   { href: "/desk/reconciliation", label: "Reconciliation" },
-  { href: "/desk/controls", label: "Controls" },
+  { href: "/desk/controls", label: "Financial controls" },
   { href: "/desk/organization", label: "Organization" },
 ];
 
@@ -139,7 +138,12 @@ function ofKind(choices: WorkspaceChoice[], kind: WorkspaceChoice["kind"], membe
   return matches.find((choice) => choice.membershipId === membershipId) ?? matches[0] ?? null;
 }
 
-export function workspaceForPath(principal: Principal, pathname: string, membershipId = ""): WorkspaceChoice | null {
+export function workspaceForPath(
+  principal: Principal,
+  pathname: string,
+  membershipId = "",
+  workspaceId = "",
+): WorkspaceChoice | null {
   const choices = workspaceChoices(principal);
   if (pathname.startsWith("/platform/settings/fees")) {
     return (
@@ -165,7 +169,23 @@ export function workspaceForPath(principal: Principal, pathname: string, members
       ofKind(choices, "branch", membershipId)
     );
   }
-  if (pathname.startsWith("/desk/funding") || pathname.startsWith("/desk/reconciliation") || pathname.startsWith("/desk/controls")) {
+  if (pathname === "/desk/controls" || pathname.startsWith("/desk/controls/")) {
+    const selected = workspaceId ? choices.find((choice) => choice.id === workspaceId) : undefined;
+    if (selected) {
+      return selected;
+    }
+    const selectedMembership = choices.find((choice) => choice.membershipId === membershipId && membershipId !== "");
+    return (
+      selectedMembership ??
+      ofKind(choices, "main-agent", membershipId) ??
+      ofKind(choices, "branch", membershipId) ??
+      ofKind(choices, "operator", membershipId) ??
+      ofKind(choices, "review", membershipId) ??
+      choices.find((choice) => choice.kind === "funding") ??
+      null
+    );
+  }
+  if (pathname.startsWith("/desk/funding") || pathname.startsWith("/desk/reconciliation")) {
     return choices.find((choice) => choice.kind === "funding") ?? ofKind(choices, "main-agent", membershipId);
   }
   if (pathname.startsWith("/desk")) {

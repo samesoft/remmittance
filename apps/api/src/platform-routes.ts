@@ -2,13 +2,14 @@ import {
   createPlatformUserSchema,
   menuRoleSchema,
   platformCompanySchema,
+  mainAgentTemporaryPasswordSchema,
   registerMainAgentSchema,
   setPlatformRoleSchema,
   updateMainAgentSchema,
   updatePlatformSignInSchema,
   updateRoleMenusSchema,
 } from "@remit/contracts";
-import type { PlatformRepository, Principal, RegistrationReceipt } from "@remit/db";
+import type { PlatformRepository, Principal } from "@remit/db";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
 import type { InvitationDelivery } from "./invitation-mail";
@@ -253,10 +254,7 @@ export function registerPlatformRoutes(app: FastifyInstance, options: PlatformRo
       sendWrite(reply, result, 201);
       return;
     }
-    const deliveryStatus = result.value.replay
-      ? result.value.deliveryStatus
-      : await deliver(options, result.value);
-    reply.code(result.value.replay ? 200 : 201).send(publicRegistration(result.value, deliveryStatus));
+    reply.code(result.value.replay ? 200 : 201).send(publicRegistration(result.value));
   });
 
   app.get("/platform/main-agents/:mainAgentId", async (request, reply) => {
@@ -317,7 +315,7 @@ export function registerPlatformRoutes(app: FastifyInstance, options: PlatformRo
     sendWrite(reply, await options.platform.suspendAgent(caller.appUserId, mainAgentId), 200);
   });
 
-  app.post("/platform/main-agents/:mainAgentId/invitation", async (request, reply) => {
+  app.delete("/platform/main-agents/:mainAgentId", async (request, reply) => {
     const caller = await principal(request, reply);
     if (!caller) {
       return;
@@ -327,49 +325,47 @@ export function registerPlatformRoutes(app: FastifyInstance, options: PlatformRo
       reply.code(400).send({ error: "invalid_request" });
       return;
     }
-    const issued = await options.platform.reissueInvitation(mainAgentId);
-    if (issued.status !== "ok") {
-      sendWrite(reply, issued, 200);
+    const result = await options.platform.deleteAgent(caller.appUserId, mainAgentId);
+    if (result.status === "ok") {
+      reply.code(200).send(result.value);
       return;
     }
-    const sent = await options.deliverInvitation({
-      to: issued.value.email,
-      agentName: issued.value.agentName,
-      token: issued.value.token,
-    });
-    const deliveryStatus = await options.platform.recordDelivery(issued.value.invitationId, sent.delivered);
-    const agent = await options.platform.readAgent(mainAgentId);
-    reply.code(200).send({ ...agent, deliveryStatus });
+    if (result.status === "conflict") {
+      reply.code(409).send({ error: "has_transactions" });
+      return;
+    }
+    sendWrite(reply, result, 200);
+  });
+
+  app.post("/platform/main-agents/:mainAgentId/temporary-password", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const mainAgentId = routeId(request.params);
+    const parsed = mainAgentTemporaryPasswordSchema.safeParse(request.body);
+    if (!mainAgentId || !parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    sendWrite(reply, await options.platform.setTemporaryPassword(caller.appUserId, mainAgentId, parsed.data), 200);
   });
 }
 
-async function deliver(
-  options: PlatformRouteOptions,
-  receipt: RegistrationReceipt,
-): Promise<string> {
-  if (!receipt.token) {
-    return receipt.deliveryStatus;
-  }
-  const sent = await options.deliverInvitation({
-    to: receipt.administratorEmail,
-    agentName: receipt.agent.legalName,
-    token: receipt.token,
-  });
-  return options.platform.recordDelivery(receipt.invitationId, sent.delivered);
-}
-
-function publicRegistration(receipt: RegistrationReceipt, deliveryStatus: string) {
+function publicRegistration(receipt: {
+  agent: { id: string; code: string; legalName: string; countryCode: string; status: string; signInState: string; fundingLabel: string };
+  username: string;
+  replay: boolean;
+}) {
   return {
     id: receipt.agent.id,
     code: receipt.agent.code,
     legalName: receipt.agent.legalName,
     countryCode: receipt.agent.countryCode,
     status: receipt.agent.status,
-    inviteState:
-      deliveryStatus === "FAILED" ? "failed" : deliveryStatus === "SENT" ? "sent" : receipt.agent.inviteState,
+    signInState: receipt.agent.signInState,
     fundingLabel: receipt.agent.fundingLabel,
-    invitationId: receipt.invitationId,
-    deliveryStatus,
+    username: receipt.username,
     replay: receipt.replay,
   };
 }

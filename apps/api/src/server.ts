@@ -146,7 +146,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
         "authorization, content-type, idempotency-key, upload-token, x-membership-id, x-intake-token",
       );
       reply.header("Access-Control-Expose-Headers", "x-request-id, x-me-duration-ms, x-membership-duration-ms");
-      reply.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS");
+      reply.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     }
     if (request.method === "OPTIONS") {
       return reply.code(origin ? 204 : 403).send();
@@ -226,6 +226,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       branches: options.branches,
       deliverInvitation: options.deliverInvitation ?? (async () => ({ delivered: false })),
       passwordReset: options.passwordReset,
+      agentLegal: options.agentLegal,
     });
   }
 

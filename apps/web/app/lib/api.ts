@@ -2,6 +2,9 @@ export type ApiFailure = {
   ok: false;
   status: number;
   error: string;
+  field?: string;
+  message?: string;
+  fields?: Record<string, string>;
 };
 
 export type ApiSuccess<T> = {
@@ -17,6 +20,7 @@ export type Principal = {
   authUserId: string;
   platformRoles: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE">;
   platformCompanyName?: string;
+  mustChangePassword?: boolean;
   memberships: Array<{
     id: string;
     mainAgentId: string;
@@ -157,6 +161,19 @@ export function formatMinor(amount: number, currency = "USD"): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount / 100);
 }
 
+function stringMap(value: unknown): Record<string, string> | undefined {
+  if (typeof value !== "object" || value === null) {
+    return undefined;
+  }
+  const fields: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === "string") {
+      fields[key] = item;
+    }
+  }
+  return Object.keys(fields).length > 0 ? fields : undefined;
+}
+
 export async function apiRequest<T>(
   path: string,
   token: string,
@@ -189,11 +206,12 @@ export async function apiRequest<T>(
     }
   }
   if (!response.ok) {
-    const error =
-      typeof data === "object" && data !== null && "error" in data && typeof data.error === "string"
-        ? data.error
-        : "invalid_request";
-    return { ok: false, status: response.status, error };
+    const record = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
+    const error = typeof record.error === "string" ? record.error : "invalid_request";
+    const field = typeof record.field === "string" ? record.field : undefined;
+    const message = typeof record.message === "string" ? record.message : undefined;
+    const fields = stringMap(record.fields);
+    return { ok: false, status: response.status, error, field, message, fields };
   }
   return { ok: true, status: response.status, data: data as T };
 }

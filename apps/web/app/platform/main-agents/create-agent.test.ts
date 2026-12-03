@@ -52,10 +52,22 @@ test("a registration number is required only when the published rule says so", (
   assert.equal(blocked.some((issue) => issue.key === "registrationNumber"), true);
 });
 
-test("the administrator email remains when the country is selected afterwards", () => {
-  const draft = { ...emptyDraft(), administratorEmail: "ada@example.com", countryCode: "KE" };
-  assert.equal(draft.administratorEmail, "ada@example.com");
+test("the administrator username remains when the country is selected afterwards", () => {
+  const draft = { ...emptyDraft(), administratorUsername: "ada", countryCode: "KE" };
+  assert.equal(draft.administratorUsername, "ada");
   const issues = validateCreateAgent(draft, { regionRequired: true, registrationRequired: false });
   assert.equal(issues[0]?.key, "region");
-  assert.equal(issues.some((issue) => issue.key === "administratorEmail"), false);
+  assert.equal(issues.some((issue) => issue.key === "administratorUsername"), false);
+});
+
+test("a temporary password must be confirmed and cannot match the username", () => {
+  const draft = {
+    ...emptyDraft(),
+    administratorUsername: "ada",
+    administratorPassword: "ada",
+    confirmPassword: "other-pass",
+  };
+  const issues = validateCreateAgent(draft, { regionRequired: false, registrationRequired: false });
+  assert.equal(issues.some((issue) => issue.key === "administratorPassword"), true);
+  assert.equal(issues.some((issue) => issue.key === "confirmPassword"), true);
 });

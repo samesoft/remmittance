@@ -19,6 +19,7 @@ export type BranchSummary = {
   name: string;
   status: "DRAFT" | "ACTIVE" | "SUSPENDED";
   invitationStatus: string;
+  signInState: "temporary" | "ready" | "none";
 };
 
 export type StaffRow = {
@@ -86,7 +87,7 @@ export type AcceptedInvitation = {
 export type CreateSubAgentInput = {
   code: string;
   name: string;
-  email: string;
+  email?: string;
   phone: string;
   timezone: string;
   addressLine1?: string;
@@ -97,12 +98,15 @@ export type CreateSubAgentInput = {
   countryCode?: string;
   copyMainAgentAddress: boolean;
   administratorName: string;
-  administratorEmail: string;
+  administratorEmail?: string;
+  administratorUsername?: string;
+  administratorPassword?: string;
+  sendInvitation?: boolean;
 };
 
 export type UpdateSubAgentInput = {
   name: string;
-  email: string;
+  email?: string;
   phone: string;
   timezone: string;
   addressLine1: string;
@@ -185,6 +189,7 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
         orderBy: { createdAt: "desc" },
         select: { subAgentId: true, status: true, deliveryStatus: true },
       });
+      const signIns = await branchSignIns(prisma, mainAgentId);
       return {
         mainAgentName: tenant.legalName ?? tenant.name,
         mainAgentAddress: addressOf(tenant),
@@ -196,6 +201,7 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
           invitationStatus: invitationLabel(
             invitations.find((invitation) => invitation.subAgentId === branch.id),
           ),
+          signInState: signIns.get(branch.id) ?? "none",
         })),
       };
     },
@@ -207,12 +213,14 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
       }
       const staff = await staffRows(prisma, branch.id);
       const invitation = staff.find((row) => row.role === "SUB_AGENT_ADMIN");
+      const signIns = await branchSignIns(prisma, mainAgentId);
       return {
         id: branch.id,
         code: branch.code,
         name: branch.name,
         status: branch.status,
         invitationStatus: invitation?.invitationStatus ?? "none",
+        signInState: signIns.get(branch.id) ?? "none",
         email: branch.email ?? "",
         phone: branch.phone ?? "",
         timezone: branch.timezone ?? "",
@@ -231,9 +239,10 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
               return { status: "conflict" as const };
             }
             const invitation = await pendingAdminInvite(tx, existing.id);
+            const signIns = await branchSignIns(tx, mainAgentId);
             return {
               status: "ok" as const,
-              value: issued(invitation, existing.name, true, null, summary(existing, invitation)),
+              value: issued(invitation, existing.name, true, null, summary(existing, invitation, signIns.get(existing.id) ?? "none")),
             };
           }
           const tenant = await tx.mainAgent.findUnique({ where: { id: mainAgentId } });
@@ -244,13 +253,20 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
           if (copied && (!copied.addressLine1 || !copied.locality || !copied.countryCode)) {
             return { status: "invalid" as const };
           }
+          const taken = await tx.subAgent.findFirst({
+            where: { mainAgentId, code: input.code },
+            select: { id: true },
+          });
+          if (taken) {
+            return { status: "conflict" as const, reason: "code" };
+          }
           const created = await tx.subAgent.create({
             data: {
               mainAgentId,
               code: input.code,
               name: input.name,
               legalName: input.name,
-              email: input.email,
+              email: blank(input.email),
               phone: input.phone,
               timezone: input.timezone,
               addressLine1: blank(copied?.addressLine1 || input.addressLine1),
@@ -265,10 +281,29 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
               registrationHash: hash,
             },
           });
+          if (!input.sendInvitation) {
+            const rows = await tx.$queryRaw<Array<{ sign_in_username: string }>>`
+              SELECT sign_in_username
+              FROM app.provision_branch_admin(
+                ${actorUserId}::uuid,
+                ${created.id}::uuid,
+                ${input.administratorName},
+                ${input.administratorUsername ?? ""},
+                ${input.administratorPassword ?? ""}
+              )
+            `;
+            if (!rows[0]?.sign_in_username) {
+              throw new Error("administrator was not created");
+            }
+            return {
+              status: "ok" as const,
+              value: issued(null, created.name, false, null, summary(created, null, "temporary")),
+            };
+          }
           const token = randomBytes(32).toString("hex");
           const invitation = await tx.staffInvitation.create({
             data: {
-              email: input.administratorEmail,
+              email: input.administratorEmail ?? "",
               inviteeName: input.administratorName,
               membershipRole: "SUB_AGENT_ADMIN",
               mainAgentId,
@@ -286,6 +321,10 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
           };
         });
       } catch (error) {
+        const mapped = provisionFailure(error);
+        if (mapped) {
+          return mapped.status === "conflict" ? { status: "conflict", reason: "username" } : mapped;
+        }
         if (!isUnique(error)) {
           throw error;
         }
@@ -296,12 +335,20 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
           existing.registrationHash === hash
         ) {
           const invitation = await pendingAdminInvite(prisma, existing.id);
+          const signIns = await branchSignIns(prisma, mainAgentId);
           return {
             status: "ok",
-            value: issued(invitation, existing.name, true, null, summary(existing, invitation)),
+            value: issued(invitation, existing.name, true, null, summary(existing, invitation, signIns.get(existing.id) ?? "none")),
           };
         }
-        return { status: "conflict" };
+        if (existing) {
+          return { status: "conflict" };
+        }
+        const taken = await prisma.subAgent.findFirst({
+          where: { mainAgentId, code: input.code },
+          select: { id: true },
+        });
+        return taken ? { status: "conflict", reason: "code" } : { status: "conflict" };
       }
     },
 
@@ -315,7 +362,7 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
         data: {
           name: input.name,
           legalName: input.name,
-          email: input.email,
+          email: blank(input.email),
           phone: input.phone,
           timezone: input.timezone,
           addressLine1: input.addressLine1,
@@ -753,6 +800,7 @@ function issued(
       name: agentName,
       status: "DRAFT",
       invitationStatus: invitationLabel(invitation),
+      signInState: "none",
     },
   };
 }
@@ -760,6 +808,7 @@ function issued(
 function summary(
   branch: { id: string; code: string; name: string; status: "DRAFT" | "ACTIVE" | "SUSPENDED" },
   invitation: { status: string; deliveryStatus: string } | null,
+  signInState: BranchSummary["signInState"] = "none",
 ): BranchSummary {
   return {
     id: branch.id,
@@ -767,7 +816,63 @@ function summary(
     name: branch.name,
     status: branch.status,
     invitationStatus: invitationLabel(invitation),
+    signInState,
   };
+}
+
+async function branchSignIns(
+  db: PrismaClient | Prisma.TransactionClient,
+  mainAgentId: string,
+): Promise<Map<string, "temporary" | "ready">> {
+  const memberships = await db.membership.findMany({
+    where: {
+      mainAgentId,
+      role: { in: ["SUB_AGENT_ADMIN", "BRANCH_ADMIN"] },
+      deactivatedAt: null,
+      appUser: { disabledAt: null },
+    },
+    select: { subAgentId: true, appUser: { select: { mustChangePassword: true } } },
+  });
+  const states = new Map<string, "temporary" | "ready">();
+  for (const membership of memberships) {
+    const next = membership.appUser.mustChangePassword ? "temporary" : "ready";
+    if (states.get(membership.subAgentId) !== "temporary") {
+      states.set(membership.subAgentId, next);
+    }
+  }
+  return states;
+}
+
+function provisionFailure(error: unknown): { status: "forbidden" | "conflict" | "invalid" | "not_found" } | undefined {
+  const parts: string[] = [];
+  const visit = (current: unknown): void => {
+    if (!current || typeof current !== "object" || parts.length > 12) {
+      return;
+    }
+    const record = current as Record<string, unknown>;
+    for (const key of ["code", "message"]) {
+      if (typeof record[key] === "string") {
+        parts.push(record[key]);
+      }
+    }
+    visit(record.meta);
+    visit(record.cause);
+  };
+  visit(error);
+  const text = parts.join("\n");
+  if (/P0002|\bnot_found\b/.test(text)) {
+    return { status: "not_found" };
+  }
+  if (/42501|\bforbidden\b/.test(text)) {
+    return { status: "forbidden" };
+  }
+  if (/23505|\bconflict\b/.test(text)) {
+    return { status: "conflict" };
+  }
+  if (/22023|\binvalid\b/.test(text)) {
+    return { status: "invalid" };
+  }
+  return undefined;
 }
 
 function invitationLabel(

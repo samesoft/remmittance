@@ -37,6 +37,13 @@ export default function ReconciliationPage() {
     <section>
       <h1>Reconciliation</h1>
       <p>Submitted transfers that are still waiting, including provider timeouts. A timeout is not a failure.</p>
+      <details>
+        <summary>Holds and payouts</summary>
+        <p>
+          Reconciliation lists breaks. It does not release a hold or submit a payout. A provider timeout stays
+          unresolved until a callback settles it.
+        </p>
+      </details>
       {error ? <p className="error">{error}</p> : null}
       {!error && items.length === 0 ? <p>No unresolved transfers.</p> : null}
       <ul className="plain">

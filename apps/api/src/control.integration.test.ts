@@ -107,7 +107,10 @@ test("reconciliation, monitoring, and maker-checker", { skip }, async () => {
     assert.equal(proposal.status, "PROPOSED");
     const listed = await app.inject({ method: "GET", url: "/adjustments", headers: auth(checker) });
     assert.equal(listed.statusCode, 200, listed.body);
-    assert.equal((listed.json() as unknown[]).length, 1);
+    const listedRows = listed.json() as Array<{ createdAt?: string; currencyCode?: string | null }>;
+    assert.equal(listedRows.length, 1);
+    assert.equal(typeof listedRows[0]?.createdAt, "string");
+    assert.equal(listedRows[0]?.currencyCode, "USD");
 
     const selfApproval = await app.inject({
       method: "POST",
@@ -162,6 +165,12 @@ test("reconciliation, monitoring, and maker-checker", { skip }, async () => {
       headers: auth(operator),
     });
     assert.equal(denied.statusCode, 403, denied.body);
+    const deniedList = await app.inject({
+      method: "GET",
+      url: "/adjustments",
+      headers: auth(operator),
+    });
+    assert.equal(deniedList.statusCode, 403, deniedList.body);
 
     await admin.query(
       `INSERT INTO app.customer_documents (

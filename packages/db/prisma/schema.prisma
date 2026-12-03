@@ -374,8 +374,9 @@ model SubAgent {
 model AppUser {
   id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   authUserId   String            @unique @map("auth_user_id") @db.Uuid
-  displayName  String            @map("display_name")
-  accessStatus StaffAccessStatus @default(ACTIVE) @map("access_status")
+  displayName        String            @map("display_name")
+  mustChangePassword Boolean           @default(false) @map("must_change_password")
+  accessStatus       StaffAccessStatus @default(ACTIVE) @map("access_status")
   disabledAt   DateTime?         @map("disabled_at") @db.Timestamptz(6)
   createdById  String?           @map("created_by") @db.Uuid
   updatedById  String?           @map("updated_by") @db.Uuid

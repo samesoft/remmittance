@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { apiRequest } from "../lib/api";
-import { canOpenOrganization } from "../lib/staff-session";
+import { canOpenOrganization, workspaceChoices } from "../lib/staff-session";
 import { useSession } from "../lib/session";
-import { readMembershipId, saveMembershipId } from "../lib/workspace";
+import { readMembershipId, readWorkspaceId, saveMembershipId, subscribeWorkspace } from "../lib/workspace";
 
 const roleLabels: Record<string, string> = {
   OPERATOR: "Operator",
@@ -36,6 +36,7 @@ export function DeskShell({ children }: { children: ReactNode }) {
   const session = useSession();
   const memberships = session.principal?.memberships ?? [];
   const [membershipId, setMembershipId] = useState("");
+  const [workspaceId, setWorkspaceId] = useState("");
   const [workplaces, setWorkplaces] = useState<Record<string, Workplace>>({});
   const selected = memberships.find((membership) => membership.id === membershipId);
   const role = selected?.role ?? "";
@@ -51,6 +52,11 @@ export function DeskShell({ children }: { children: ReactNode }) {
     }
     setMembershipId(next);
   }, [session.principal]);
+
+  useEffect(() => {
+    setWorkspaceId(readWorkspaceId());
+    return subscribeWorkspace(() => setWorkspaceId(readWorkspaceId()));
+  }, []);
 
   useEffect(() => {
     if (!session.token || memberships.length === 0) {
@@ -78,8 +84,16 @@ export function DeskShell({ children }: { children: ReactNode }) {
   const workplace = workplaces[membershipId];
   const roleLabel = roleLabels[role] ?? "Signed out";
   const heading = workplace ? `${workplace.branchName} · ${roleLabel}` : roleLabel;
-  const links: ReadonlyArray<readonly [string, string]> =
-    role === "OPERATOR"
+  const fundingWorkspace =
+    session.principal !== null &&
+    workspaceChoices(session.principal).some((choice) => choice.kind === "funding" && choice.id === workspaceId);
+  const links: ReadonlyArray<readonly [string, string]> = fundingWorkspace
+    ? [
+        ["Funding", "/desk/funding"],
+        ["Reconciliation", "/desk/reconciliation"],
+        ["Financial controls", "/desk/controls"],
+      ]
+    : role === "OPERATOR"
       ? operatorLinks
       : role === "DOCUMENT_REVIEWER"
         ? [
@@ -95,7 +109,6 @@ export function DeskShell({ children }: { children: ReactNode }) {
                 ["Users", "/agent/users"],
                 ["Funding", "/desk/funding"],
                 ["Reconciliation", "/desk/reconciliation"],
-                ["Controls", "/desk/controls"],
                 ...(canOpenOrganization(session.principal) ? [["Organization", "/desk/organization"] as const] : []),
               ]
             : session.principal?.platformRoles.includes("PLATFORM_ADMIN")
@@ -104,7 +117,7 @@ export function DeskShell({ children }: { children: ReactNode }) {
                 ? [
                     ["Funding", "/desk/funding"],
                     ["Reconciliation", "/desk/reconciliation"],
-                    ["Controls", "/desk/controls"],
+                    ["Financial controls", "/desk/controls"],
                   ]
                 : [];
 

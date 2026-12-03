@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { apiRequest } from "../../../lib/api";
+import { apiRequest, formatMinor } from "../../../lib/api";
 import { countryOptions } from "../../../lib/countries";
 import { useSession } from "../../../lib/session";
 import { Button, EmptyState, FormField, FormTabs, InlineAlert, PageHeader, Select, StatusBadge } from "../../../ui/components";
@@ -28,10 +28,26 @@ type AgentDetail = {
   postalCode: string;
   countryCode: string;
   status: string;
-  inviteState: string;
+  signInState: string;
   fundingLabel: string;
-  deliveryStatus?: string;
-  administrators: Array<{ name: string; email: string; role: string; state: string }>;
+  deletable: boolean;
+  retainedTransfers: Array<{
+    id: string;
+    reference: string;
+    status: string;
+    amountMinor: string;
+    currencyCode: string;
+    createdAt: string;
+  }>;
+  retainedJournals: Array<{
+    id: string;
+    kind: string;
+    currencyCode: string;
+    postedAt: string;
+    reference: string;
+    amountMinor: string;
+  }>;
+  administrators: Array<{ name: string; username: string; role: string; state: string }>;
   subAgents: Array<{ id: string; code: string; name: string; status: string }>;
   audit: Array<{ id: string; action: string; recordedAt: string }>;
 };
@@ -40,6 +56,7 @@ const tabs = ["Overview", "Legal profile & documents", "Administrators", "Sub-Ag
 
 export default function MainAgentDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const session = useSession();
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   const [tab, setTab] = useState<(typeof tabs)[number]>("Overview");
@@ -48,6 +65,7 @@ export default function MainAgentDetailPage() {
   const [pending, setPending] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
+  const [access, setAccess] = useState({ name: "", username: "", password: "", confirm: "" });
   const countries = useMemo(() => countryOptions(), []);
 
   async function load(): Promise<void> {
@@ -76,6 +94,28 @@ export default function MainAgentDetailPage() {
       setTab("Legal profile & documents");
     }
   }, []);
+
+  async function removeAgent(): Promise<void> {
+    if (!agent) {
+      return;
+    }
+    if (!window.confirm(`Delete ${agent.legalName}? It has no transfers, so the record and its sign-in will be removed.`)) {
+      return;
+    }
+    setPending(true);
+    setError("");
+    const result = await apiRequest<{ id: string }>(`/platform/main-agents/${agent.id}`, session.token, { method: "DELETE" });
+    setPending(false);
+    if (!result.ok) {
+      setError(
+        result.status === 409
+          ? "This agent has a transfer or a posted funding entry and cannot be deleted."
+          : "The agent could not be deleted.",
+      );
+      return;
+    }
+    router.push("/platform/main-agents");
+  }
 
   async function post(path: string): Promise<void> {
     setPending(true);
@@ -135,7 +175,48 @@ export default function MainAgentDetailPage() {
     setEditing(false);
   }
 
-  const failed = agent?.administrators.some((person) => person.state.includes("FAILED")) === true;
+  const hasAdministrator = (agent?.administrators.length ?? 0) > 0;
+
+  async function saveAccess(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!agent) {
+      return;
+    }
+    if (access.password.length < 8 || access.password !== access.confirm) {
+      setError("Enter a temporary password of at least 8 characters, the same way in both fields.");
+      return;
+    }
+    const username = access.username.trim().toLowerCase();
+    if (!hasAdministrator && !/^[a-z0-9][a-z0-9._-]{1,31}$/.test(username)) {
+      setError("Enter a username using letters, numbers, and . _ -.");
+      return;
+    }
+    if (!hasAdministrator && access.name.trim().length === 0) {
+      setError("Enter the administrator name.");
+      return;
+    }
+    if (access.password.toLowerCase() === username && !hasAdministrator) {
+      setError("The temporary password cannot match the username.");
+      return;
+    }
+    setPending(true);
+    setError("");
+    const result = await apiRequest<AgentDetail>(`/platform/main-agents/${agent.id}/temporary-password`, session.token, {
+      method: "POST",
+      body: JSON.stringify(
+        hasAdministrator
+          ? { password: access.password }
+          : { name: access.name.trim(), username, password: access.password },
+      ),
+    });
+    setPending(false);
+    if (!result.ok) {
+      setError(result.status === 409 ? "That username is already in use." : "The temporary password could not be saved.");
+      return;
+    }
+    setAccess({ name: "", username: "", password: "", confirm: "" });
+    setAgent(result.data);
+  }
 
   return (
     <DetailPage
@@ -254,24 +335,48 @@ export default function MainAgentDetailPage() {
                 Suspend
               </Button>
             )}
+            {agent.deletable ? (
+              <Button variant="secondary" disabled={pending} onClick={() => void removeAgent()}>
+                Delete
+              </Button>
+            ) : null}
           </div>
+          {agent.deletable ? null : <RetainedActivity agent={agent} />}
         </div>
       ) : null}
       {agent && tab === "Administrators" ? (
         <div>
-          {agent.administrators.length === 0 ? <EmptyState title="No administrator invitation yet" description="Resend an invitation when a delivery is still pending or failed." /> : null}
+          {agent.administrators.length === 0 ? (
+            <EmptyState title="No sign-in yet" description="Create a username and a temporary password. Nothing is emailed." />
+          ) : null}
           <ul className="plain">
             {agent.administrators.map((person) => (
-              <li key={`${person.email}-${person.role}-${person.state}`}>
-                {person.name || "Administrator"} · {person.email} · {person.role} · {person.state}
+              <li key={`${person.username}-${person.role}`}>
+                {person.name || "Administrator"} · {person.username} · {person.role} · {person.state}
               </li>
             ))}
           </ul>
-          {failed || agent.inviteState === "failed" || agent.inviteState === "pending" ? (
-            <Button disabled={pending} onClick={() => void post(`/platform/main-agents/${agent.id}/invitation`)}>
-              Resend invitation
+          <form onSubmit={(event) => void saveAccess(event)}>
+            {hasAdministrator ? null : (
+              <>
+                <FormField id="access-name" label="Administrator name">
+                  <input id="access-name" value={access.name} onChange={(event) => setAccess({ ...access, name: event.target.value })} autoComplete="name" />
+                </FormField>
+                <FormField id="access-username" label="Username">
+                  <input id="access-username" value={access.username} onChange={(event) => setAccess({ ...access, username: event.target.value.toLowerCase() })} autoComplete="off" />
+                </FormField>
+              </>
+            )}
+            <FormField id="access-password" label="Temporary password">
+              <input id="access-password" type="password" value={access.password} onChange={(event) => setAccess({ ...access, password: event.target.value })} autoComplete="new-password" />
+            </FormField>
+            <FormField id="access-confirm" label="Confirm temporary password">
+              <input id="access-confirm" type="password" value={access.confirm} onChange={(event) => setAccess({ ...access, confirm: event.target.value })} autoComplete="new-password" />
+            </FormField>
+            <Button disabled={pending} type="submit">
+              {hasAdministrator ? "Set a new temporary password" : "Create sign-in"}
             </Button>
-          ) : null}
+          </form>
         </div>
       ) : null}
       {agent && tab === "Sub-Agents" ? (
@@ -304,6 +409,42 @@ export default function MainAgentDetailPage() {
         </ul>
       ) : null}
     </DetailPage>
+  );
+}
+
+const journalLabels: Record<string, string> = {
+  PREPAID_TOPUP: "Prepaid top-up",
+  TRANSFER_DEBIT: "Transfer debit",
+  CREDIT_DRAW: "Credit draw",
+  CREDIT_REPAYMENT: "Credit repayment",
+  HOLD_PLACE: "Hold",
+  HOLD_RELEASE: "Hold release",
+  FEE: "Fee",
+  REVERSAL: "Reversal",
+};
+
+function RetainedActivity({ agent }: { agent: AgentDetail }) {
+  const transfers = agent.retainedTransfers ?? [];
+  const journals = agent.retainedJournals ?? [];
+  return (
+    <div>
+      <p>These records are on this agent, so it stays.</p>
+      <ul className="plain">
+        {transfers.map((transfer) => (
+          <li key={transfer.id}>
+            Transfer {transfer.reference} · {transfer.status} · {formatMinor(Number(transfer.amountMinor), transfer.currencyCode)} ·{" "}
+            {transfer.createdAt.slice(0, 10)}
+          </li>
+        ))}
+        {journals.map((entry) => (
+          <li key={entry.id}>
+            {journalLabels[entry.kind] ?? entry.kind}
+            {entry.reference ? ` ${entry.reference}` : ""} · {entry.currencyCode}
+            {entry.amountMinor ? ` · ${formatMinor(Number(entry.amountMinor), entry.currencyCode)}` : ""} · {entry.postedAt.slice(0, 10)}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

@@ -156,7 +156,7 @@ export default function SubAgentDetailPage() {
           </label>
           <label>
             Business email
-            <input value={branch.email} onChange={(event) => setBranch({ ...branch, email: event.target.value })} required />
+            <input value={branch.email} onChange={(event) => setBranch({ ...branch, email: event.target.value })} />
           </label>
           <label>
             Phone
@@ -171,7 +171,7 @@ export default function SubAgentDetailPage() {
             <input value={branch.addressLine1} onChange={(event) => setBranch({ ...branch, addressLine1: event.target.value })} required />
           </label>
           <label>
-            Locality
+            City
             <input value={branch.locality} onChange={(event) => setBranch({ ...branch, locality: event.target.value })} required />
           </label>
           <label>

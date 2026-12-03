@@ -1,12 +1,16 @@
 import {
   acceptInvitationSchema,
+  branchCreateFieldErrors,
+  branchRegionIssue,
   createBranchUserSchema,
   createSubAgentSchema,
+  outletCreateContext,
   updateBranchUserSchema,
   updateSubAgentSchema,
   updateTenantUserSchema,
+  type PublishedRequirementVersion,
 } from "@remit/contracts";
-import type { BranchAdminRepository, IssuedInvitation, Principal, StaffScope } from "@remit/db";
+import type { AgentLegalRepository, BranchAdminRepository, IssuedInvitation, Principal, StaffScope } from "@remit/db";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
 import type { ConfirmedIdentity } from "./identity";
@@ -19,6 +23,7 @@ type BranchRouteOptions = {
   branches: BranchAdminRepository;
   deliverInvitation: InvitationDelivery;
   passwordReset?: PasswordReset;
+  agentLegal?: AgentLegalRepository;
 };
 
 const mainAdminRoles = ["MAIN_ADMIN", "MAIN_AGENT_ADMIN"] as const;
@@ -59,7 +64,7 @@ export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteO
     return selected;
   }
 
-  function sendWrite(reply: Reply, result: { status: string; value?: unknown }, successCode: number): void {
+  function sendWrite(reply: Reply, result: { status: string; value?: unknown; reason?: string }, successCode: number): void {
     if (result.status === "ok") {
       reply.code(successCode).send(publicInvitation(result.value));
       return;
@@ -105,6 +110,31 @@ export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteO
     reply.code(listed ? 200 : 404).send(listed ?? { error: "not_found" });
   });
 
+  app.get("/agent/sub-agents/outlet-requirements", async (request, reply) => {
+    const principal = await caller(request, reply);
+    if (!principal) {
+      return;
+    }
+    const selected = membership(principal, request.headers["x-membership-id"], mainAdminRoles);
+    if (selected === "missing") {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (selected === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    if (!options.agentLegal) {
+      reply.code(404).send({ error: "not_found" });
+      return;
+    }
+    const query = request.query as { country?: unknown; region?: unknown };
+    const country = typeof query.country === "string" ? query.country : "";
+    const region = typeof query.region === "string" ? query.region : "";
+    const versions = await publishedOutletVersions(options.agentLegal);
+    reply.code(200).send(outletCreateContext(versions, country, region));
+  });
+
   app.post("/agent/sub-agents", async (request, reply) => {
     const principal = await caller(request, reply);
     if (!principal) {
@@ -113,13 +143,29 @@ export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteO
     const selected = membership(principal, request.headers["x-membership-id"], mainAdminRoles);
     const key = idempotencyKey(request.headers["idempotency-key"]);
     const parsed = createSubAgentSchema.safeParse(request.body);
-    if (selected === "missing" || !key || !parsed.success) {
+    if (selected === "missing" || !key) {
       reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (!parsed.success) {
+      const body = recordOf(request.body);
+      reply.code(400).send({ error: "invalid_request", fields: branchCreateFieldErrors(parsed.error.issues, body) });
       return;
     }
     if (selected === "forbidden") {
       reply.code(403).send({ error: "forbidden" });
       return;
+    }
+    if (options.agentLegal) {
+      const listed = parsed.data.copyMainAgentAddress ? await options.branches.listBranches(selected.mainAgentId) : null;
+      const country = parsed.data.copyMainAgentAddress ? listed?.mainAgentAddress.countryCode ?? "" : parsed.data.countryCode ?? "";
+      const region = parsed.data.copyMainAgentAddress ? listed?.mainAgentAddress.region ?? "" : parsed.data.region ?? "";
+      const versions = await publishedOutletVersions(options.agentLegal);
+      const issue = branchRegionIssue(region, outletCreateContext(versions, country, region).publishedRegions);
+      if (issue) {
+        reply.code(400).send({ error: "invalid_request", fields: { region: issue } });
+        return;
+      }
     }
     const result = await options.branches.createBranch(
       principal.appUserId,
@@ -128,7 +174,32 @@ export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteO
       parsed.data,
     );
     if (result.status !== "ok") {
+      if (result.status === "conflict" && result.reason === "code") {
+        reply.code(409).send({
+          error: "conflict",
+          field: "code",
+          message: "This branch code is already used under this main agent.",
+        });
+        return;
+      }
+      if (result.status === "conflict" && result.reason === "username") {
+        reply.code(409).send({
+          error: "conflict",
+          field: "administratorUsername",
+          message: "This username is already in use.",
+        });
+        return;
+      }
       sendWrite(reply, result, 201);
+      return;
+    }
+    if (!result.value.token) {
+      reply.code(result.value.replay ? 200 : 201).send({
+        ...result.value.branch,
+        invitationStatus: result.value.branch.invitationStatus,
+        signInState: result.value.branch.signInState,
+        replay: result.value.replay,
+      });
       return;
     }
     const deliveryStatus = await deliver(options, result.value);
@@ -586,3 +657,24 @@ function routeId(params: unknown, key: string): string | undefined {
 }
 
 type Reply = { code: (status: number) => { send: (body: unknown) => unknown } };
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+async function publishedOutletVersions(agentLegal: AgentLegalRepository): Promise<PublishedRequirementVersion[]> {
+  const rows = await agentLegal.listRequirements();
+  return rows
+    .filter((row) => row.status === "PUBLISHED")
+    .map((row) => ({
+      id: row.id,
+      versionNumber: row.versionNumber,
+      countryCode: row.jurisdictionCountry,
+      region: row.jurisdictionRegion,
+      basis: row.jurisdictionBasis,
+      entityType: row.entityType,
+      legalRelationship: row.legalRelationship,
+      noDocumentsRequired: row.noDocumentsRequired,
+      items: row.preview.items,
+    }));
+}

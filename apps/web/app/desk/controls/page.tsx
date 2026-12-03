@@ -3,118 +3,218 @@
 import { useEffect, useState } from "react";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import * as workspace from "../../lib/workspace";
+import { Button, ButtonLink, DataTable, InlineAlert, PageHeader, StatusBadge } from "../../ui/components";
+import { workspaceForPath } from "../../ui/workspace-nav";
+import { adjustmentAmountText, adjustmentDateText, adjustmentKindLabel, adjustmentStatusLabel, reviewActions } from "./records";
 
-type Report = { findingCount: number; findings: Array<{ check: string; entityId: string }> };
-type Signals = {
-  stuckHolds: string[];
-  failedScans: string[];
-  pendingScans: string[];
-  outboxFailures: string[];
-  stuckOutbox: string[];
-  unresolvedSubmissions: string[];
-};
 type Adjustment = {
   id: string;
   kind: string;
+  amountMinor: number | string | null;
+  currencyCode?: string | null;
+  reference: string | null;
   status: string;
-  amountMinor: number | null;
   proposedBy: string;
+  createdAt?: string | null;
 };
+
+type Load = { phase: "idle" } | { phase: "loading" } | { phase: "ready"; rows: Adjustment[] } | { phase: "error" };
 
 export default function ControlsPage() {
   const session = useSession();
-  const finance = session.principal?.platformRoles.includes("PLATFORM_FINANCE") === true;
-  const [report, setReport] = useState<Report | null>(null);
-  const [signals, setSignals] = useState<Signals | null>(null);
-  const [adjustments, setAdjustments] = useState<Adjustment[]>([]);
-  const [error, setError] = useState("");
-
-  async function load() {
-    if (!session.token || !finance) {
-      return;
-    }
-    const [books, monitor, proposed] = await Promise.all([
-      apiRequest<Report>("/reconciliation/books", session.token),
-      apiRequest<Signals>("/monitoring/signals", session.token),
-      apiRequest<Adjustment[]>("/adjustments", session.token),
-    ]);
-    if (!books.ok) {
-      setError(books.error);
-      return;
-    }
-    if (!monitor.ok) {
-      setError(monitor.error);
-      return;
-    }
-    if (!proposed.ok) {
-      setError(proposed.error);
-      return;
-    }
-    setReport(books.data);
-    setSignals(monitor.data);
-    setAdjustments(proposed.data);
-    setError("");
-  }
+  const [stored, setStored] = useState({ workspaceId: "", membershipId: "", ready: false });
+  const [load, setLoad] = useState<Load>({ phase: "idle" });
+  const [actionError, setActionError] = useState("");
+  const [pendingId, setPendingId] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    void load();
-  }, [session.token, finance]);
+    const sync = () =>
+      setStored({
+        workspaceId: typeof window === "undefined" ? "" : window.sessionStorage.getItem("remit.workspaceId") ?? "",
+        membershipId: workspace.readMembershipId(),
+        ready: true,
+      });
+    sync();
+    const stopWorkspace = typeof workspace.subscribeWorkspace === "function" ? workspace.subscribeWorkspace(sync) : () => undefined;
+    const stopMembership = workspace.subscribeMembership(sync);
+    return () => {
+      stopWorkspace();
+      stopMembership();
+    };
+  }, []);
 
-  async function decide(id: string, decision: "approval" | "rejection") {
-    const result = await apiRequest(`/adjustments/${id}/${decision}`, session.token, { method: "POST" });
-    if (!result.ok) {
-      setError(result.error);
+  const principal = session.principal;
+  const active = principal ? workspaceForPath(principal, "/desk/controls", stored.membershipId, stored.workspaceId) : null;
+  const financeWorkspace = active?.kind === "funding";
+
+  useEffect(() => {
+    if (!stored.ready || !financeWorkspace || !session.token) {
       return;
     }
-    await load();
+    let cancel = false;
+    setLoad({ phase: "loading" });
+    setActionError("");
+    void apiRequest<Adjustment[]>("/adjustments", session.token).then((result) => {
+      if (cancel) {
+        return;
+      }
+      if (!result.ok || !Array.isArray(result.data)) {
+        setLoad({ phase: "error" });
+        return;
+      }
+      setLoad({ phase: "ready", rows: result.data });
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [stored.ready, financeWorkspace, session.token, refreshKey]);
+
+  async function decide(id: string, decision: "approval" | "rejection") {
+    const row = load.phase === "ready" ? load.rows.find((item) => item.id === id) : undefined;
+    const actions = row && principal ? reviewActions(row, principal.appUserId) : { approve: false, reject: false };
+    if (!row || (decision === "approval" && !actions.approve) || (decision === "rejection" && !actions.reject)) {
+      return;
+    }
+    setPendingId(id);
+    setActionError("");
+    const result = await apiRequest(`/adjustments/${id}/${decision}`, session.token, { method: "POST" });
+    setPendingId("");
+    if (!result.ok) {
+      setActionError(
+        result.status === 403
+          ? "A different finance user has to review this adjustment."
+          : "The adjustment could not be updated.",
+      );
+      return;
+    }
+    setRefreshKey((current) => current + 1);
   }
 
+  if (!stored.ready || !principal) {
+    return (
+      <section className="agent-overview financial-controls">
+        <p className="ui-loading" role="status">
+          Loading.
+        </p>
+      </section>
+    );
+  }
+
+  if (!financeWorkspace) {
+    return (
+      <section className="agent-overview financial-controls">
+        <div className="dash-panel control-denied">
+          <h1>This workspace cannot open financial controls.</h1>
+          <ButtonLink href={active?.href ?? "/agent"} variant="secondary">
+            Back to overview
+          </ButtonLink>
+        </div>
+      </section>
+    );
+  }
+
+  const rows = load.phase === "ready" ? load.rows : [];
+  const actorId = principal.appUserId;
+  const showDate = rows.some((row) => Boolean(row.createdAt));
+  const showReview = rows.some((row) => {
+    const actions = reviewActions(row, actorId);
+    return actions.approve || actions.reject;
+  });
+  const columns = [
+    ...(showDate ? [{ key: "date", header: "Date", label: "Date" }] : []),
+    { key: "reference", header: "Reference", label: "Reference" },
+    { key: "type", header: "Adjustment type", label: "Adjustment type" },
+    { key: "amount", header: "Amount", label: "Amount", align: "end" as const },
+    { key: "status", header: "Status", label: "Status" },
+    ...(showReview ? [{ key: "review", header: "Review", label: "Review" }] : []),
+  ];
+
   return (
-    <section>
-      <h1>Controls</h1>
-      <p>
-        Reconciliation lists breaks. It does not release a hold or submit a payout. A provider timeout stays
-        unresolved until a callback settles it.
-      </p>
-      {finance ? null : <p>These checks are limited to platform finance.</p>}
-      {error ? <p className="error">{error}</p> : null}
-      {report ? <p>{report.findingCount} reconciliation finding{report.findingCount === 1 ? "" : "s"}.</p> : null}
-      <ul className="plain">
-        {report?.findings.map((finding) => (
-          <li key={`${finding.check}-${finding.entityId}`}>
-            {finding.check} · {finding.entityId}
-          </li>
-        ))}
-      </ul>
-      {signals ? (
-        <ul className="plain">
-          <li>Stuck holds: {signals.stuckHolds.length}</li>
-          <li>Failed scans: {signals.failedScans.length}</li>
-          <li>Pending scans: {signals.pendingScans.length}</li>
-          <li>Outbox failures: {signals.outboxFailures.length}</li>
-          <li>Stuck outbox: {signals.stuckOutbox.length}</li>
-          <li>Unresolved submissions: {signals.unresolvedSubmissions.length}</li>
-        </ul>
-      ) : null}
-      <h2>Adjustments</h2>
-      <ul className="plain">
-        {adjustments.map((adjustment) => (
-          <li key={adjustment.id}>
-            {adjustment.kind} · {adjustment.amountMinor ?? "—"} · {adjustment.status}
-            {adjustment.status === "PROPOSED" && adjustment.proposedBy !== session.principal?.appUserId ? (
-              <span>
-                {" "}
-                <button type="button" onClick={() => void decide(adjustment.id, "approval")}>
-                  Approve
-                </button>
-                <button type="button" onClick={() => void decide(adjustment.id, "rejection")}>
-                  Reject
-                </button>
-              </span>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+    <section className="agent-overview financial-controls">
+      <PageHeader
+        title="Financial controls"
+        description="A different finance user approves a proposal before it posts."
+      />
+      <section className="dash-panel" aria-labelledby="adjustment-records" aria-busy={load.phase === "loading" || load.phase === "idle"}>
+        <div className="dash-panel-bar">
+          <h2 id="adjustment-records">Adjustment records</h2>
+        </div>
+        {actionError ? <InlineAlert tone="danger">{actionError}</InlineAlert> : null}
+        {load.phase === "loading" || load.phase === "idle" ? (
+          <p className="ui-loading" role="status">
+            Loading adjustment records.
+          </p>
+        ) : null}
+        {load.phase === "error" ? (
+          <div className="control-error">
+            <InlineAlert tone="danger">The adjustment list could not be loaded.</InlineAlert>
+            <Button variant="secondary" onClick={() => setRefreshKey((current) => current + 1)}>
+              Retry
+            </Button>
+          </div>
+        ) : null}
+        {load.phase === "ready" && rows.length === 0 ? <p>No adjustments.</p> : null}
+        {load.phase === "ready" && rows.length > 0 ? (
+          <DataTable
+            caption="Adjustment records"
+            columns={columns}
+            rows={rows.map((row) => {
+              const actions = reviewActions(row, actorId);
+              return {
+                id: row.id,
+                cells: {
+                  date: adjustmentDateText(row.createdAt),
+                  reference: row.reference?.trim() ? row.reference : "—",
+                  type: adjustmentKindLabel(row.kind),
+                  amount: <span className="dash-num">{adjustmentAmountText(row.amountMinor, row.currencyCode)}</span>,
+                  status: (
+                    <StatusBadge
+                      tone={
+                        row.status === "POSTED"
+                          ? "success"
+                          : row.status === "REJECTED"
+                            ? "danger"
+                            : row.status === "PROPOSED"
+                              ? "warning"
+                              : "neutral"
+                      }
+                    >
+                      {adjustmentStatusLabel(row.status)}
+                    </StatusBadge>
+                  ),
+                  review:
+                    actions.approve || actions.reject ? (
+                      <span className="control-review">
+                        {actions.approve ? (
+                          <Button
+                            variant="secondary"
+                            disabled={pendingId !== ""}
+                            onClick={() => void decide(row.id, "approval")}
+                          >
+                            Approve
+                          </Button>
+                        ) : null}
+                        {actions.reject ? (
+                          <Button
+                            variant="secondary"
+                            disabled={pendingId !== ""}
+                            onClick={() => void decide(row.id, "rejection")}
+                          >
+                            Reject
+                          </Button>
+                        ) : null}
+                      </span>
+                    ) : (
+                      "—"
+                    ),
+                },
+              };
+            })}
+          />
+        ) : null}
+      </section>
     </section>
   );
 }

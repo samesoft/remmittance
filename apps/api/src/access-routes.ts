@@ -5,6 +5,7 @@ import {
   mainAgentListSchema,
   moneyAmountSchema,
   operatorListSchema,
+  changeOwnPasswordSchema,
   principalResponseSchema,
   provisionMainAgentSchema,
   seatMainAdminSchema,
@@ -573,6 +574,32 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
       requestId: request.id,
     });
     reply.code(200).send(principalResponseSchema.parse(caller));
+  });
+
+  app.post("/me/password", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const parsed = changeOwnPasswordSchema.safeParse(request.body);
+    if (!parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    const result = await options.authorization.changeOwnPassword(caller.appUserId, parsed.data);
+    if (result.status === "current_password") {
+      reply.code(401).send({ error: "current_password" });
+      return;
+    }
+    if (result.status === "invalid") {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (result.status !== "ok") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    reply.code(200).send({ changed: true });
   });
 
   app.get("/me/workplace", async (request, reply) => {

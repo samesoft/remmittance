@@ -1,20 +1,26 @@
 import { z } from "zod";
+import { normalizeBusinessPhone } from "./phone";
 
 const countryCode = z.string().trim().toUpperCase().length(2).regex(/^[A-Z]{2}$/);
-const email = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/)
-  .max(200);
+const emailPattern = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const email = z.string().trim().toLowerCase().regex(emailPattern).max(200);
+const optionalEmail = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  email.optional(),
+);
 const optionalLine = z.string().trim().max(200).optional();
+const optionalCallingCountry = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/).optional(),
+);
 
 export const createSubAgentSchema = z
   .object({
     code: z.string().trim().min(1).max(64),
     name: z.string().trim().min(1).max(200),
-    email,
-    phone: z.string().trim().min(1).max(32),
+    email: optionalEmail,
+    phone: z.string().trim().max(40),
+    phoneCountry: optionalCallingCountry,
     timezone: z.string().trim().min(1).max(64),
     addressLine1: optionalLine,
     addressLine2: optionalLine,
@@ -24,9 +30,46 @@ export const createSubAgentSchema = z
     countryCode: z.string().trim().max(2).optional(),
     copyMainAgentAddress: z.boolean(),
     administratorName: z.string().trim().min(1).max(200),
-    administratorEmail: email,
+    administratorEmail: optionalEmail,
+    administratorUsername: z.string().trim().toLowerCase().optional(),
+    administratorPassword: z.string().optional(),
+    sendInvitation: z.boolean().optional(),
   })
   .superRefine((value, context) => {
+    const phone = normalizeBusinessPhone(value.phone, value.phoneCountry);
+    if (!phone.ok) {
+      context.addIssue({ code: "custom", path: ["phone"], message: phone.reason });
+    } else if (!phone.e164) {
+      context.addIssue({ code: "custom", path: ["phone"], message: "required" });
+    }
+    if (value.sendInvitation) {
+      if (!value.administratorEmail) {
+        context.addIssue({ code: "custom", path: ["administratorEmail"], message: "required" });
+      }
+    } else {
+      const username = value.administratorUsername?.trim().toLowerCase() ?? "";
+      const password = value.administratorPassword ?? "";
+      if (!/^[a-z0-9][a-z0-9._-]{1,31}$/.test(username)) {
+        context.addIssue({
+          code: "custom",
+          path: ["administratorUsername"],
+          message: username.length === 0 ? "Enter the username." : "Use 2 to 32 characters: letters, numbers, and . _ -.",
+        });
+      }
+      if (password.length < 8 || password.length > 72) {
+        context.addIssue({
+          code: "custom",
+          path: ["administratorPassword"],
+          message: password.length === 0 ? "Enter the temporary password." : "Use a temporary password of at least 8 characters.",
+        });
+      } else if (username.length > 0 && password.toLowerCase() === username) {
+        context.addIssue({
+          code: "custom",
+          path: ["administratorPassword"],
+          message: "The temporary password cannot match the username.",
+        });
+      }
+    }
     if (value.copyMainAgentAddress) {
       return;
     }
@@ -39,11 +82,16 @@ export const createSubAgentSchema = z
     if (!value.countryCode || !/^[A-Za-z]{2}$/.test(value.countryCode)) {
       context.addIssue({ code: "custom", path: ["countryCode"], message: "required" });
     }
+  })
+  .transform((value) => {
+    const phone = normalizeBusinessPhone(value.phone, value.phoneCountry);
+    const { phoneCountry: _phoneCountry, ...rest } = value;
+    return { ...rest, phone: phone.ok && phone.e164 ? phone.e164 : value.phone };
   });
 
 export const updateSubAgentSchema = z.object({
   name: z.string().trim().min(1).max(200),
-  email,
+  email: optionalEmail,
   phone: z.string().trim().min(1).max(32),
   timezone: z.string().trim().min(1).max(64),
   addressLine1: z.string().trim().min(1).max(200),
