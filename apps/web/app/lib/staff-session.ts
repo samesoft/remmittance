@@ -130,6 +130,26 @@ export function signInIdentity(entry: string): string {
   return `${value}@${platformUsernameDomain}`;
 }
 
+export function accountUpdateError(username: string, currentPassword: string, nextPassword: string, confirm: string): string {
+  const name = username.trim().toLowerCase();
+  if (!usernamePattern.test(name)) {
+    return name.length === 0 ? "Enter a username." : "Use 2 to 32 characters: letters, numbers, and . _ -.";
+  }
+  if (currentPassword.length === 0) {
+    return "Enter the current password.";
+  }
+  if (currentPassword.length > 72 || nextPassword.length > 72) {
+    return "The password cannot be longer than 72 characters.";
+  }
+  if (nextPassword.length === 0 && confirm.length === 0) {
+    return "";
+  }
+  if (nextPassword.length === 0 || nextPassword !== confirm) {
+    return "Enter the same password in both fields.";
+  }
+  return "";
+}
+
 export function newAccountError(username: string, password: string, confirm: string): string {
   const name = username.trim().toLowerCase();
   if (!usernamePattern.test(name)) {

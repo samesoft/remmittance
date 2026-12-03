@@ -23,6 +23,8 @@ export type Principal = {
   authUserId: string;
   platformRoles: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE">;
   platformCompanyName?: string;
+  displayName?: string;
+  username?: string;
   mustChangePassword?: boolean;
   memberships: ActiveMembership[];
 };
@@ -126,7 +128,21 @@ export type AuthorizationRepository = {
     actorUserId: string,
     input: { currentPassword: string; newPassword: string },
   ): Promise<WriteResult<{ changed: true }> | { status: "current_password" }>;
+  updateOwnSignIn(
+    actorUserId: string,
+    input: { username: string; currentPassword: string; newPassword?: string },
+  ): Promise<
+    | { status: "ok"; value: { username: string; passwordChanged: boolean } }
+    | { status: "current_password" | "invalid" | "conflict" | "not_found" | "not_ready" }
+  >;
 };
+
+const staffSignInDomain = "@staff.remit.local";
+
+function signInUsername(email: string | null): string {
+  const value = email?.trim().toLowerCase() ?? "";
+  return value.endsWith(staffSignInDomain) ? value.slice(0, -staffSignInDomain.length) : email?.trim() ?? "";
+}
 
 function passwordErrorText(error: unknown): string {
   const parts: string[] = [];
@@ -156,6 +172,8 @@ type LoadedPrincipalRow = {
   must_change_password: boolean;
   platform_roles: unknown;
   platform_company_name: string | null;
+  display_name: string | null;
+  sign_in_email: string | null;
   memberships: unknown;
 };
 
@@ -243,6 +261,8 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
           u.auth_user_id::text AS auth_user_id,
           u.disabled_at,
           u.must_change_password,
+          btrim(u.display_name) AS display_name,
+          app.sign_in_email(u.auth_user_id) AS sign_in_email,
           COALESCE((
             SELECT jsonb_agg(g.role ORDER BY g.role)
             FROM app.platform_grants g
@@ -302,6 +322,8 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
           authUserId: user.auth_user_id,
           platformRoles,
           ...(platformCompanyName ? { platformCompanyName } : {}),
+          displayName: user.display_name?.trim() ?? "",
+          username: signInUsername(user.sign_in_email),
           ...(user.must_change_password ? { mustChangePassword: true } : {}),
           memberships: membershipsFrom(jsonValue(user.memberships)),
         },
@@ -332,6 +354,44 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
         }
         if (/42501|\bforbidden\b/.test(text) || /P0002|\bnot_found\b/.test(text)) {
           return { status: "forbidden" };
+        }
+        throw error;
+      }
+    },
+
+    async updateOwnSignIn(actorUserId, input) {
+      const nextPassword = input.newPassword && input.newPassword.length > 0 ? input.newPassword : null;
+      try {
+        const rows = await prisma.$queryRaw<Array<{ sign_in_username: string; password_changed: boolean }>>`
+          SELECT sign_in_username, password_changed
+          FROM app.update_own_sign_in(
+            ${actorUserId}::uuid,
+            ${input.username},
+            ${input.currentPassword},
+            ${nextPassword}
+          )
+        `;
+        const row = rows[0];
+        if (!row?.sign_in_username) {
+          return { status: "invalid" };
+        }
+        return { status: "ok", value: { username: row.sign_in_username, passwordChanged: row.password_changed } };
+      } catch (error) {
+        const text = passwordErrorText(error);
+        if (/update_own_sign_in/.test(text) && /does not exist/.test(text)) {
+          return { status: "not_ready" };
+        }
+        if (/28P01|current_password/.test(text)) {
+          return { status: "current_password" };
+        }
+        if (/username_taken|P0001|23505/.test(text)) {
+          return { status: "conflict" };
+        }
+        if (/P0002|\bnot_found\b/.test(text)) {
+          return { status: "not_found" };
+        }
+        if (/22023|\binvalid\b/.test(text)) {
+          return { status: "invalid" };
         }
         throw error;
       }

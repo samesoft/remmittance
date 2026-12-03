@@ -768,15 +768,84 @@ nav.workspace-nav a[aria-current="page"] {
   position: relative;
 }
 
+.workspace-account > .ui-button {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .workspace-account-menu {
   position: absolute;
   top: calc(100% + var(--space-1));
   right: 0;
-  z-index: 5;
-  padding: var(--space-1);
+  z-index: 30;
+  display: grid;
+  gap: 8px;
+  width: min(20rem, calc(100vw - 1.5rem));
+  max-height: min(32rem, calc(100vh - 5rem));
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 12px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
+}
+
+@media (max-width: 900px) {
+  .workspace-account-menu {
+    position: fixed;
+    top: 0.75rem;
+    right: 0.75rem;
+    left: 0.75rem;
+    width: auto;
+    max-height: calc(100vh - 1.5rem);
+  }
+}
+
+.workspace-account-menu form {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.workspace-account-menu .ui-field,
+.workspace-account-menu .ui-field input {
+  max-width: none;
+}
+
+.workspace-account-menu .ui-field input {
+  min-height: 32px;
+}
+
+.workspace-account-menu .ui-password {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.workspace-account-menu .ui-password input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.workspace-account-menu .ui-password .ui-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.workspace-account-name,
+.workspace-account-meta {
+  margin: 0;
+}
+
+.workspace-account-name {
+  font-weight: 650;
+}
+
+.workspace-account-meta {
+  color: var(--color-text);
+  font-size: 0.85rem;
 }
 
 .workspace-scrim {
@@ -1752,6 +1821,23 @@ form.ui-form input[type="file"] {
   max-width: none;
   padding: 0 8px;
   font-size: 0.875rem;
+}
+
+.ui-users-bar .ui-password {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ui-users-bar .ui-password input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ui-users-bar .ui-password .ui-button {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 8px;
 }
 
 .ui-users-bar .ui-button,

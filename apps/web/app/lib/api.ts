@@ -20,6 +20,8 @@ export type Principal = {
   authUserId: string;
   platformRoles: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE">;
   platformCompanyName?: string;
+  displayName?: string;
+  username?: string;
   mustChangePassword?: boolean;
   memberships: Array<{
     id: string;

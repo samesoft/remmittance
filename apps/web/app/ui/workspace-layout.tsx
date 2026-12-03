@@ -7,6 +7,7 @@ import { apiRequest } from "../lib/api";
 import { useSession } from "../lib/session";
 import { workspaceChoices, type WorkspaceChoice } from "../lib/staff-session";
 import { readMembershipId, readWorkspaceId, saveMembershipId, saveWorkspaceId, subscribeMembership, subscribeWorkspace } from "../lib/workspace";
+import { AccountMenu } from "./account-menu";
 import { Button } from "./components";
 import { AccessDenied, LoadingState } from "./states";
 import {
@@ -24,11 +25,9 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const menuId = useId();
-  const accountId = useId();
   const chosenWorkspaceId = useRef("");
   const principal = session.principal;
   const [open, setOpen] = useState(false);
-  const [accountOpen, setAccountOpen] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const [hrefs, setHrefs] = useState<string[] | null>(null);
   const [menuVersion, setMenuVersion] = useState(0);
@@ -86,7 +85,6 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setOpen(false);
-    setAccountOpen(false);
   }, [pathname]);
 
   const activeWorkspaceId = activeWorkspace?.id ?? "";
@@ -212,23 +210,13 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
                 </select>
               </label>
             ) : null}
-            <div className="workspace-account">
-              <Button
-                variant="quiet"
-                aria-expanded={accountOpen}
-                aria-controls={accountId}
-                onClick={() => setAccountOpen((current) => !current)}
-              >
-                Account
-              </Button>
-              {accountOpen ? (
-                <div id={accountId} className="workspace-account-menu" role="menu">
-                  <Button variant="secondary" role="menuitem" onClick={session.signOut}>
-                    Sign out
-                  </Button>
-                </div>
-              ) : null}
-            </div>
+            <AccountMenu
+              principal={principal}
+              roleLabel={active.label}
+              place={place}
+              onSignOut={session.signOut}
+              onSaved={() => session.refresh({ fresh: true })}
+            />
           </div>
         </header>
         <main className="workspace-main">

@@ -14,6 +14,7 @@ export {
   moneyAmountSchema,
   repaymentSchema,
   principalResponseSchema,
+  updateOwnSignInSchema,
   branchListSchema,
   mainAgentListSchema,
   operatorListSchema,

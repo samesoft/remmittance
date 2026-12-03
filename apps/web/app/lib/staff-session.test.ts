@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { newAccountError, signInIdentity, signInWithPassword, workspaceChoices, type WorkspaceChoice } from "./staff-session";
+import { accountUpdateError, newAccountError, signInIdentity, signInWithPassword, workspaceChoices, type WorkspaceChoice } from "./staff-session";
 import type { Principal } from "./api";
 
 function principal(input: Partial<Principal> = {}): Principal {
@@ -23,6 +23,15 @@ function membership(role: Principal["memberships"][number]["role"], id?: string)
     role,
   };
 }
+
+test("an account update can keep the current password", () => {
+  assert.equal(accountUpdateError("user1", "ab", "", ""), "");
+  assert.equal(accountUpdateError("user1", "ab", "next", "next"), "");
+  assert.equal(accountUpdateError("user1", "", "", ""), "Enter the current password.");
+  assert.equal(accountUpdateError("a", "ab", "", ""), "Use 2 to 32 characters: letters, numbers, and . _ -.");
+  assert.equal(accountUpdateError("user1", "ab", "next", "other"), "Enter the same password in both fields.");
+  assert.equal(accountUpdateError("user1", "ab", "x".repeat(73), "x".repeat(73)), "The password cannot be longer than 72 characters.");
+});
 
 test("staff destinations stay on existing routes", () => {
   const samples = [

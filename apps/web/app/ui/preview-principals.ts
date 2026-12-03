@@ -8,6 +8,8 @@ export const platformPreviewPrincipal: Principal | undefined = entryPreview
   ? {
       appUserId: "preview-user",
       authUserId: "preview-auth",
+      displayName: "Preview user",
+      username: "preview",
       platformRoles: ["PLATFORM_ADMIN"],
       platformCompanyName: longBusiness,
       memberships: [
@@ -27,6 +29,8 @@ export const mainAgentPreviewPrincipal: Principal | undefined = entryPreview
   ? {
       appUserId: "preview-user",
       authUserId: "preview-auth",
+      displayName: "Preview user",
+      username: "preview",
       platformRoles: [],
       memberships: [
         {
@@ -53,6 +57,8 @@ export const branchPreviewPrincipal: Principal | undefined = entryPreview
   ? {
       appUserId: "preview-user",
       authUserId: "preview-auth",
+      displayName: "Preview user",
+      username: "preview",
       platformRoles: [],
       memberships: [
         {

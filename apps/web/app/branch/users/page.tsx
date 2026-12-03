@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 import { readMembershipId } from "../../lib/workspace";
-import { Button, DataTable, EmptyState, InlineAlert, PageHeader, StatusBadge } from "../../ui/components";
+import { Button, DataTable, EmptyState, FormField, InlineAlert, PageHeader, StatusBadge } from "../../ui/components";
 import { ListPage } from "../../ui/patterns";
 import { entryPreview } from "../../ui/preview-principals";
 import { newAccountError, platformUsernameDomain } from "../../lib/staff-session";
@@ -48,7 +48,7 @@ export default function BranchUsersPage() {
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
   const [editing, setEditing] = useState<Staff | null>(null);
-  const idempotency = useRef("");
+  const idempotency = useRef(crypto.randomUUID());
 
   function headers(): HeadersInit {
     return { "x-membership-id": readMembershipId() };
@@ -103,6 +103,7 @@ export default function BranchUsersPage() {
       setError(result.message || staffError(result.error));
       return;
     }
+    idempotency.current = crypto.randomUUID();
     setReview(false);
     setName("");
     setUsername("");
@@ -287,7 +288,8 @@ export default function BranchUsersPage() {
           onSave={(input) => void saveName(input)}
         />
       ) : null}
-      <form className="ui-form"
+      <form
+        className="ui-users-bar"
         onSubmit={(event) => {
           if (!review) {
             event.preventDefault();
@@ -305,60 +307,52 @@ export default function BranchUsersPage() {
           void create(event);
         }}
       >
-        <fieldset>
-          <legend>{review ? "Review new user" : "Create User"}</legend>
-          {review ? (
-            <p>
-              {name} · {username.trim().toLowerCase()}. Branch {listed?.branchName}. Role OPERATOR.
-            </p>
-          ) : (
-            <>
-              <label>
-                Name
-                <input value={name} onChange={(event) => setName(event.target.value)} required />
-              </label>
-              <label>
-                Username
-                <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" required />
-              </label>
-              <label>
-                Password
-                <span className="entry-password">
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    autoComplete="new-password"
-                    required
-                  />
-                  <button type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((current) => !current)}>
-                    {showPassword ? "Hide" : "Show"}
-                  </button>
-                </span>
-              </label>
-              <label>
-                Confirm password
+        {review ? (
+          <p>
+            {name} · {username.trim().toLowerCase()} · {listed?.branchName} · Operator
+          </p>
+        ) : (
+          <>
+            <FormField id="branch-user-name" label="Name" required>
+              <input value={name} onChange={(event) => setName(event.target.value)} required />
+            </FormField>
+            <FormField id="branch-user-username" label="Username" required>
+              <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" required />
+            </FormField>
+            <FormField id="branch-user-password" label="Password" required>
+              <span className="ui-password">
                 <input
+                  id="branch-user-password"
                   type={showPassword ? "text" : "password"}
-                  value={confirm}
-                  onChange={(event) => setConfirm(event.target.value)}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
                   autoComplete="new-password"
                   required
                 />
-              </label>
-            </>
-          )}
-        </fieldset>
-        <div className="ui-form-actions">
-          {review ? (
-            <Button variant="secondary" onClick={() => setReview(false)}>
-              Back
-            </Button>
-          ) : null}
-          <Button type="submit" disabled={pending}>
-            {review ? "Create user" : "Review"}
+                <Button type="button" variant="secondary" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((current) => !current)}>
+                  {showPassword ? "Hide" : "Show"}
+                </Button>
+              </span>
+            </FormField>
+            <FormField id="branch-user-confirm" label="Confirm" required>
+              <input
+                type={showPassword ? "text" : "password"}
+                value={confirm}
+                onChange={(event) => setConfirm(event.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </FormField>
+          </>
+        )}
+        {review ? (
+          <Button variant="secondary" onClick={() => setReview(false)}>
+            Back
           </Button>
-        </div>
+        ) : null}
+        <Button type="submit" disabled={pending}>
+          {review ? "Create user" : "Review"}
+        </Button>
       </form>
     </ListPage>
   );

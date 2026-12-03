@@ -405,7 +405,12 @@ export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteO
     const key = idempotencyKey(request.headers["idempotency-key"]);
     const parsed = createBranchUserSchema.safeParse(request.body);
     if (selected === "missing" || !key || !parsed.success) {
-      reply.code(400).send({ error: "invalid_request" });
+      reply.code(400).send({
+        error: "invalid_request",
+        message: !parsed.success
+          ? "Use 2 to 32 characters: letters, numbers, and . _ -. Enter a password of at most 72 characters."
+          : "The user could not be saved. Try Create user again.",
+      });
       return;
     }
     if (selected === "forbidden") {

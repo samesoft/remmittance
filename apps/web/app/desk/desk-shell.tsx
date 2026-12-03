@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { apiRequest } from "../lib/api";
+import { AccountMenu } from "../ui/account-menu";
 import { canOpenOrganization, workspaceChoices } from "../lib/staff-session";
 import { useSession } from "../lib/session";
 import { readMembershipId, readWorkspaceId, saveMembershipId, subscribeWorkspace } from "../lib/workspace";
@@ -128,9 +129,19 @@ export function DeskShell({ children }: { children: ReactNode }) {
           <p className="eyebrow">{workplace?.businessName ?? "Desk"}</p>
           <strong>{session.token ? heading : "Signed out"}</strong>
         </div>
-        <button type="button" onClick={session.signOut}>
-          Sign out
-        </button>
+        {session.principal ? (
+          <AccountMenu
+            principal={session.principal}
+            roleLabel={roleLabel === "Signed out" ? "Desk" : roleLabel}
+            place={workplace?.branchName ?? ""}
+            onSignOut={session.signOut}
+            onSaved={() => session.refresh({ fresh: true })}
+          />
+        ) : (
+          <button type="button" onClick={session.signOut}>
+            Sign out
+          </button>
+        )}
       </header>
       <nav>
         {links.map(([label, href]) => (

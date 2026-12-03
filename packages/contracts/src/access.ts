@@ -67,6 +67,8 @@ export const principalResponseSchema = z.object({
   authUserId: z.uuid(),
   platformRoles: z.array(z.enum(["PLATFORM_ADMIN", "PLATFORM_FINANCE"])),
   platformCompanyName: z.string().trim().min(1).optional(),
+  displayName: z.string().optional(),
+  username: z.string().optional(),
   mustChangePassword: z.boolean().optional(),
   memberships: z.array(
     z.object({
@@ -85,6 +87,16 @@ export const principalResponseSchema = z.object({
       ]),
     }),
   ),
+});
+
+export const updateOwnSignInSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9._-]{1,31}$/),
+  currentPassword: z.string().min(1).max(72),
+  newPassword: z.string().max(72).optional(),
 });
 
 export const handledTransfersResponseSchema = z.object({

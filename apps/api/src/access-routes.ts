@@ -7,6 +7,7 @@ import {
   operatorListSchema,
   changeOwnPasswordSchema,
   principalResponseSchema,
+  updateOwnSignInSchema,
   provisionMainAgentSchema,
   seatMainAdminSchema,
   sessionQuerySchema,
@@ -600,6 +601,49 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
       return;
     }
     reply.code(200).send({ changed: true });
+  });
+
+  app.patch("/me/sign-in", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const parsed = updateOwnSignInSchema.safeParse(request.body);
+    if (!parsed.success) {
+      reply.code(400).send({
+        error: "invalid_request",
+        message: "Use 2 to 32 characters: letters, numbers, and . _ -. Enter the current password.",
+      });
+      return;
+    }
+    const result = await options.authorization.updateOwnSignIn(caller.appUserId, parsed.data);
+    if (result.status === "current_password") {
+      reply.code(401).send({ error: "current_password", message: "The current password is incorrect." });
+      return;
+    }
+    if (result.status === "conflict") {
+      reply.code(409).send({ error: "conflict", message: "That username is already in use." });
+      return;
+    }
+    if (result.status === "not_ready") {
+      reply.code(400).send({
+        error: "not_ready",
+        message: "The account could not be updated because the server has not been updated yet.",
+      });
+      return;
+    }
+    if (result.status === "not_found") {
+      reply.code(404).send({ error: "not_found", message: "The account could not be updated." });
+      return;
+    }
+    if (result.status !== "ok") {
+      reply.code(400).send({
+        error: "invalid_request",
+        message: "Use 2 to 32 characters: letters, numbers, and . _ -. A password can be at most 72 characters.",
+      });
+      return;
+    }
+    reply.code(200).send(result.value);
   });
 
   app.get("/me/workplace", async (request, reply) => {

@@ -13,7 +13,7 @@ type SessionValue = {
   token: string;
   principal: Principal | null;
   error: string;
-  refresh: () => Promise<void>;
+  refresh: (options?: { fresh?: boolean }) => Promise<void>;
   signOut: () => void;
 };
 
