@@ -13,6 +13,11 @@ export function invitationAcceptLink(token: string): string {
   return `${origin}/invitations/accept?token=${token}`;
 }
 
+export function invitationPasswordLink(token: string): string {
+  const origin = (process.env.WEB_ORIGIN ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+  return `${origin}/invitations/password?token=${token}`;
+}
+
 export function createInvitationMailer(): InvitationDelivery {
   return async (input) => {
     const link = invitationAcceptLink(input.token);

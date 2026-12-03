@@ -178,6 +178,21 @@ export type BranchAdminRepository = {
     username: string;
     password: string;
   }): Promise<WriteResult<AcceptedInvitation>>;
+  createBranchOperator(
+    actorUserId: string,
+    mainAgentId: string,
+    subAgentId: string,
+    idempotencyKey: string,
+    input: { name: string; username: string; password: string; token: string },
+  ): Promise<WriteResult<{ membershipId: string; username: string; replay: boolean }>>;
+  reissuePasswordLink(
+    actorUserId: string,
+    mainAgentId: string,
+    subAgentId: string,
+    membershipId: string,
+    token: string,
+  ): Promise<WriteResult<{ username: string }>>;
+  updatePasswordFromLink(input: { token: string; password: string }): Promise<WriteResult<{ username: string }>>;
 };
 
 export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
@@ -763,6 +778,125 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
         return detail
           ? { status: "invalid", reason: `detail:${detail}` }
           : { status: "invalid", reason: "service" };
+      }
+    },
+
+    async createBranchOperator(actorUserId, mainAgentId, subAgentId, idempotencyKey, input) {
+      const branch = await prisma.subAgent.findUnique({
+        where: { id: subAgentId },
+        select: { id: true, mainAgentId: true, deactivatedAt: true },
+      });
+      if (!branch || branch.mainAgentId !== mainAgentId) {
+        return { status: "not_found" };
+      }
+      if (branch.deactivatedAt) {
+        return { status: "inactive" };
+      }
+      const username = input.username.trim().toLowerCase();
+      const email = `${username}@${platformUsernameDomain}`;
+      const existing = await prisma.staffInvitation.findUnique({ where: { idempotencyKey } });
+      if (existing) {
+        if (existing.mainAgentId !== mainAgentId || existing.subAgentId !== subAgentId || existing.email !== email) {
+          return { status: "conflict" };
+        }
+        const membership = existing.acceptedAppUserId
+          ? await prisma.membership.findFirst({
+              where: { appUserId: existing.acceptedAppUserId, subAgentId, role: "OPERATOR" },
+              select: { id: true },
+            })
+          : null;
+        return {
+          status: "ok",
+          value: { membershipId: membership?.id ?? "", username, replay: true },
+        };
+      }
+      const tokenSha256 = createHash("sha256").update(input.token).digest("hex");
+      try {
+        const rows = await prisma.$queryRaw<Array<{ membership_id: string; sign_in_username: string }>>`
+          SELECT membership_id, sign_in_username
+          FROM app.create_branch_operator(
+            ${actorUserId}::uuid,
+            ${subAgentId}::uuid,
+            ${input.name},
+            ${username},
+            ${input.password},
+            ${tokenSha256},
+            ${idempotencyKey}
+          )
+        `;
+        const row = rows[0];
+        if (!row) {
+          return { status: "not_found" };
+        }
+        return {
+          status: "ok",
+          value: { membershipId: row.membership_id, username: row.sign_in_username, replay: false },
+        };
+      } catch (error) {
+        if (errorText(error).includes("inactive_branch")) {
+          return { status: "inactive" };
+        }
+        const mapped = invitedAccountFailure(error);
+        if (mapped) {
+          return mapped;
+        }
+        const detail = safeAccountDetail(error, input.password);
+        return detail ? { status: "invalid", reason: `detail:${detail}` } : { status: "invalid", reason: "service" };
+      }
+    },
+
+    async reissuePasswordLink(actorUserId, mainAgentId, subAgentId, membershipId, token) {
+      const branch = await prisma.subAgent.findUnique({
+        where: { id: subAgentId },
+        select: { mainAgentId: true },
+      });
+      if (!branch || branch.mainAgentId !== mainAgentId) {
+        return { status: "not_found" };
+      }
+      const tokenSha256 = createHash("sha256").update(token).digest("hex");
+      try {
+        const rows = await prisma.$queryRaw<Array<{ sign_in_username: string }>>`
+          SELECT sign_in_username
+          FROM app.reissue_password_link(
+            ${actorUserId}::uuid,
+            ${subAgentId}::uuid,
+            ${membershipId}::uuid,
+            ${tokenSha256}
+          )
+        `;
+        const row = rows[0];
+        if (!row) {
+          return { status: "not_found" };
+        }
+        return { status: "ok", value: { username: row.sign_in_username } };
+      } catch (error) {
+        const mapped = invitedAccountFailure(error);
+        if (mapped) {
+          return mapped;
+        }
+        return { status: "invalid", reason: "service" };
+      }
+    },
+
+    async updatePasswordFromLink(input) {
+      const tokenSha256 = createHash("sha256").update(input.token).digest("hex");
+      try {
+        const rows = await prisma.$queryRaw<Array<{ sign_in_username: string }>>`
+          SELECT sign_in_username
+          FROM app.update_password_from_link(${tokenSha256}, ${input.password})
+        `;
+        const row = rows[0];
+        if (!row) {
+          return { status: "not_found" };
+        }
+        return { status: "ok", value: { username: row.sign_in_username } };
+      } catch (error) {
+        const mapped = invitedAccountFailure(error);
+        if (mapped) {
+          return mapped;
+        }
+        const detail = safeAccountDetail(error, input.password);
+        return detail ? { status: "invalid", reason: `detail:${detail}` } : { status: "invalid", reason: "service" };
       }
     },
   };

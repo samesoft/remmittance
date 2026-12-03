@@ -105,7 +105,19 @@ export const updateSubAgentSchema = z.object({
 export const createBranchUserSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
-    email,
+    username: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9][a-z0-9._-]{1,31}$/),
+    password: z.string().min(1).max(72),
+  })
+  .strict();
+
+export const updateInvitedPasswordSchema = z
+  .object({
+    token: z.string().trim().regex(/^[0-9a-f]{64}$/),
+    password: z.string().min(1).max(72),
   })
   .strict();
 

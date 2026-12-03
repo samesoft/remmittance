@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { invitationAcceptLink } from "./invitation-mail";
+import { invitationAcceptLink, invitationPasswordLink } from "./invitation-mail";
 
 test("an invitation link uses the public site and the accept page", () => {
   const previous = process.env.WEB_ORIGIN;
@@ -9,6 +9,10 @@ test("an invitation link uses the public site and the accept page", () => {
     assert.equal(
       invitationAcceptLink("abc123"),
       "https://remit.samesoftware.app/invitations/accept?token=abc123",
+    );
+    assert.equal(
+      invitationPasswordLink("abc123"),
+      "https://remit.samesoftware.app/invitations/password?token=abc123",
     );
   } finally {
     if (previous === undefined) {

@@ -421,7 +421,7 @@ test("branch administration stays inside the selected workspace", { skip }, asyn
         "x-membership-id": acceptedBody.membershipId,
         "idempotency-key": "operator-role-01",
       },
-      payload: { name: "Amina Ode", email: "operator@example.com", role: "PLATFORM_ADMIN" },
+      payload: { name: "Amina Ode", username: "amina.ode", password: "ab", role: "PLATFORM_ADMIN" },
     });
     assert.equal(extraRole.statusCode, 400);
     const crossBranch = await app.inject({
@@ -432,7 +432,7 @@ test("branch administration stays inside the selected workspace", { skip }, asyn
         "x-membership-id": mainMembership,
         "idempotency-key": "operator-cross-01",
       },
-      payload: { name: "Amina Ode", email: "operator@example.com" },
+      payload: { name: "Amina Ode", username: "amina.ode", password: "ab" },
     });
     assert.equal(crossBranch.statusCode, 403);
 
@@ -444,13 +444,27 @@ test("branch administration stays inside the selected workspace", { skip }, asyn
         "x-membership-id": acceptedBody.membershipId,
         "idempotency-key": "operator-market-01",
       },
-      payload: { name: "Amina Ode", email: "operator@example.com" },
+      payload: { name: "Amina Ode", username: "amina.ode", password: "ab" },
     });
-    assert.equal(invited.statusCode, 201);
-    assert.equal((invited.json() as { role: string; token?: string }).role, "OPERATOR");
-    assert.equal((invited.json() as { token?: string }).token, undefined);
+    assert.equal(invited.statusCode, 201, invited.body);
+    const invitedBody = invited.json() as { role: string; token?: string; link?: string; username?: string };
+    assert.equal(invitedBody.role, "OPERATOR");
+    assert.equal(invitedBody.username, "amina.ode");
+    assert.equal(invitedBody.token, undefined);
+    assert.equal(invitedBody.link?.includes("/invitations/password?token="), true);
+    assert.equal(invitedBody.link?.includes("ab"), false);
 
-    const operatorInviteToken = tokens.get("operator@example.com")?.at(-1) ?? "";
+    const operatorAppUser = "b2111111-1111-4111-8111-111111111304";
+    const firstOperatorMembership = "b2111111-1111-4111-8111-111111111305";
+    await admin.query(
+      `INSERT INTO app.app_users (id, auth_user_id, display_name) VALUES ($1, $2, 'Amina Ode')`,
+      [operatorAppUser, operatorAuth],
+    );
+    await admin.query(
+      `INSERT INTO app.memberships (id, main_agent_id, sub_agent_id, app_user_id, role)
+       VALUES ($1, $2, $3, $4, 'OPERATOR')`,
+      [firstOperatorMembership, tenant, createdBody.id, operatorAppUser],
+    );
     const field = await app.inject({
       method: "POST",
       url: "/agent/sub-agents",
@@ -477,7 +491,7 @@ test("branch administration stays inside the selected workspace", { skip }, asyn
     assert.equal(field.statusCode, 201);
     const fieldId = (field.json() as { id: string }).id;
     const fieldToken = tokens.get("operator@example.com")?.at(-1) ?? "";
-    assert.notEqual(fieldToken, operatorInviteToken);
+    assert.equal(fieldToken.length > 0, true);
     const fieldActivated = await app.inject({
       method: "POST",
       url: `/agent/sub-agents/${fieldId}/activation`,
@@ -486,15 +500,6 @@ test("branch administration stays inside the selected workspace", { skip }, asyn
     assert.equal(fieldActivated.statusCode, 200);
 
     const operatorSession = await sign(operatorAuth);
-    const joined = await app.inject({
-      method: "POST",
-      url: "/invitations/accept",
-      headers: { authorization: `Bearer ${operatorSession}` },
-      payload: { token: operatorInviteToken },
-    });
-    assert.equal(joined.statusCode, 200);
-    const firstOperatorMembership = (joined.json() as { membershipId: string; role: string }).membershipId;
-    assert.equal((joined.json() as { role: string }).role, "OPERATOR");
     const joinedAgain = await app.inject({
       method: "POST",
       url: "/invitations/accept",

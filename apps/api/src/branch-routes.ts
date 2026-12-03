@@ -1,6 +1,7 @@
 import {
   acceptInvitationSchema,
   createInvitedAccountSchema,
+  updateInvitedPasswordSchema,
   branchCreateFieldErrors,
   branchRegionIssue,
   createBranchUserSchema,
@@ -12,10 +13,11 @@ import {
   type PublishedRequirementVersion,
 } from "@remit/contracts";
 import type { AgentLegalRepository, BranchAdminRepository, IssuedInvitation, Principal, StaffScope } from "@remit/db";
+import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
 import type { ConfirmedIdentity } from "./identity";
-import { invitationAcceptLink, type InvitationDelivery } from "./invitation-mail";
+import { invitationAcceptLink, invitationPasswordLink, type InvitationDelivery } from "./invitation-mail";
 import type { PasswordReset } from "./password-reset";
 
 type BranchRouteOptions = {
@@ -410,26 +412,65 @@ export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteO
       reply.code(403).send({ error: "forbidden" });
       return;
     }
-    const result = await options.branches.inviteOperator(
+    const token = randomBytes(32).toString("hex");
+    const result = await options.branches.createBranchOperator(
       principal.appUserId,
       selected.mainAgentId,
       selected.subAgentId,
       key,
-      parsed.data,
+      { ...parsed.data, token },
     );
     if (result.status !== "ok") {
-      sendWrite(reply, result, 201);
+      const status =
+        result.status === "not_found" ? 404 : result.status === "conflict" ? 409 : result.status === "invalid" ? 400 : result.status === "inactive" ? 409 : 403;
+      reply.code(status).send({
+        error: result.status === "invalid" ? "invalid_request" : result.status,
+        message: invitedAccountMessage(result.status, result.reason),
+      });
       return;
     }
-    const deliveryStatus = await deliver(options, result.value);
     reply.code(result.value.replay ? 200 : 201).send({
-      invitationId: result.value.invitationId,
-      email: result.value.email,
+      membershipId: result.value.membershipId,
+      username: result.value.username,
       role: "OPERATOR",
       branchId: selected.subAgentId,
-      deliveryStatus,
+      link: result.value.replay ? null : invitationPasswordLink(token),
       replay: result.value.replay,
     });
+  });
+
+  app.post("/branch/users/:membershipId/update-link", async (request, reply) => {
+    const principal = await caller(request, reply);
+    if (!principal) {
+      return;
+    }
+    const selected = membership(principal, request.headers["x-membership-id"], branchAdminRoles);
+    const membershipId = routeId(request.params, "membershipId");
+    if (selected === "missing" || !membershipId) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (selected === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const token = randomBytes(32).toString("hex");
+    const result = await options.branches.reissuePasswordLink(
+      principal.appUserId,
+      selected.mainAgentId,
+      selected.subAgentId,
+      membershipId,
+      token,
+    );
+    if (result.status !== "ok") {
+      const status = result.status === "not_found" ? 404 : result.status === "invalid" ? 400 : 403;
+      reply.code(status).send({
+        error: result.status === "invalid" ? "invalid_request" : result.status,
+        message: invitedAccountMessage(result.status, result.reason),
+      });
+      return;
+    }
+    reply.code(200).send({ link: invitationPasswordLink(token), username: result.value.username });
   });
 
   app.post("/branch/users/:membershipId/disable", async (request, reply) => {
@@ -465,6 +506,28 @@ export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteO
 
   app.post("/branch/users/:membershipId/password-reset", async (request, reply) => {
     await resetPassword(options, request, reply, branchAdminRoles, true);
+  });
+
+  app.post("/invitations/password", async (request, reply) => {
+    const parsed = updateInvitedPasswordSchema.safeParse(request.body);
+    if (!parsed.success) {
+      reply.code(400).send({
+        error: "invalid_request",
+        message: "Enter a password of at most 72 characters.",
+      });
+      return;
+    }
+    const result = await options.branches.updatePasswordFromLink(parsed.data);
+    if (result.status === "ok") {
+      reply.code(200).send({ username: result.value.username });
+      return;
+    }
+    const status =
+      result.status === "not_found" ? 404 : result.status === "invalid" ? 400 : result.status === "expired" ? 403 : 403;
+    reply.code(status).send({
+      error: result.status === "invalid" ? "invalid_request" : result.status,
+      message: invitedAccountMessage(result.status, result.reason),
+    });
   });
 
   app.post("/invitations/account", async (request, reply) => {
@@ -717,6 +780,9 @@ function invitedAccountMessage(status: string, reason?: string): string {
   }
   if (status === "forbidden") {
     return "This invitation can no longer be accepted.";
+  }
+  if (status === "inactive") {
+    return "This branch cannot add users.";
   }
   return "The account could not be created. Check the username and password, then try again.";
 }

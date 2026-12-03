@@ -36,6 +36,7 @@ export {
   createSubAgentSchema,
   staffRoleSchema,
   updateBranchUserSchema,
+  updateInvitedPasswordSchema,
   updateSubAgentSchema,
   updateTenantUserSchema,
 } from "./branches";
