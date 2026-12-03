@@ -284,95 +284,132 @@ export function createDashboard(prisma: PrismaClient): DashboardRepository {
       if (!allowed || allowed.report !== input.report || scope.membership_deactivated || scope.user_disabled || scope.main_deactivated) {
         return { status: "forbidden" };
       }
-      const snapshot = await loadSnapshot(
-        prisma,
-        scope.main_agent_id,
-        input.report === "main_agent" ? null : scope.sub_agent_id,
-        input.report === "operator" ? input.membershipId : null,
-      );
+      const [snapshot, asOf, window] = await Promise.all([
+        loadSnapshot(
+          prisma,
+          scope.main_agent_id,
+          input.report === "main_agent" ? null : scope.sub_agent_id,
+          input.report === "operator" ? input.membershipId : null,
+        ),
+        readAsOf(prisma),
+        scope.compliance_timezone ? readWindow(prisma, scope.compliance_timezone) : Promise.resolve(null),
+      ]);
       if (!snapshot.currencyCode) {
         return { status: "invalid" };
       }
       const currency = snapshot.currencyCode.trim();
-      const exponent = await readExponent(prisma, currency);
-      const asOf = await readAsOf(prisma);
-      const window = scope.compliance_timezone ? await readWindow(prisma, scope.compliance_timezone) : null;
       const configured = window !== null;
-      const reporting = reportingFrom(scope.compliance_timezone, configured, currency, exponent, asOf, window);
       const main = mainSpendable({
         status: scope.main_status,
         deactivated: scope.main_deactivated !== null,
         mainAvailableMinor: big(snapshot.mainAvailableMinor),
       });
-      const summaryTotals = configured && window
-        ? await loadSummary(prisma, scope.main_agent_id, currency, window, input.report === "main_agent" ? null : scope.sub_agent_id, input.report === "operator" ? input.membershipId : null)
-        : new Map<string, Totals>();
-      const summary: Summary = {
-        completedSends: metrics(summaryTotals.get("SEND"), configured),
-        reversals: reversalMetrics(summaryTotals.get("REVERSAL"), configured),
-        availableToSend: summaryCapacity(input.report, scope, snapshot, main),
-      };
-      const base = {
-        readOnly: true as const,
-        membershipId: input.membershipId,
-        mainAgentId: scope.main_agent_id,
-        reporting,
-        summary,
-      };
+      const summaryPromise = configured && window
+        ? loadSummary(
+            prisma,
+            scope.main_agent_id,
+            currency,
+            window,
+            input.report === "main_agent" ? null : scope.sub_agent_id,
+            input.report === "operator" ? input.membershipId : null,
+          )
+        : Promise.resolve(new Map<string, Totals>());
+      const exponentPromise = readExponent(prisma, currency);
       if (input.report === "operator") {
+        const [exponent, summaryTotals, pendingReviewCount, openDraftId] = await Promise.all([
+          exponentPromise,
+          summaryPromise,
+          countPendingReviews(prisma, input.membershipId, currency),
+          readOpenDraft(prisma, scope.main_agent_id, input.appUserId),
+        ]);
         return {
           status: "ok",
           value: {
-            ...base,
+            ...reportBase(input.membershipId, scope, snapshot, main, input.report, configured, currency, exponent, asOf, window, summaryTotals),
             permission: "dashboard.operator_report",
             subAgentId: scope.sub_agent_id,
-            pendingReviewCount: await countPendingReviews(prisma, input.membershipId, currency),
-            openDraftId: await readOpenDraft(prisma, scope.main_agent_id, input.appUserId),
+            pendingReviewCount,
+            openDraftId,
           },
         };
       }
       if (input.report === "branch_team") {
-        const page = await operatorPage(prisma, {
-          mainAgentId: scope.main_agent_id,
-          branchId: scope.sub_agent_id,
-          currency,
-          window,
-          configured,
-          main,
-          branchStatus: scope.branch_status,
-          branchDeactivated: scope.branch_deactivated !== null,
-          limit: input.limit,
-          cursor: input.cursor,
-        });
+        const [exponent, summaryTotals, page] = await Promise.all([
+          exponentPromise,
+          summaryPromise,
+          operatorPage(prisma, {
+            mainAgentId: scope.main_agent_id,
+            branchId: scope.sub_agent_id,
+            currency,
+            window,
+            configured,
+            main,
+            branchStatus: scope.branch_status,
+            branchDeactivated: scope.branch_deactivated !== null,
+            limit: input.limit,
+            cursor: input.cursor,
+          }),
+        ]);
         return {
           status: "ok",
           value: {
-            ...base,
+            ...reportBase(input.membershipId, scope, snapshot, main, input.report, configured, currency, exponent, asOf, window, summaryTotals),
             permission: "dashboard.branch_team_report",
             subAgentId: scope.sub_agent_id,
             rows: page,
           },
         };
       }
-      const page = await branchPage(prisma, {
-        mainAgentId: scope.main_agent_id,
-        currency,
-        window,
-        configured,
-        main,
-        limit: input.limit,
-        cursor: input.cursor,
-      });
-        return {
-          status: "ok",
-          value: {
-            ...base,
-            permission: "dashboard.main_agent_report",
-            subAgentId: null,
-            pendingComplianceCount: await countPendingCompliance(prisma, scope.main_agent_id, currency),
-            rows: page,
-          },
-        };
+      const [exponent, summaryTotals, page, pendingComplianceCount] = await Promise.all([
+        exponentPromise,
+        summaryPromise,
+        branchPage(prisma, {
+          mainAgentId: scope.main_agent_id,
+          currency,
+          window,
+          configured,
+          main,
+          limit: input.limit,
+          cursor: input.cursor,
+        }),
+        countPendingCompliance(prisma, scope.main_agent_id, currency),
+      ]);
+      return {
+        status: "ok",
+        value: {
+          ...reportBase(input.membershipId, scope, snapshot, main, input.report, configured, currency, exponent, asOf, window, summaryTotals),
+          permission: "dashboard.main_agent_report",
+          subAgentId: null,
+          pendingComplianceCount,
+          rows: page,
+        },
+      };
+    },
+  };
+}
+
+function reportBase(
+  membershipId: string,
+  scope: ScopeRow,
+  snapshot: SnapshotRow,
+  main: Capacity,
+  report: DashboardReportName,
+  configured: boolean,
+  currency: string,
+  exponent: number | null,
+  asOf: Date,
+  window: Window | null,
+  summaryTotals: Map<string, Totals>,
+) {
+  return {
+    readOnly: true as const,
+    membershipId,
+    mainAgentId: scope.main_agent_id,
+    reporting: reportingFrom(scope.compliance_timezone, configured, currency, exponent, asOf, window),
+    summary: {
+      completedSends: metrics(summaryTotals.get("SEND"), configured),
+      reversals: reversalMetrics(summaryTotals.get("REVERSAL"), configured),
+      availableToSend: summaryCapacity(report, scope, snapshot, main),
     },
   };
 }

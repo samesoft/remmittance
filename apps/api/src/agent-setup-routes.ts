@@ -161,12 +161,7 @@ export function registerAgentSetupRoutes(app: FastifyInstance, options: AgentSet
       }
       return;
     }
-    const mainAgentId = await options.agentSetup.mainAgentForSub(subAgentId);
-    if (!mainAgentId) {
-      reply.code(404).send({ error: "not_found" });
-      return;
-    }
-    send(reply, await options.agentSetup.read(caller.appUserId, mainAgentId, subAgentId));
+    send(reply, await options.agentSetup.readSub(caller.appUserId, subAgentId));
   });
 
   app.put("/sub-agents/:subAgentId/legal-setup", async (request, reply) => {

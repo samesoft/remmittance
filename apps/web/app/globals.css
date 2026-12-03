@@ -1159,6 +1159,115 @@ main.ui-state {
   }
 }
 
+.legal-profile {
+  display: grid;
+  gap: 8px;
+  max-width: 52rem;
+}
+
+.legal-profile p,
+.legal-profile h3,
+.legal-profile ul {
+  margin: 0;
+}
+
+.legal-profile h3 {
+  margin-top: 8px;
+  font-size: 1rem;
+}
+
+.legal-profile ul {
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+
+.legal-profile form.ui-form {
+  max-width: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  align-items: end;
+}
+
+.legal-profile form.ui-form > label {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.legal-profile form.ui-form input,
+.legal-profile form.ui-form select {
+  min-height: 36px;
+  max-width: none;
+}
+
+.legal-profile form.ui-form input[type="file"] {
+  width: 100%;
+  padding: 6px 0;
+}
+
+.legal-profile form.ui-form > p,
+.legal-profile form.ui-form > .ui-button,
+.legal-profile form.ui-form > .ui-alert,
+form.ui-form.branch-details > .field-note {
+  grid-column: 1 / -1;
+}
+
+.legal-profile form.ui-form > .field-note,
+form.ui-form.branch-details > .field-note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.legal-profile form.ui-form > .ui-button {
+  justify-self: start;
+}
+
+@media (max-width: 800px) {
+  .legal-profile form.ui-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+form.ui-form.branch-details {
+  max-width: 52rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  align-items: end;
+}
+
+form.ui-form.branch-details > label {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+form.ui-form.branch-details input,
+form.ui-form.branch-details select {
+  min-height: 36px;
+  max-width: none;
+}
+
+form.ui-form.branch-details > .ui-form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 0;
+}
+
+form.ui-form.branch-details .ui-button {
+  min-height: 36px;
+}
+
+@media (max-width: 800px) {
+  form.ui-form.branch-details {
+    grid-template-columns: 1fr;
+  }
+}
+
 .ui-list-compact .ui-table th,
 .ui-list-compact .ui-table td {
   padding: 6px 12px;

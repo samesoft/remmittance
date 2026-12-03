@@ -22,11 +22,19 @@ function regionCodes(): string[] {
 
 export type CountryOption = { code: string; name: string };
 
+const countryCache = new Map<string, CountryOption[]>();
+
 export function countryOptions(locale = "en"): CountryOption[] {
+  const cached = countryCache.get(locale);
+  if (cached) {
+    return cached;
+  }
   const names = new Intl.DisplayNames([locale], { type: "region" });
-  return regionCodes()
+  const options = regionCodes()
     .map((code) => ({ code, name: names.of(code) ?? code }))
     .sort((left, right) => left.name.localeCompare(right.name));
+  countryCache.set(locale, options);
+  return options;
 }
 
 export function callingCodeOptions(locale = "en"): Array<CountryOption & { callingCode: string }> {

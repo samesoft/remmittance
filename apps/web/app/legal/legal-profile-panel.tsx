@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { apiRequest } from "../lib/api";
 import { countryOptions } from "../lib/countries";
-import { Button, InlineAlert, StatusBadge } from "../ui/components";
+import { Button, FieldCaption, InlineAlert, StatusBadge } from "../ui/components";
 import { statusTone } from "../ui/status";
 
 type Item = {
@@ -51,26 +51,83 @@ type Props = {
   kind: "main" | "sub";
 };
 
+const readyProfiles = new Map<string, Setup>();
+const profileRequests = new Map<string, Promise<Awaited<ReturnType<typeof apiRequest<Setup>>>>>();
+
+function profileKey(token: string, path: string): string {
+  return `${token}\n${path}`;
+}
+
+function loadLegalProfile(token: string, path: string) {
+  const key = profileKey(token, path);
+  const pending = profileRequests.get(key);
+  if (pending) {
+    return pending;
+  }
+  const request = apiRequest<Setup>(path, token).then((result) => {
+    if (result.ok) {
+      readyProfiles.set(key, result.data);
+    }
+    return result;
+  });
+  profileRequests.set(key, request);
+  void request.finally(() => {
+    if (profileRequests.get(key) === request) {
+      profileRequests.delete(key);
+    }
+  });
+  return request;
+}
+
+export function prefetchLegalProfile(token: string, path: string): void {
+  if (token) {
+    void loadLegalProfile(token, path);
+  }
+}
+
 export function LegalProfilePanel({ token, path, kind }: Props) {
   const countries = useMemo(() => countryOptions(), []);
-  const [setup, setSetup] = useState<Setup | null>(null);
+  const [setup, setSetup] = useState<Setup | null>(() => (token ? readyProfiles.get(profileKey(token, path)) ?? null : null));
   const [error, setError] = useState("");
   const [fileCode, setFileCode] = useState("");
 
   async function load(): Promise<void> {
+    readyProfiles.delete(profileKey(token, path));
     const result = await apiRequest<Setup>(path, token);
     if (!result.ok) {
       setError(result.error);
       return;
     }
+    readyProfiles.set(profileKey(token, path), result.data);
     setSetup(result.data);
     setError("");
   }
 
   useEffect(() => {
-    if (token) {
-      void load();
+    if (!token) {
+      return;
     }
+    const cached = readyProfiles.get(profileKey(token, path));
+    if (cached) {
+      setSetup(cached);
+      setError("");
+      return;
+    }
+    let active = true;
+    void loadLegalProfile(token, path).then((result) => {
+      if (!active) {
+        return;
+      }
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setSetup(result.data);
+      setError("");
+    });
+    return () => {
+      active = false;
+    };
   }, [token, path]);
 
   async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -161,12 +218,14 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
     return <p>{error || "Loading the legal profile."}</p>;
   }
   const draft = setup.draft;
+  const usesMainIdentity = kind === "sub" && draft.legalRelationship === "BRANCH_OF_MAIN_AGENT";
+  const identityMode = usesMainIdentity ? "optional" : "required";
   const documentsRequested = setup.checklist.items.filter((item) => item.kind === "DOCUMENT");
   const registrationsRequested = setup.checklist.items.filter((item) => item.kind === "REGISTRATION");
   const missing = setup.checklist.items.filter((item) => item.missing);
 
   return (
-    <section>
+    <section className="legal-profile">
       <p>
         Status: <StatusBadge tone={statusTone(setup.displayStatus)}>{setup.displayStatus}</StatusBadge>
       </p>
@@ -176,10 +235,12 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       ) : null}
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       <form className="ui-form" onSubmit={(event) => void save(event)}>
+        <p className="field-note">Fields marked * are required before this profile can be submitted. Saving a draft does not require them.</p>
         {kind === "sub" ? (
           <label>
-            Legal relationship
+            <FieldCaption mode="required">Legal relationship</FieldCaption>
             <select
+              aria-required="true"
               value={draft.legalRelationship ?? ""}
               onChange={(event) => setSetup({ ...setup, draft: { ...draft, legalRelationship: event.target.value || null } })}
             >
@@ -191,46 +252,47 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
         ) : null}
         {kind === "sub" ? (
           <label>
-            Outlet name
-            <input value={draft.outletName ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, outletName: event.target.value } })} />
+            <FieldCaption mode="required">Outlet name</FieldCaption>
+            <input aria-required="true" value={draft.outletName ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, outletName: event.target.value } })} />
           </label>
         ) : null}
         {draft.legalRelationship !== "BRANCH_OF_MAIN_AGENT" ? (
           <label>
-            Legal name
-            <input value={draft.legalName ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, legalName: event.target.value } })} />
+            <FieldCaption mode={identityMode}>Legal name</FieldCaption>
+            <input aria-required={identityMode === "required"} value={draft.legalName ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, legalName: event.target.value } })} />
           </label>
         ) : (
           <p>This outlet uses the main agent's legal identity. Its own permit can still be recorded.</p>
         )}
         <label>
-          Trading name
+          <FieldCaption mode="optional">Trading name</FieldCaption>
           <input value={draft.tradingName ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, tradingName: event.target.value } })} />
         </label>
         <label>
-          Email
-          <input value={draft.email ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, email: event.target.value } })} />
+          <FieldCaption mode={identityMode}>Email</FieldCaption>
+          <input aria-required={identityMode === "required"} value={draft.email ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, email: event.target.value } })} />
         </label>
         <label>
-          Phone
-          <input value={draft.phone ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, phone: event.target.value } })} />
+          <FieldCaption mode={identityMode}>Phone</FieldCaption>
+          <input aria-required={identityMode === "required"} value={draft.phone ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, phone: event.target.value } })} />
         </label>
         <label>
-          Address
-          <input value={draft.addressLine1 ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, addressLine1: event.target.value } })} />
+          <FieldCaption mode="required">Address</FieldCaption>
+          <input aria-required="true" value={draft.addressLine1 ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, addressLine1: event.target.value } })} />
         </label>
         <label>
-          City
-          <input value={draft.locality ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, locality: event.target.value } })} />
+          <FieldCaption mode="required">City</FieldCaption>
+          <input aria-required="true" value={draft.locality ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, locality: event.target.value } })} />
         </label>
         <label>
-          Region
+          <FieldCaption mode="optional">Region</FieldCaption>
           <input value={draft.region ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, region: event.target.value } })} />
         </label>
         <label>
-          {kind === "sub" ? "Operating country" : "Registration country"}
+          <FieldCaption mode="required">{kind === "sub" ? "Operating country" : "Registration country"}</FieldCaption>
           {kind === "sub" ? (
             <select
+              aria-required="true"
               value={draft.countryCode ?? ""}
               onChange={(event) => setSetup({ ...setup, draft: { ...draft, countryCode: event.target.value } })}
             >
@@ -240,12 +302,12 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
               ))}
             </select>
           ) : (
-            <input value={draft.countryCode ?? ""} maxLength={2} onChange={(event) => setSetup({ ...setup, draft: { ...draft, countryCode: event.target.value.toUpperCase() } })} />
+            <input aria-required="true" value={draft.countryCode ?? ""} maxLength={2} onChange={(event) => setSetup({ ...setup, draft: { ...draft, countryCode: event.target.value.toUpperCase() } })} />
           )}
         </label>
         {kind === "main" ? (
           <label>
-            Operating country
+            <FieldCaption mode="optional">Operating country</FieldCaption>
             <select
               value={draft.operatingCountry ?? ""}
               onChange={(event) => setSetup({ ...setup, draft: { ...draft, operatingCountry: event.target.value || null } })}
@@ -275,23 +337,23 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       {setup.canEdit && registrationsRequested.length > 0 ? (
         <form className="ui-form" onSubmit={(event) => void addRegistration(event)}>
           <label>
-            Registration
-            <select name="registrationType" defaultValue={registrationsRequested[0]?.code}>
+            <FieldCaption mode="required">Registration</FieldCaption>
+            <select name="registrationType" defaultValue={registrationsRequested[0]?.code} required>
               {registrationsRequested.map((item) => (
                 <option key={item.code} value={item.code}>{item.code}</option>
               ))}
             </select>
           </label>
           <label>
-            Issuing authority
+            <FieldCaption mode="required">Issuing authority</FieldCaption>
             <input name="issuingAuthority" required />
           </label>
           <label>
-            Identifier
+            <FieldCaption mode="required">Identifier</FieldCaption>
             <input name="identifier" required />
           </label>
           <label>
-            Expiry
+            <FieldCaption mode="optional">Expiry</FieldCaption>
             <input name="expiresOn" type="date" />
           </label>
           <Button type="submit">Save registration</Button>
@@ -303,15 +365,18 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       {setup.canEdit && documentsRequested.length > 0 && !setup.checklist.noDocumentsRequired ? (
         <form className="ui-form" onSubmit={(event) => void upload(event)}>
           <label>
-            Evidence
-            <select value={fileCode} onChange={(event) => setFileCode(event.target.value)}>
+            <FieldCaption mode="required">Evidence</FieldCaption>
+            <select value={fileCode} required onChange={(event) => setFileCode(event.target.value)}>
               <option value="">Choose</option>
               {documentsRequested.map((item) => (
                 <option key={item.code} value={item.code}>{item.code}</option>
               ))}
             </select>
           </label>
-          <input name="file" type="file" accept="application/pdf,image/jpeg,image/png" />
+          <label>
+            <FieldCaption mode="required">File</FieldCaption>
+            <input name="file" type="file" accept="application/pdf,image/jpeg,image/png" required />
+          </label>
           <Button type="submit">Upload evidence</Button>
         </form>
       ) : null}

@@ -59,6 +59,21 @@ export function PageHeader({
   );
 }
 
+export function FieldCaption({ children, mode }: { children: ReactNode; mode: "required" | "optional" }) {
+  return (
+    <span>
+      {children}
+      {mode === "required" ? (
+        <span className="ui-required" aria-hidden="true">
+          {" *"}
+        </span>
+      ) : (
+        <span className="ui-optional"> (optional)</span>
+      )}
+    </span>
+  );
+}
+
 export function FormField({
   id,
   label,

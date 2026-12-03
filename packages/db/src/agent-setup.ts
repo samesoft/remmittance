@@ -62,6 +62,7 @@ export type SetupDraftInput = SetupDraft & {
 export type AgentSetupRepository = {
   mainAgentForSub(subAgentId: string): Promise<string | null>;
   read(actorUserId: string, mainAgentId: string, subAgentId?: string | null): Promise<AgentLegalResult<AgentSetupView>>;
+  readSub(actorUserId: string, subAgentId: string): Promise<AgentLegalResult<AgentSetupView>>;
   saveDraft(actorUserId: string, input: SetupDraftInput): Promise<AgentLegalResult<AgentSetupView>>;
   submit(actorUserId: string, mainAgentId: string, subAgentId?: string | null): Promise<AgentLegalResult<AgentSetupView>>;
   decide(
@@ -318,7 +319,15 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
     subAgentId: string | null,
     rights: Access,
   ): Promise<AgentSetupView> {
-    const legalCase = await loadCase(mainAgentId, subAgentId);
+    const [legalCase, operatingCountry, registrationRows, documentRows, receiptRows] = await Promise.all([
+      loadCase(mainAgentId, subAgentId),
+      readOperatingCountry(prisma, mainAgentId),
+      registrations(mainAgentId, subAgentId),
+      documents(mainAgentId, subAgentId),
+      prisma.$queryRaw<Array<{ name: string | null }>>(Prisma.sql`
+        SELECT app.agent_receipt_business_name(${mainAgentId}::uuid, ${subAgentId}::uuid) AS name
+      `),
+    ]);
     const draft: SetupDraft = {
       legalName: legalCase?.legalName ?? null,
       tradingName: legalCase?.tradingName ?? null,
@@ -332,17 +341,10 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       region: legalCase?.region ?? null,
       postalCode: legalCase?.postalCode ?? null,
       countryCode: legalCase?.countryCode ?? null,
-      operatingCountry: await readOperatingCountry(prisma, mainAgentId),
+      operatingCountry,
     };
     const stored = legalCase?.status ?? "SETUP_REQUIRED";
-    const [registrationRows, documentRows, matched, receiptRows] = await Promise.all([
-      registrations(mainAgentId, subAgentId),
-      documents(mainAgentId, subAgentId),
-      ruleFor(draft, subAgentId),
-      prisma.$queryRaw<Array<{ name: string | null }>>(Prisma.sql`
-        SELECT app.agent_receipt_business_name(${mainAgentId}::uuid, ${subAgentId}::uuid) AS name
-      `),
-    ]);
+    const matched = await ruleFor(draft, subAgentId);
     const activeDocuments = currentDocuments(documentRows);
     let items: SetupChecklistItem[] = [];
     let outcome: AgentSetupView["checklist"]["outcome"];
@@ -416,14 +418,158 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
     mainAgentId: string,
     subAgentId: string | null,
   ): Promise<AgentLegalResult<AgentSetupView>> {
-    if (!(await ownerExists(mainAgentId, subAgentId))) {
-      return { status: "not_found" };
-    }
-    const rights = await access(actorUserId, mainAgentId, subAgentId);
-    if (!rights.editor && !rights.reviewer) {
+    const [exists, rights] = await Promise.all([
+      ownerExists(mainAgentId, subAgentId),
+      access(actorUserId, mainAgentId, subAgentId),
+    ]);
+    if (!exists || (!rights.editor && !rights.reviewer)) {
       return { status: "not_found" };
     }
     return { status: "ok", value: await present(actorUserId, mainAgentId, subAgentId, rights) };
+  }
+
+  async function readSub(actorUserId: string, subAgentId: string): Promise<AgentLegalResult<AgentSetupView>> {
+    const mainOf = () => Prisma.sql`(SELECT main_agent_id FROM app.sub_agents WHERE id = ${subAgentId}::uuid)`;
+    const [located, rightsRows, legalRows, countryRows, registrationRows, documentRows, receiptRows] = await Promise.all([
+      prisma.$queryRaw<Array<{ main_agent_id: string }>>(Prisma.sql`
+        SELECT main_agent_id FROM app.sub_agents WHERE id = ${subAgentId}::uuid
+      `),
+      prisma.$queryRaw<Array<{ editor: boolean; reviewer: boolean }>>(Prisma.sql`
+        SELECT app.agent_profile_can_edit(${actorUserId}::uuid, ${mainOf()}, ${subAgentId}::uuid) AS editor,
+               app.agent_profile_can_review(${actorUserId}::uuid, ${mainOf()}) AS reviewer
+      `),
+      prisma.$queryRaw<CaseRow[]>(Prisma.sql`
+        SELECT id, status, submitted_by,
+               draft_legal_name AS "legalName", draft_trading_name AS "tradingName",
+               draft_outlet_name AS "outletName", draft_legal_relationship AS "legalRelationship",
+               draft_email AS email, draft_phone AS phone,
+               draft_address_line1 AS "addressLine1", draft_address_line2 AS "addressLine2",
+               draft_locality AS locality, draft_region AS region, draft_postal_code AS "postalCode",
+               btrim(draft_country_code) AS "countryCode",
+               approved_legal_name, btrim(approved_country_code) AS approved_country_code,
+               approved_region, approved_legal_relationship
+        FROM app.agent_legal_cases
+        WHERE main_agent_id = ${mainOf()}
+          AND sub_agent_id IS NOT DISTINCT FROM ${subAgentId}::uuid
+      `),
+      prisma.$queryRaw<Array<{ operating_country: string | null }>>(Prisma.sql`
+        SELECT btrim(operating_country) AS operating_country
+        FROM app.main_agents
+        WHERE id = ${mainOf()}
+      `),
+      prisma.$queryRaw<RegistrationRow[]>(Prisma.sql`
+        SELECT id, registration_type, identifier, expires_on, lifecycle,
+               (expires_on IS NOT NULL AND expires_on < CURRENT_DATE) AS expired
+        FROM app.organization_registrations
+        WHERE main_agent_id = ${mainOf()}
+          AND sub_agent_id IS NOT DISTINCT FROM ${subAgentId}::uuid
+          AND lifecycle <> 'RECORDED'
+        ORDER BY created_at
+      `),
+      prisma.$queryRaw<DocumentRow[]>(Prisma.sql`
+        SELECT id, document_code, scan_status, review_status, previous_document_id
+        FROM app.agent_documents
+        WHERE main_agent_id = ${mainOf()}
+          AND sub_agent_id IS NOT DISTINCT FROM ${subAgentId}::uuid
+        ORDER BY created_at
+      `),
+      prisma.$queryRaw<Array<{ name: string | null }>>(Prisma.sql`
+        SELECT app.agent_receipt_business_name(${mainOf()}, ${subAgentId}::uuid) AS name
+      `),
+    ]);
+    const mainAgentId = located[0]?.main_agent_id;
+    const rights = { editor: rightsRows[0]?.editor === true, reviewer: rightsRows[0]?.reviewer === true };
+    if (!mainAgentId || (!rights.editor && !rights.reviewer)) {
+      return { status: "not_found" };
+    }
+    const legalCase = legalRows[0] ?? null;
+    const code = countryRows[0]?.operating_country?.trim().toUpperCase() ?? "";
+    const draft: SetupDraft = {
+      legalName: legalCase?.legalName ?? null,
+      tradingName: legalCase?.tradingName ?? null,
+      outletName: legalCase?.outletName ?? null,
+      legalRelationship: legalCase?.legalRelationship ?? null,
+      email: legalCase?.email ?? null,
+      phone: legalCase?.phone ?? null,
+      addressLine1: legalCase?.addressLine1 ?? null,
+      addressLine2: legalCase?.addressLine2 ?? null,
+      locality: legalCase?.locality ?? null,
+      region: legalCase?.region ?? null,
+      postalCode: legalCase?.postalCode ?? null,
+      countryCode: legalCase?.countryCode ?? null,
+      operatingCountry: /^[A-Z]{2}$/.test(code) ? code : null,
+    };
+    const stored = legalCase?.status ?? "SETUP_REQUIRED";
+    const matched = await ruleFor(draft, subAgentId);
+    const activeDocuments = currentDocuments(documentRows);
+    let items: SetupChecklistItem[] = [];
+    let outcome: AgentSetupView["checklist"]["outcome"];
+    if (!draft.countryCode || !draft.legalRelationship) {
+      outcome = "setup_required";
+    } else if (!matched) {
+      outcome = "configuration_needed";
+    } else {
+      outcome = "ready";
+      const because = appliesBecause(matched.jurisdiction_basis);
+      const source = await itemsFor(matched.id);
+      items = source.map((item) => {
+        const missingRegistration =
+          item.kind === "REGISTRATION" &&
+          !registrationRows.some(
+            (row) =>
+              row.registration_type === item.code &&
+              row.identifier.trim().length > 0 &&
+              row.lifecycle !== "CHANGES_REQUESTED" &&
+              !expired(row),
+          );
+        const missingDocument =
+          item.kind === "DOCUMENT" &&
+          !matched.no_documents_required &&
+          !activeDocuments.some((row) => row.document_code === item.code && row.scan_status === "CLEAN" && row.review_status !== "REJECTED");
+        return {
+          ...item,
+          appliesBecause: because,
+          missing: item.requirement === "REQUIRED" && (missingRegistration || missingDocument),
+        };
+      });
+    }
+    const permitExpired =
+      stored === "APPROVED" &&
+      items.some((item) => item.kind === "REGISTRATION" && item.requirement === "REQUIRED" && item.missing);
+    const display = permitExpired ? "EXPIRED" : stored;
+    return {
+      status: "ok",
+      value: {
+        displayStatus: labels[display] ?? "Setup required",
+        status: stored,
+        canEdit: rights.editor && stored !== "PENDING_REVIEW",
+        canReview: rights.reviewer && stored === "PENDING_REVIEW" && legalCase?.submitted_by !== actorUserId,
+        ownSubmission: legalCase?.submitted_by === actorUserId,
+        receiptName: receiptRows[0]?.name ?? null,
+        approvedLegalName: legalCase?.approved_legal_name ?? null,
+        draft,
+        checklist: {
+          outcome,
+          noDocumentsRequired: matched?.no_documents_required === true,
+          expiryRestriction: matched?.expiry_restriction ?? "NONE",
+          items,
+        },
+        registrations: registrationRows.map((row) => ({
+          id: row.id,
+          registrationType: row.registration_type,
+          identifier: row.identifier,
+          expiresOn: dateOnly(row.expires_on),
+          lifecycle: row.lifecycle,
+        })),
+        documents: documentRows.map((row) => ({
+          id: row.id,
+          documentCode: row.document_code,
+          scanStatus: row.scan_status,
+          reviewStatus: row.review_status,
+          replacesDocumentId: row.previous_document_id,
+        })),
+      },
+    };
   }
 
   async function audit(mainAgentId: string, actorUserId: string, action: string, entityId: string): Promise<void> {
@@ -441,6 +587,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       return rows[0]?.main_agent_id ?? null;
     },
     read: visible,
+    readSub,
 
     async saveDraft(actorUserId, input) {
       const subAgentId = input.subAgentId ?? null;

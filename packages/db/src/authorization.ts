@@ -149,6 +149,79 @@ function passwordErrorText(error: unknown): string {
   return parts.join("\n");
 }
 
+type LoadedPrincipalRow = {
+  id: string;
+  auth_user_id: string;
+  disabled_at: Date | null;
+  must_change_password: boolean;
+  platform_roles: unknown;
+  platform_company_name: string | null;
+  memberships: unknown;
+};
+
+const membershipRoles = new Set<MembershipRoleName>([
+  "MAIN_ADMIN",
+  "MAIN_AGENT_ADMIN",
+  "BRANCH_ADMIN",
+  "SUB_AGENT_ADMIN",
+  "OPERATOR",
+  "DOCUMENT_REVIEWER",
+]);
+
+function jsonValue(value: unknown): unknown {
+  if (typeof value !== "string") {
+    return value;
+  }
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return value;
+  }
+}
+
+function platformRolesFrom(value: unknown): Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE"> {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.flatMap((role) =>
+    role === "PLATFORM_ADMIN" || role === "PLATFORM_FINANCE" ? [role] : [],
+  );
+}
+
+function membershipsFrom(value: unknown): ActiveMembership[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const memberships: ActiveMembership[] = [];
+  for (const row of value) {
+    if (!row || typeof row !== "object") {
+      continue;
+    }
+    const item = row as Record<string, unknown>;
+    const role = item.role;
+    if (
+      typeof item.id !== "string" ||
+      typeof item.mainAgentId !== "string" ||
+      typeof item.subAgentId !== "string" ||
+      typeof item.businessName !== "string" ||
+      typeof item.branchName !== "string" ||
+      typeof role !== "string" ||
+      !membershipRoles.has(role as MembershipRoleName)
+    ) {
+      continue;
+    }
+    memberships.push({
+      id: item.id,
+      mainAgentId: item.mainAgentId,
+      subAgentId: item.subAgentId,
+      businessName: item.businessName,
+      branchName: item.branchName,
+      role: role as MembershipRoleName,
+    });
+  }
+  return memberships;
+}
+
 function isUniqueViolation(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -162,68 +235,75 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
   return {
     async loadPrincipal(authUserId) {
       const membershipStarted = Date.now();
-      const user = await prisma.appUser.findUnique({
-        where: { authUserId },
-        select: {
-          id: true,
-          authUserId: true,
-          disabledAt: true,
-          mustChangePassword: true,
-          platformGrants: { select: { role: true } },
-          memberships: {
-            where: {
-              deactivatedAt: null,
-              mainAgent: { is: { deactivatedAt: null } },
-              subAgent: { is: { deactivatedAt: null } },
-            },
-            select: {
-              id: true,
-              mainAgentId: true,
-              subAgentId: true,
-              role: true,
-              mainAgent: { select: { name: true, legalName: true, tradingName: true } },
-              subAgent: { select: { name: true } },
-            },
-          },
-        },
-      });
-
+      // One round trip. Nested Prisma reads were a query per relation, and each
+      // remote round trip was visible as "Checking the session."
+      const rows = await prisma.$queryRaw<LoadedPrincipalRow[]>`
+        SELECT
+          u.id::text AS id,
+          u.auth_user_id::text AS auth_user_id,
+          u.disabled_at,
+          u.must_change_password,
+          COALESCE((
+            SELECT jsonb_agg(g.role ORDER BY g.role)
+            FROM app.platform_grants g
+            WHERE g.app_user_id = u.id
+          ), '[]'::jsonb) AS platform_roles,
+          (
+            SELECT COALESCE(NULLIF(btrim(c.legal_name), ''), NULLIF(btrim(c.trading_name), ''))
+            FROM app.platform_companies c
+            LIMIT 1
+          ) AS platform_company_name,
+          COALESCE((
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'id', m.id,
+                'mainAgentId', m.main_agent_id,
+                'subAgentId', m.sub_agent_id,
+                'role', m.role,
+                'businessName', COALESCE(
+                  NULLIF(btrim(ma.legal_name), ''),
+                  NULLIF(btrim(ma.trading_name), ''),
+                  btrim(ma.name)
+                ),
+                'branchName', btrim(sa.name)
+              )
+              ORDER BY m.created_at, m.id
+            )
+            FROM app.memberships m
+            JOIN app.main_agents ma
+              ON ma.id = m.main_agent_id
+             AND ma.deactivated_at IS NULL
+            JOIN app.sub_agents sa
+              ON sa.id = m.sub_agent_id
+             AND sa.main_agent_id = m.main_agent_id
+             AND sa.deactivated_at IS NULL
+            WHERE m.app_user_id = u.id
+              AND m.deactivated_at IS NULL
+          ), '[]'::jsonb) AS memberships
+        FROM app.app_users u
+        WHERE u.auth_user_id = ${authUserId}::uuid
+      `;
+      const user = rows[0];
       if (!user) {
         return { status: "unknown" };
       }
-      if (user.disabledAt) {
+      if (user.disabled_at) {
         return { status: "disabled" };
       }
 
-      const platformRoles = user.platformGrants.flatMap((grant) =>
-        grant.role === "PLATFORM_ADMIN" || grant.role === "PLATFORM_FINANCE" ? [grant.role] : [],
-      );
-      // Platform company is a second round trip only when grants exist.
-      const company = platformRoles.length
-        ? await prisma.platformCompany.findFirst({ select: { legalName: true, tradingName: true } })
-        : null;
-      const platformCompanyName = company?.legalName.trim() || company?.tradingName?.trim() || "";
+      const platformRoles = platformRolesFrom(jsonValue(user.platform_roles));
+      const platformCompanyName = platformRoles.length ? user.platform_company_name?.trim() ?? "" : "";
       const membershipQueryMs = Date.now() - membershipStarted;
       return {
         status: "active",
         membershipQueryMs,
         principal: {
           appUserId: user.id,
-          authUserId: user.authUserId,
+          authUserId: user.auth_user_id,
           platformRoles,
           ...(platformCompanyName ? { platformCompanyName } : {}),
-          ...(user.mustChangePassword ? { mustChangePassword: true } : {}),
-          memberships: user.memberships.map((membership) => ({
-            id: membership.id,
-            mainAgentId: membership.mainAgentId,
-            subAgentId: membership.subAgentId,
-            businessName:
-              membership.mainAgent.legalName?.trim() ||
-              membership.mainAgent.tradingName?.trim() ||
-              membership.mainAgent.name.trim(),
-            branchName: membership.subAgent.name.trim(),
-            role: membership.role,
-          })),
+          ...(user.must_change_password ? { mustChangePassword: true } : {}),
+          memberships: membershipsFrom(jsonValue(user.memberships)),
         },
       };
     },
