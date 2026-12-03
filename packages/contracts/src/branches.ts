@@ -130,6 +130,18 @@ export const acceptInvitationSchema = z
   })
   .strict();
 
+export const createInvitedAccountSchema = z
+  .object({
+    token: z.string().trim().regex(/^[0-9a-f]{64}$/),
+    username: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9][a-z0-9._-]{1,31}$/),
+    password: z.string().min(1).max(72),
+  })
+  .strict();
+
 export type CreateSubAgentInput = z.infer<typeof createSubAgentSchema>;
 export type UpdateSubAgentInput = z.infer<typeof updateSubAgentSchema>;
 export type CreateBranchUserInput = z.infer<typeof createBranchUserSchema>;

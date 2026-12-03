@@ -135,14 +135,14 @@ export function newAccountError(username: string, password: string, confirm: str
   if (!usernamePattern.test(name)) {
     return name.length === 0 ? "Enter a username." : "Use 2 to 32 characters: letters, numbers, and . _ -.";
   }
-  if (password.length < 8 || password.length > 72) {
-    return "Use a password of at least 8 characters.";
+  if (password.length === 0) {
+    return "Enter a password.";
+  }
+  if (password.length > 72) {
+    return "The password cannot be longer than 72 characters.";
   }
   if (password !== confirm) {
     return "Enter the same password in both fields.";
-  }
-  if (password.toLowerCase() === name) {
-    return "The password cannot match the username.";
   }
   return "";
 }

@@ -31,6 +31,7 @@ export type {
 } from "./access";
 export {
   acceptInvitationSchema,
+  createInvitedAccountSchema,
   createBranchUserSchema,
   createSubAgentSchema,
   staffRoleSchema,

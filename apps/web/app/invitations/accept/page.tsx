@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest, saveToken } from "../../lib/api";
-import { newAccountError, signInIdentity, signInWithPassword } from "../../lib/staff-session";
+import { newAccountError, signInWithPassword } from "../../lib/staff-session";
 import { saveMembershipId } from "../../lib/workspace";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
@@ -22,16 +22,23 @@ function homeForRole(role: string): string {
   return "/desk";
 }
 
-function signupMessage(payload: { error_description?: string; msg?: string; error_code?: string; code?: string }): string {
-  const code = payload.error_code || payload.code || "";
-  const text = `${payload.error_description ?? ""} ${payload.msg ?? ""}`.toLowerCase();
-  if (code === "user_already_exists" || text.includes("already")) {
+function accountFailure(error: string): string {
+  if (error === "conflict") {
     return "That username is already in use. Sign in and accept instead.";
   }
-  if (text.includes("invalid")) {
-    return "Use 2 to 32 characters: letters, numbers, and . _ -.";
+  if (error === "not_found") {
+    return "This invitation link is not valid.";
   }
-  return "The account could not be created.";
+  if (error === "expired") {
+    return "This invitation link has expired. Ask for a new link.";
+  }
+  if (error === "forbidden") {
+    return "This invitation can no longer be accepted.";
+  }
+  if (error === "invalid_request") {
+    return "Use 2 to 32 characters: letters, numbers, and . _ -. Enter a password of at most 72 characters.";
+  }
+  return "The account service is unavailable.";
 }
 
 export default function AcceptInvitationPage() {
@@ -41,6 +48,7 @@ export default function AcceptInvitationPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -87,30 +95,26 @@ export default function AcceptInvitationPage() {
     }
     setPending(true);
     setError("");
-    try {
-      const response = await fetch(`${supabaseUrl}/auth/v1/signup`, {
-        method: "POST",
-        headers: { apikey: supabaseAnonKey, "content-type": "application/json" },
-        body: JSON.stringify({ email: signInIdentity(username), password }),
-      });
-      const payload = (await response.json()) as {
-        access_token?: string;
-        error_description?: string;
-        msg?: string;
-        error_code?: string;
-        code?: string;
-      };
-      if (!response.ok || !payload.access_token) {
-        setError(signupMessage(payload));
-        setPending(false);
-        return;
-      }
-      setPassword("");
-      setConfirm("");
-      await accept(payload.access_token);
-    } catch {
-      setError("The account could not be created.");
+    const created = await apiRequest<{ membershipId: string; role: string }>("/invitations/account", "", {
+      method: "POST",
+      body: JSON.stringify({ token: invitationToken, username: username.trim().toLowerCase(), password }),
+    });
+    if (!created.ok) {
+      setError(created.message || accountFailure(created.error));
+      setPending(false);
+      return;
     }
+    const signedIn = await signInWithPassword(username, password);
+    if (!signedIn.ok) {
+      setError("The account was created. Sign in with this username and password.");
+      setPending(false);
+      return;
+    }
+    setPassword("");
+    setConfirm("");
+    saveToken(signedIn.accessToken);
+    saveMembershipId(created.data.membershipId);
+    router.push(homeForRole(created.data.role));
     setPending(false);
   }
 
@@ -132,23 +136,34 @@ export default function AcceptInvitationPage() {
           </label>
           <label>
             Password
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete="new-password"
-              required
-            />
+            <span className="entry-password">
+              <input
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="new-password"
+                required
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowPassword((current) => !current)}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </span>
           </label>
           <label>
             Confirm password
-            <input
-              type="password"
-              value={confirm}
-              onChange={(event) => setConfirm(event.target.value)}
-              autoComplete="new-password"
-              required
-            />
+            <span className="entry-password">
+              <input
+                type={showPassword ? "text" : "password"}
+                value={confirm}
+                onChange={(event) => setConfirm(event.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </span>
           </label>
           <button type="submit" disabled={pending || invitationToken.length === 0}>
             Create account and accept

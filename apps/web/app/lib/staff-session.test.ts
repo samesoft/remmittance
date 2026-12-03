@@ -88,10 +88,12 @@ test("a username signs in as the platform staff address", () => {
 });
 
 test("a new account needs a username and a matching password", () => {
-  assert.equal(newAccountError("hassan", "temporary-pass", "temporary-pass"), "");
-  assert.equal(newAccountError("user@gmail.com", "temporary-pass", "temporary-pass"), "Use 2 to 32 characters: letters, numbers, and . _ -.");
+  assert.equal(newAccountError("hassan", "ab", "ab"), "");
+  assert.equal(newAccountError("hassan", "hassan", "hassan"), "");
+  assert.equal(newAccountError("user@gmail.com", "ab", "ab"), "Use 2 to 32 characters: letters, numbers, and . _ -.");
   assert.equal(newAccountError("hassan", "temporary-pass", "other-pass"), "Enter the same password in both fields.");
-  assert.equal(newAccountError("hassan12", "hassan12", "hassan12"), "The password cannot match the username.");
+  assert.equal(newAccountError("hassan", "", ""), "Enter a password.");
+  assert.equal(newAccountError("hassan", "x".repeat(73), "x".repeat(73)), "The password cannot be longer than 72 characters.");
 });
 
 test("a rejected password stays a generic credential error", async () => {

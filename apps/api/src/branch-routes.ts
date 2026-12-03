@@ -1,5 +1,6 @@
 import {
   acceptInvitationSchema,
+  createInvitedAccountSchema,
   branchCreateFieldErrors,
   branchRegionIssue,
   createBranchUserSchema,
@@ -466,6 +467,33 @@ export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteO
     await resetPassword(options, request, reply, branchAdminRoles, true);
   });
 
+  app.post("/invitations/account", async (request, reply) => {
+    const parsed = createInvitedAccountSchema.safeParse(request.body);
+    if (!parsed.success) {
+      reply.code(400).send({
+        error: "invalid_request",
+        message: "Use 2 to 32 characters: letters, numbers, and . _ -. Enter a password of at most 72 characters.",
+      });
+      return;
+    }
+    const result = await options.branches.createInvitedAccount(parsed.data);
+    if (result.status === "ok") {
+      reply.code(201).send({
+        membershipId: result.value.membershipId,
+        role: result.value.role,
+        mainAgentId: result.value.mainAgentId,
+        subAgentId: result.value.subAgentId,
+      });
+      return;
+    }
+    const status =
+      result.status === "not_found" ? 404 : result.status === "conflict" ? 409 : result.status === "invalid" ? 400 : 403;
+    reply.code(status).send({
+      error: result.status === "invalid" ? "invalid_request" : result.status,
+      message: invitedAccountMessage(result.status, result.reason),
+    });
+  });
+
   app.post("/invitations/accept", async (request, reply) => {
     const parsed = acceptInvitationSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -655,6 +683,42 @@ async function deliver(options: BranchRouteOptions, invitation: IssuedInvitation
     token: invitation.token,
   });
   return options.branches.recordDelivery(invitation.invitationId, sent.delivered);
+}
+
+function invitedAccountMessage(status: string, reason?: string): string {
+  if (reason?.startsWith("detail:")) {
+    return reason.slice("detail:".length);
+  }
+  if (reason === "service") {
+    return "The account service is unavailable.";
+  }
+  if (reason === "not_ready") {
+    return "The account could not be created because the server has not been updated yet.";
+  }
+  if (reason === "password_too_long") {
+    return "The password cannot be longer than 72 characters.";
+  }
+  if (reason === "password_empty") {
+    return "Enter a password.";
+  }
+  if (reason === "username") {
+    return status === "conflict"
+      ? "That username is already in use. Sign in and accept instead."
+      : "Use 2 to 32 characters: letters, numbers, and . _ -.";
+  }
+  if (reason === "accepted") {
+    return "This invitation was already accepted. Sign in with that username and password.";
+  }
+  if (status === "expired") {
+    return "This invitation link has expired. Ask for a new link.";
+  }
+  if (status === "not_found") {
+    return "This invitation link is not valid.";
+  }
+  if (status === "forbidden") {
+    return "This invitation can no longer be accepted.";
+  }
+  return "The account could not be created. Check the username and password, then try again.";
 }
 
 function publicInvitation(value: unknown): unknown {

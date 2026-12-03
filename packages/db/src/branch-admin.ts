@@ -173,6 +173,11 @@ export type BranchAdminRepository = {
     email: string;
     token: string;
   }): Promise<WriteResult<AcceptedInvitation>>;
+  createInvitedAccount(input: {
+    token: string;
+    username: string;
+    password: string;
+  }): Promise<WriteResult<AcceptedInvitation>>;
 };
 
 export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
@@ -720,6 +725,46 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
         throw error;
       }
     },
+
+    async createInvitedAccount(input) {
+      const tokenSha256 = createHash("sha256").update(input.token).digest("hex");
+      try {
+        const rows = await prisma.$queryRaw<
+          Array<{ membership_id: string; membership_role: string; main_agent_id: string; sub_agent_id: string }>
+        >`
+          SELECT membership_id, membership_role, main_agent_id, sub_agent_id
+          FROM app.create_invited_account(${tokenSha256}, ${input.username}, ${input.password})
+        `;
+        const row = rows[0];
+        if (!row) {
+          return { status: "not_found" };
+        }
+        return {
+          status: "ok",
+          value: {
+            membershipId: row.membership_id,
+            role: row.membership_role,
+            mainAgentId: row.main_agent_id,
+            subAgentId: row.sub_agent_id,
+          },
+        };
+      } catch (error) {
+        const mapped = invitedAccountFailure(error);
+        if (mapped?.status === "expired") {
+          await prisma.staffInvitation.updateMany({
+            where: { tokenSha256, status: "PENDING" },
+            data: { status: "EXPIRED" },
+          });
+        }
+        if (mapped) {
+          return mapped;
+        }
+        const detail = safeAccountDetail(error, input.password);
+        return detail
+          ? { status: "invalid", reason: `detail:${detail}` }
+          : { status: "invalid", reason: "service" };
+      }
+    },
   };
 }
 
@@ -857,6 +902,70 @@ async function branchSignIns(
 }
 
 function provisionFailure(error: unknown): { status: "forbidden" | "conflict" | "invalid" | "not_found" } | undefined {
+  const text = errorText(error);
+  if (/P0002|\bnot_found\b/.test(text)) {
+    return { status: "not_found" };
+  }
+  if (/42501|\bforbidden\b/.test(text)) {
+    return { status: "forbidden" };
+  }
+  if (/23505|\bconflict\b/.test(text)) {
+    return { status: "conflict" };
+  }
+  if (/22023|\binvalid\b/.test(text)) {
+    return { status: "invalid" };
+  }
+  return undefined;
+}
+
+function invitedAccountFailure(
+  error: unknown,
+): { status: "forbidden" | "conflict" | "invalid" | "not_found" | "expired"; reason?: string } | undefined {
+  const text = errorText(error);
+  if (text.includes("password_too_long")) {
+    return { status: "invalid", reason: "password_too_long" };
+  }
+  if (text.includes("password_empty")) {
+    return { status: "invalid", reason: "password_empty" };
+  }
+  if (text.includes("username_invalid")) {
+    return { status: "invalid", reason: "username" };
+  }
+  if (text.includes("username_taken")) {
+    return { status: "conflict", reason: "username" };
+  }
+  if (text.includes("already_accepted")) {
+    return { status: "conflict", reason: "accepted" };
+  }
+  if (text.includes("expired")) {
+    return { status: "expired" };
+  }
+  if (/P0002|\bnot_found\b/.test(text)) {
+    return { status: "not_found" };
+  }
+  if (/42501|\bforbidden\b/.test(text)) {
+    return { status: "forbidden" };
+  }
+  if (text.includes("does not exist")) {
+    return { status: "invalid", reason: "not_ready" };
+  }
+  return undefined;
+}
+
+function safeAccountDetail(error: unknown, password: string): string {
+  const lines = errorText(error)
+    .split("\n")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && (password.length === 0 || !part.includes(password)));
+  const reported = lines.find((part) => part.toLowerCase().includes("message:"));
+  const line = reported ?? lines.find((part) => !part.startsWith("Invalid `") && !part.startsWith("Raw query failed"));
+  if (!line) {
+    return "";
+  }
+  return line.replace(/^.*message:\s*/i, "").replace(/`/g, "").slice(0, 180);
+}
+
+function errorText(error: unknown): string {
   const parts: string[] = [];
   const visit = (current: unknown): void => {
     if (!current || typeof current !== "object" || parts.length > 12) {
@@ -872,20 +981,7 @@ function provisionFailure(error: unknown): { status: "forbidden" | "conflict" | 
     visit(record.cause);
   };
   visit(error);
-  const text = parts.join("\n");
-  if (/P0002|\bnot_found\b/.test(text)) {
-    return { status: "not_found" };
-  }
-  if (/42501|\bforbidden\b/.test(text)) {
-    return { status: "forbidden" };
-  }
-  if (/23505|\bconflict\b/.test(text)) {
-    return { status: "conflict" };
-  }
-  if (/22023|\binvalid\b/.test(text)) {
-    return { status: "invalid" };
-  }
-  return undefined;
+  return parts.join("\n");
 }
 
 function invitationLabel(
