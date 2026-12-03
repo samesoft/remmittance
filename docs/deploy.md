@@ -4,27 +4,29 @@ Staging-shaped host deploy for one Ubuntu VPS. This is not a live-money go-live.
 
 ## Hostnames
 
+One public host. Nginx routes by path in `deploy/nginx/remit.conf` only.
+
 | Role | URL | Upstream |
 | --- | --- | --- |
-| Web | `https://remit.samesoftware.app` | `127.0.0.1:4065` |
-| API | `https://remit-api.samesoftware.app` | `127.0.0.1:5065` |
+| Web | `https://remit.samesoftware.app/` | `127.0.0.1:4065` |
+| API | `https://remit.samesoftware.app/api/...` | `127.0.0.1:5065` (`/api` stripped) |
 
 TLS uses the existing Let’s Encrypt wildcard for `*.samesoftware.app`. Do not run Certbot issuance as part of this deploy.
 
-Default cert paths in the Nginx templates:
+Default cert paths in the Nginx template:
 
 ```text
 /etc/letsencrypt/live/samesoftware.app/fullchain.pem
 /etc/letsencrypt/live/samesoftware.app/privkey.pem
 ```
 
-If the live directory name on the server differs, edit only those two lines in `deploy/nginx/remit.conf` and `deploy/nginx/remit-api.conf`.
+If the live directory name on the server differs, edit only those two lines in `deploy/nginx/remit.conf`.
 
 ## Prerequisites
 
 - Ubuntu VPS (Nginx installed and managed separately)
 - Deploy user with passwordless or interactive `sudo` for missing Node/pnpm/PM2 packages only
-- DNS A/AAAA for `remit.samesoftware.app` and `remit-api.samesoftware.app` pointing at the VPS
+- DNS A/AAAA for `remit.samesoftware.app` pointing at the VPS
 - Hosted Supabase project (Postgres, Auth JWT secret, Storage). Do not run `pnpm exec supabase start` on this host
 - Wildcard certificate already installed and readable by Nginx
 
@@ -52,8 +54,8 @@ chmod 600 apps/api/.env packages/db/.env
 
 Required production values:
 
-- `WEB_ORIGIN=https://remit.samesoftware.app`
-- `NEXT_PUBLIC_API_URL=https://remit-api.samesoftware.app`
+- `WEB_ORIGIN=https://remit.samesoftware.app` (exact origin, no trailing slash)
+- `NEXT_PUBLIC_API_URL=https://remit.samesoftware.app/api`
 - `API_PORT=5065`
 - Real `DATABASE_URL` / `DATABASE_URL_RUNTIME` (direct Postgres URL, not the pooler for migrations)
 - Real `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, and web anon key
@@ -90,15 +92,15 @@ Do not run `pnpm db:seed` against production unless you intentionally want the f
 
 ### 3. Nginx (manual)
 
-Nginx is not touched by `server-setup.sh`. Install site configs yourself:
+Nginx is not touched by `server-setup.sh`. Install the single site yourself:
 
 ```bash
 sudo cp deploy/nginx/snippets/websocket-map.conf /etc/nginx/conf.d/remit-websocket-map.conf
 sudo cp deploy/nginx/snippets/proxy-params.conf /etc/nginx/snippets/remit-proxy-params.conf
 sudo cp deploy/nginx/remit.conf /etc/nginx/sites-available/remit.samesoftware.app
-sudo cp deploy/nginx/remit-api.conf /etc/nginx/sites-available/remit-api.samesoftware.app
 sudo ln -sf /etc/nginx/sites-available/remit.samesoftware.app /etc/nginx/sites-enabled/
-sudo ln -sf /etc/nginx/sites-available/remit-api.samesoftware.app /etc/nginx/sites-enabled/
+# Remove any old separate API site if it was enabled earlier:
+sudo rm -f /etc/nginx/sites-enabled/remit-api.samesoftware.app
 sudo nginx -t
 sudo systemctl reload nginx
 ```
@@ -108,11 +110,11 @@ Firewall: allow 80 and 443 only for public traffic. The Node processes listen on
 ### 4. Verify public URLs
 
 ```bash
-curl -i https://remit-api.samesoftware.app/health/live
-curl -i https://remit-api.samesoftware.app/health/ready
+curl -i https://remit.samesoftware.app/api/health/live
+curl -i https://remit.samesoftware.app/api/health/ready
 ```
 
-Open `https://remit.samesoftware.app`. Liveness is process-up. Readiness is `200` only when Postgres answers `SELECT 1`.
+Open `https://remit.samesoftware.app`. The browser should call `/api/me` on the same host. Liveness is process-up. Readiness is `200` only when Postgres answers `SELECT 1`.
 
 ## Redeploy
 

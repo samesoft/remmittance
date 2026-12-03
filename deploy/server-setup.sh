@@ -221,6 +221,6 @@ echo "  Web upstream: 127.0.0.1:${WEB_PORT}"
 echo
 echo "Nginx is manual. Install site configs from deploy/nginx/ when ready:"
 echo "  See docs/deploy.md (Nginx section)."
-echo "  Public hosts: https://remit.samesoftware.app and https://remit-api.samesoftware.app"
+echo "  Public host: https://remit.samesoftware.app (API under /api/)"
 echo
 pm2 status
