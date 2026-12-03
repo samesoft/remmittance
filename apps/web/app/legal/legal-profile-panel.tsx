@@ -18,6 +18,7 @@ type Setup = {
   displayStatus: string;
   canEdit: boolean;
   canReview: boolean;
+  countryFromMainAgent?: boolean;
   receiptName: string | null;
   approvedLegalName: string | null;
   draft: {
@@ -290,7 +291,20 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
         </label>
         <label>
           <FieldCaption mode="required">{kind === "sub" ? "Operating country" : "Registration country"}</FieldCaption>
-          {kind === "sub" ? (
+          {kind === "sub" && setup.countryFromMainAgent ? (
+            <>
+              <input
+                readOnly
+                aria-readonly="true"
+                value={
+                  draft.countryCode
+                    ? `${countries.find((option) => option.code === draft.countryCode)?.name ?? draft.countryCode} (${draft.countryCode})`
+                    : ""
+                }
+              />
+              <span className="field-note">Comes from the main agent.</span>
+            </>
+          ) : kind === "sub" ? (
             <select
               aria-required="true"
               value={draft.countryCode ?? ""}
@@ -322,7 +336,13 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
         {setup.canEdit ? <Button type="submit">Save draft</Button> : null}
       </form>
       <h3>Checklist</h3>
-      {setup.checklist.outcome === "setup_required" ? <p>Choose the country and, for an outlet, the legal relationship.</p> : null}
+      {setup.checklist.outcome === "setup_required" ? (
+        <p>
+          {kind === "sub"
+            ? "The country comes from the main agent. Choose the legal relationship."
+            : "Choose the country and, for an outlet, the legal relationship."}
+        </p>
+      ) : null}
       {setup.checklist.outcome === "configuration_needed" ? <p>Configuration needed. No published rule matches this location.</p> : null}
       {setup.checklist.noDocumentsRequired ? <p>This jurisdiction has an approved rule that no documents are required.</p> : null}
       {missing.length > 0 ? <p>Missing: {missing.map((item) => item.code).join(", ")}</p> : null}

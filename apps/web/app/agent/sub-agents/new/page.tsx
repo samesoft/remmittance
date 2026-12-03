@@ -202,6 +202,19 @@ export default function CreateBranchPage() {
     };
   }, [form.countryCode, form.region, session.token]);
 
+  const inheritedCountry = listed?.mainAgentAddress.countryCode.trim().toUpperCase() ?? "";
+  const countryFromMainAgent = /^[A-Z]{2}$/.test(inheritedCountry);
+
+  useEffect(() => {
+    if (!countryFromMainAgent) {
+      return;
+    }
+    setForm((current) => (current.countryCode === inheritedCountry ? current : { ...current, countryCode: inheritedCountry }));
+    if (!phoneCountryTouched.current) {
+      setPhoneCountry((current) => current || inheritedCountry);
+    }
+  }, [countryFromMainAgent, inheritedCountry]);
+
   const publishedRegions = outlet?.publishedRegions ?? [];
   const rules = useMemo(
     () => branchCreateFields({ copyMainAgentAddress: copyAddress, publishedRegions }),
@@ -546,18 +559,23 @@ export default function CreateBranchPage() {
               id="field-countryCode"
               label="Operating country"
               required={rule("countryCode").required}
+              hint={countryFromMainAgent ? "Comes from the main agent." : undefined}
               error={errors.countryCode}
             >
-              <SearchSelect
-                id="field-countryCode"
-                value={form.countryCode}
-                options={countryChoices}
-                placeholder="Select a country"
-                required={rule("countryCode").required}
-                invalid={Boolean(errors.countryCode)}
-                describedBy={errors.countryCode ? "field-countryCode-error" : undefined}
-                onChange={updateCountry}
-              />
+              {countryFromMainAgent ? (
+                <input id="field-countryCode" value={inheritedCountry} readOnly aria-readonly="true" />
+              ) : (
+                <SearchSelect
+                  id="field-countryCode"
+                  value={form.countryCode}
+                  options={countryChoices}
+                  placeholder="Select a country"
+                  required={rule("countryCode").required}
+                  invalid={Boolean(errors.countryCode)}
+                  describedBy={errors.countryCode ? "field-countryCode-error" : undefined}
+                  onChange={updateCountry}
+                />
+              )}
             </FormField>
             <div className="branch-copy">
               <Button variant="secondary" onClick={useParentAddress}>

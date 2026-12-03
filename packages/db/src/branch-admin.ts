@@ -59,6 +59,7 @@ export type BranchDetail = BranchSummary &
     email: string;
     phone: string;
     timezone: string;
+    countryFromMainAgent: boolean;
     staff: StaffRow[];
   };
 
@@ -214,6 +215,11 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
       const staff = await staffRows(prisma, branch.id);
       const invitation = staff.find((row) => row.role === "SUB_AGENT_ADMIN");
       const signIns = await branchSignIns(prisma, mainAgentId);
+      const tenant = await prisma.mainAgent.findUnique({
+        where: { id: mainAgentId },
+        select: { countryCode: true },
+      });
+      const inheritedCountry = parentCountry(tenant?.countryCode);
       return {
         id: branch.id,
         code: branch.code,
@@ -225,6 +231,8 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
         phone: branch.phone ?? "",
         timezone: branch.timezone ?? "",
         ...addressOf(branch),
+        countryCode: inheritedCountry ?? (branch.countryCode ?? "").trim(),
+        countryFromMainAgent: inheritedCountry !== null,
         staff,
       };
     },
@@ -274,7 +282,7 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
               locality: blank(copied?.locality || input.locality),
               region: copied ? blank(copied.region) : blank(input.region),
               postalCode: copied ? blank(copied.postalCode) : blank(input.postalCode),
-              countryCode: blank((copied?.countryCode || input.countryCode || "").toUpperCase()),
+              countryCode: parentCountry(tenant.countryCode) ?? blank((copied?.countryCode || input.countryCode || "").toUpperCase()),
               status: "DRAFT",
               createdById: actorUserId,
               registrationKey,
@@ -357,6 +365,10 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
       if (!branch || branch.mainAgentId !== mainAgentId) {
         return { status: "not_found" };
       }
+      const tenant = await prisma.mainAgent.findUnique({
+        where: { id: mainAgentId },
+        select: { countryCode: true },
+      });
       await prisma.subAgent.update({
         where: { id: subAgentId },
         data: {
@@ -370,7 +382,7 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
           locality: input.locality,
           region: blank(input.region),
           postalCode: blank(input.postalCode),
-          countryCode: input.countryCode,
+          countryCode: parentCountry(tenant?.countryCode) ?? input.countryCode,
           updatedById: actorUserId,
         },
       });
@@ -882,6 +894,11 @@ function invitationLabel(
     return "none";
   }
   return `${invitation.status} · ${invitation.deliveryStatus}`;
+}
+
+function parentCountry(value: string | null | undefined): string | null {
+  const code = value?.trim().toUpperCase() ?? "";
+  return /^[A-Z]{2}$/.test(code) ? code : null;
 }
 
 function addressOf(source: {

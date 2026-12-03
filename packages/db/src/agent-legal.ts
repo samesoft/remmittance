@@ -175,6 +175,21 @@ function blank(value: string | null | undefined): string | null {
   return trimmed.length === 0 ? null : trimmed;
 }
 
+function isoCountry(value: string | null | undefined): string | null {
+  const code = value?.trim().toUpperCase() ?? "";
+  return /^[A-Z]{2}$/.test(code) ? code : null;
+}
+
+async function mainCountryForSub(prisma: PrismaClient, subAgentId: string): Promise<string | null> {
+  const rows = await prisma.$queryRaw<Array<{ country_code: string | null }>>(Prisma.sql`
+    SELECT btrim(parent.country_code) AS country_code
+    FROM app.sub_agents branch
+    JOIN app.main_agents parent ON parent.id = branch.main_agent_id
+    WHERE branch.id = ${subAgentId}::uuid
+  `);
+  return isoCountry(rows[0]?.country_code);
+}
+
 function failure(error: unknown): AgentLegalResult<never> | null {
   const message = error instanceof Error ? error.message : "";
   if (message.includes("duplicates the parent identifier")) {
@@ -304,11 +319,12 @@ export function createAgentLegal(prisma: PrismaClient): AgentLegalRepository {
       region: string | null;
       postal_code: string | null;
       country_code: string | null;
+      parent_country_code: string | null;
     }>>(Prisma.sql`
       SELECT branch.id, branch.main_agent_id, branch.name, branch.legal_setup_status, branch.legal_name,
              branch.legal_relationship, parent.legal_name AS parent_legal_name, branch.email, branch.phone,
              branch.address_line1, branch.address_line2, branch.locality, branch.region, branch.postal_code,
-             branch.country_code
+             branch.country_code, btrim(parent.country_code) AS parent_country_code
       FROM app.sub_agents branch
       JOIN app.main_agents parent ON parent.id = branch.main_agent_id
       WHERE branch.id = ${subAgentId}::uuid
@@ -334,7 +350,7 @@ export function createAgentLegal(prisma: PrismaClient): AgentLegalRepository {
       locality: row.locality,
       region: row.region,
       postalCode: row.postal_code,
-      countryCode: row.country_code,
+      countryCode: isoCountry(row.parent_country_code) ?? row.country_code,
       registrations: await registrations(row.main_agent_id, row.id),
     };
   }
@@ -439,6 +455,8 @@ export function createAgentLegal(prisma: PrismaClient): AgentLegalRepository {
       if (input.legalRelationship === "BRANCH_OF_MAIN_AGENT" && blank(input.legalName)) {
         return { status: "invalid", reason: "branch_uses_parent_identity" };
       }
+      const inherited = await mainCountryForSub(prisma, subAgentId);
+      const country = inherited ?? input.countryCode;
       let rows: Array<{ id: string }>;
       try {
       rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -453,7 +471,7 @@ export function createAgentLegal(prisma: PrismaClient): AgentLegalRepository {
             locality = ${input.locality},
             region = ${blank(input.region)},
             postal_code = ${blank(input.postalCode)},
-            country_code = ${input.countryCode},
+            country_code = ${country},
             updated_by = ${actorUserId}::uuid,
             updated_at = CURRENT_TIMESTAMP
         WHERE id = ${subAgentId}::uuid

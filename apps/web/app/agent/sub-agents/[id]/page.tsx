@@ -36,6 +36,7 @@ type Branch = {
   region: string;
   postalCode: string;
   countryCode: string;
+  countryFromMainAgent?: boolean;
   staff: Staff[];
 };
 
@@ -188,7 +189,14 @@ export default function SubAgentDetailPage() {
           </label>
           <label>
             <FieldCaption mode="required">Country</FieldCaption>
-            <input value={branch.countryCode} onChange={(event) => setBranch({ ...branch, countryCode: event.target.value })} required />
+            <input
+              value={branch.countryCode}
+              readOnly={branch.countryFromMainAgent === true}
+              aria-readonly={branch.countryFromMainAgent === true}
+              required
+              onChange={(event) => setBranch({ ...branch, countryCode: event.target.value })}
+            />
+            {branch.countryFromMainAgent ? <span className="field-note">Comes from the main agent.</span> : null}
           </label>
           <div className="ui-form-actions">
             <Button type="submit" disabled={pending}>

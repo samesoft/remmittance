@@ -1250,6 +1250,19 @@ form.ui-form.branch-details select {
   max-width: none;
 }
 
+form.ui-form.branch-details .field-note,
+.legal-profile form.ui-form .field-note,
+.branch-create .field-note {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+form.ui-form.branch-details input[readonly],
+.legal-profile form.ui-form input[readonly],
+.branch-create input[readonly] {
+  background: #f4f7f8;
+}
+
 form.ui-form.branch-details > .ui-form-actions {
   grid-column: 1 / -1;
   display: flex;

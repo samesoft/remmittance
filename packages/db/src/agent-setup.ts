@@ -29,6 +29,7 @@ export type AgentSetupView = {
   canEdit: boolean;
   canReview: boolean;
   ownSubmission: boolean;
+  countryFromMainAgent: boolean;
   receiptName: string | null;
   approvedLegalName: string | null;
   draft: SetupDraft;
@@ -155,14 +156,27 @@ const labels: Record<string, string> = {
   EXPIRED: "Expired",
 };
 
+function isoCountry(value: string | null | undefined): string | null {
+  const code = value?.trim().toUpperCase() ?? "";
+  return /^[A-Z]{2}$/.test(code) ? code : null;
+}
+
 async function readOperatingCountry(prisma: PrismaClient, mainAgentId: string): Promise<string | null> {
   const rows = await prisma.$queryRaw<Array<{ operating_country: string | null }>>(Prisma.sql`
     SELECT btrim(operating_country) AS operating_country
     FROM app.main_agents
     WHERE id = ${mainAgentId}::uuid
   `);
-  const code = rows[0]?.operating_country?.trim().toUpperCase() ?? "";
-  return /^[A-Z]{2}$/.test(code) ? code : null;
+  return isoCountry(rows[0]?.operating_country);
+}
+
+async function readMainCountry(prisma: PrismaClient, mainAgentId: string): Promise<string | null> {
+  const rows = await prisma.$queryRaw<Array<{ country_code: string | null }>>(Prisma.sql`
+    SELECT btrim(country_code) AS country_code
+    FROM app.main_agents
+    WHERE id = ${mainAgentId}::uuid
+  `);
+  return isoCountry(rows[0]?.country_code);
 }
 
 function blank(value: string | null | undefined): string | null {
@@ -319,9 +333,10 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
     subAgentId: string | null,
     rights: Access,
   ): Promise<AgentSetupView> {
-    const [legalCase, operatingCountry, registrationRows, documentRows, receiptRows] = await Promise.all([
+    const [legalCase, operatingCountry, mainCountry, registrationRows, documentRows, receiptRows] = await Promise.all([
       loadCase(mainAgentId, subAgentId),
       readOperatingCountry(prisma, mainAgentId),
+      subAgentId ? readMainCountry(prisma, mainAgentId) : Promise.resolve(null),
       registrations(mainAgentId, subAgentId),
       documents(mainAgentId, subAgentId),
       prisma.$queryRaw<Array<{ name: string | null }>>(Prisma.sql`
@@ -340,7 +355,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       locality: legalCase?.locality ?? null,
       region: legalCase?.region ?? null,
       postalCode: legalCase?.postalCode ?? null,
-      countryCode: legalCase?.countryCode ?? null,
+      countryCode: (subAgentId ? mainCountry : null) ?? legalCase?.countryCode ?? null,
       operatingCountry,
     };
     const stored = legalCase?.status ?? "SETUP_REQUIRED";
@@ -387,6 +402,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       canEdit: rights.editor && stored !== "PENDING_REVIEW",
       canReview: rights.reviewer && stored === "PENDING_REVIEW" && legalCase?.submitted_by !== actorUserId,
       ownSubmission: legalCase?.submitted_by === actorUserId,
+      countryFromMainAgent: Boolean(subAgentId && mainCountry),
       receiptName: receiptRows[0]?.name ?? null,
       approvedLegalName: legalCase?.approved_legal_name ?? null,
       draft,
@@ -452,8 +468,8 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
         WHERE main_agent_id = ${mainOf()}
           AND sub_agent_id IS NOT DISTINCT FROM ${subAgentId}::uuid
       `),
-      prisma.$queryRaw<Array<{ operating_country: string | null }>>(Prisma.sql`
-        SELECT btrim(operating_country) AS operating_country
+      prisma.$queryRaw<Array<{ country_code: string | null; operating_country: string | null }>>(Prisma.sql`
+        SELECT btrim(country_code) AS country_code, btrim(operating_country) AS operating_country
         FROM app.main_agents
         WHERE id = ${mainOf()}
       `),
@@ -483,7 +499,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       return { status: "not_found" };
     }
     const legalCase = legalRows[0] ?? null;
-    const code = countryRows[0]?.operating_country?.trim().toUpperCase() ?? "";
+    const parentCountry = isoCountry(countryRows[0]?.country_code);
     const draft: SetupDraft = {
       legalName: legalCase?.legalName ?? null,
       tradingName: legalCase?.tradingName ?? null,
@@ -496,8 +512,8 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       locality: legalCase?.locality ?? null,
       region: legalCase?.region ?? null,
       postalCode: legalCase?.postalCode ?? null,
-      countryCode: legalCase?.countryCode ?? null,
-      operatingCountry: /^[A-Z]{2}$/.test(code) ? code : null,
+      countryCode: parentCountry ?? legalCase?.countryCode ?? null,
+      operatingCountry: isoCountry(countryRows[0]?.operating_country),
     };
     const stored = legalCase?.status ?? "SETUP_REQUIRED";
     const matched = await ruleFor(draft, subAgentId);
@@ -545,6 +561,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
         canEdit: rights.editor && stored !== "PENDING_REVIEW",
         canReview: rights.reviewer && stored === "PENDING_REVIEW" && legalCase?.submitted_by !== actorUserId,
         ownSubmission: legalCase?.submitted_by === actorUserId,
+        countryFromMainAgent: parentCountry !== null,
         receiptName: receiptRows[0]?.name ?? null,
         approvedLegalName: legalCase?.approved_legal_name ?? null,
         draft,
@@ -602,7 +619,8 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       if (existing?.status === "PENDING_REVIEW") {
         return { status: "conflict", reason: "pending_review" };
       }
-      const country = blank(input.countryCode)?.toUpperCase() ?? null;
+      const inherited = subAgentId ? await readMainCountry(prisma, input.mainAgentId) : null;
+      const country = inherited ?? blank(input.countryCode)?.toUpperCase() ?? null;
       const relationship = subAgentId ? input.legalRelationship : null;
       const legalName = relationship === "BRANCH_OF_MAIN_AGENT" ? null : blank(input.legalName);
       const status = country && (!subAgentId || relationship) ? "DRAFT" : "SETUP_REQUIRED";
@@ -769,12 +787,23 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
                 locality = draft.draft_locality,
                 region = draft.draft_region,
                 postal_code = draft.draft_postal_code,
-                country_code = draft.draft_country_code,
+                country_code = COALESCE(
+                  (SELECT NULLIF(btrim(country_code), '') FROM app.main_agents WHERE id = ${mainAgentId}::uuid),
+                  draft.draft_country_code
+                ),
                 updated_by = ${actorUserId}::uuid,
                 updated_at = CURRENT_TIMESTAMP
             FROM app.agent_legal_cases draft
             WHERE app.sub_agents.id = ${subAgentId}::uuid
               AND draft.id = ${legalCase.id}::uuid
+          `);
+          await tx.$executeRaw(Prisma.sql`
+            UPDATE app.agent_legal_cases
+            SET approved_country_code = COALESCE(
+              (SELECT NULLIF(btrim(country_code), '') FROM app.main_agents WHERE id = ${mainAgentId}::uuid),
+              approved_country_code
+            )
+            WHERE id = ${legalCase.id}::uuid
           `);
         } else {
           await tx.$executeRaw(Prisma.sql`
