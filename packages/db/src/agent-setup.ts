@@ -612,9 +612,6 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       if (!rights.editor || !(await ownerExists(input.mainAgentId, subAgentId))) {
         return { status: "not_found" };
       }
-      if (input.legalRelationship === "BRANCH_OF_MAIN_AGENT" && blank(input.legalName)) {
-        return { status: "invalid", reason: "branch_uses_parent_identity" };
-      }
       const existing = await loadCase(input.mainAgentId, subAgentId);
       if (existing?.status === "PENDING_REVIEW") {
         return { status: "conflict", reason: "pending_review" };

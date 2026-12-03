@@ -14,7 +14,7 @@ import type { AgentLegalRepository, BranchAdminRepository, IssuedInvitation, Pri
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
 import type { ConfirmedIdentity } from "./identity";
-import type { InvitationDelivery } from "./invitation-mail";
+import { invitationAcceptLink, type InvitationDelivery } from "./invitation-mail";
 import type { PasswordReset } from "./password-reset";
 
 type BranchRouteOptions = {
@@ -293,6 +293,29 @@ export function registerBranchRoutes(app: FastifyInstance, options: BranchRouteO
     const deliveryStatus = await deliver(options, issued.value);
     const branch = await options.branches.readBranch(selected.mainAgentId, subAgentId);
     reply.code(200).send({ ...branch, deliveryStatus });
+  });
+
+  app.post("/agent/sub-agents/:subAgentId/invitation-link", async (request, reply) => {
+    const principal = await caller(request, reply);
+    if (!principal) {
+      return;
+    }
+    const selected = membership(principal, request.headers["x-membership-id"], mainAdminRoles);
+    const subAgentId = routeId(request.params, "subAgentId");
+    if (selected === "missing" || !subAgentId) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    if (selected === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    const issued = await options.branches.reissueInvitation(selected.mainAgentId, subAgentId);
+    if (issued.status !== "ok" || !issued.value.token) {
+      sendWrite(reply, issued, 200);
+      return;
+    }
+    reply.code(200).send({ link: invitationAcceptLink(issued.value.token) });
   });
 
   app.get("/agent/users", async (request, reply) => {

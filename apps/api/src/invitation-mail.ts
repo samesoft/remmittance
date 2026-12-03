@@ -8,9 +8,14 @@ export type InvitationDelivery = (input: {
   token: string;
 }) => Promise<{ delivered: boolean }>;
 
+export function invitationAcceptLink(token: string): string {
+  const origin = (process.env.WEB_ORIGIN ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+  return `${origin}/invitations/accept?token=${token}`;
+}
+
 export function createInvitationMailer(): InvitationDelivery {
   return async (input) => {
-    const link = `${process.env.WEB_ORIGIN ?? "http://127.0.0.1:3000"}/invitations/accept?token=${input.token}`;
+    const link = invitationAcceptLink(input.token);
     const url = process.env.INVITATION_WEBHOOK_URL;
     let delivered = false;
     if (url) {

@@ -136,9 +136,11 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
     if (!setup) {
       return;
     }
+    const draft =
+      setup.draft.legalRelationship === "BRANCH_OF_MAIN_AGENT" ? { ...setup.draft, legalName: null } : setup.draft;
     const result = await apiRequest<Setup>(path, token, {
       method: "PUT",
-      body: JSON.stringify(setup.draft),
+      body: JSON.stringify(draft),
     });
     if (!result.ok) {
       setError(result.error);
@@ -243,7 +245,17 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
             <select
               aria-required="true"
               value={draft.legalRelationship ?? ""}
-              onChange={(event) => setSetup({ ...setup, draft: { ...draft, legalRelationship: event.target.value || null } })}
+              onChange={(event) => {
+                const legalRelationship = event.target.value || null;
+                setSetup({
+                  ...setup,
+                  draft: {
+                    ...draft,
+                    legalRelationship,
+                    legalName: legalRelationship === "BRANCH_OF_MAIN_AGENT" ? null : draft.legalName,
+                  },
+                });
+              }}
             >
               <option value="">Choose</option>
               <option value="BRANCH_OF_MAIN_AGENT">Branch of the main agent</option>

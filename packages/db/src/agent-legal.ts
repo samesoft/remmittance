@@ -452,9 +452,6 @@ export function createAgentLegal(prisma: PrismaClient): AgentLegalRepository {
     },
 
     async saveSubProfile(actorUserId, subAgentId, input) {
-      if (input.legalRelationship === "BRANCH_OF_MAIN_AGENT" && blank(input.legalName)) {
-        return { status: "invalid", reason: "branch_uses_parent_identity" };
-      }
       const inherited = await mainCountryForSub(prisma, subAgentId);
       const country = inherited ?? input.countryCode;
       let rows: Array<{ id: string }>;

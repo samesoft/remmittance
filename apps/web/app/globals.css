@@ -1263,6 +1263,22 @@ form.ui-form.branch-details input[readonly],
   background: #f4f7f8;
 }
 
+.invite-link {
+  display: grid;
+  gap: 8px;
+  max-width: 52rem;
+}
+
+.invite-link p {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.invite-link input {
+  width: 100%;
+  min-height: 36px;
+}
+
 form.ui-form.branch-details > .ui-form-actions {
   grid-column: 1 / -1;
   display: flex;

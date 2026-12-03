@@ -47,6 +47,7 @@ export default function SubAgentDetailPage() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [tab, setTab] = useState<"Details" | "Spending limit" | "Staff" | "Legal profile & documents">("Details");
+  const [inviteLink, setInviteLink] = useState("");
 
   function headers(): HeadersInit {
     return { "x-membership-id": readMembershipId() };
@@ -76,6 +77,26 @@ export default function SubAgentDetailPage() {
       setTab("Legal profile & documents");
     }
   }, []);
+
+  async function copyInviteLink(): Promise<void> {
+    if (!branch) {
+      return;
+    }
+    setPending(true);
+    setError("");
+    const result = await apiRequest<{ link: string }>(`/agent/sub-agents/${branch.id}/invitation-link`, session.token, {
+      method: "POST",
+      headers: headers(),
+    });
+    setPending(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setInviteLink(result.data.link);
+    await navigator.clipboard.writeText(result.data.link).catch(() => undefined);
+    await load();
+  }
 
   async function post(path: string): Promise<void> {
     setPending(true);
@@ -149,6 +170,12 @@ export default function SubAgentDetailPage() {
         onChange={(id) => setTab(id as typeof tab)}
       />
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+      {inviteLink ? (
+        <div className="invite-link">
+          <p>Paste this link into WhatsApp. Nothing was emailed. They open it and choose a password. Copying again replaces this link.</p>
+          <input readOnly value={inviteLink} onFocus={(event) => event.currentTarget.select()} />
+        </div>
+      ) : null}
       {tab === "Legal profile & documents" ? (
         <LegalProfilePanel token={session.token} path={`/sub-agents/${params.id}/legal-setup`} kind="sub" />
       ) : null}
@@ -212,9 +239,14 @@ export default function SubAgentDetailPage() {
               </Button>
             )}
             {branch.invitationStatus.startsWith("PENDING") ? (
-              <Button variant="secondary" disabled={pending} onClick={() => void post(`/agent/sub-agents/${branch.id}/invitation`)}>
-                Resend invitation
-              </Button>
+              <>
+                <Button variant="secondary" disabled={pending} onClick={() => void copyInviteLink()}>
+                  Copy WhatsApp link
+                </Button>
+                <Button variant="secondary" disabled={pending} onClick={() => void post(`/agent/sub-agents/${branch.id}/invitation`)}>
+                  Resend invitation
+                </Button>
+              </>
             ) : null}
           </div>
         </form>
@@ -224,6 +256,11 @@ export default function SubAgentDetailPage() {
         <section>
           <h2>Staff</h2>
           <p className="hint">Branch staff are not a list of customer transactions.</p>
+          {branch?.invitationStatus.startsWith("PENDING") ? (
+            <Button variant="secondary" disabled={pending} onClick={() => void copyInviteLink()}>
+              Copy WhatsApp link
+            </Button>
+          ) : null}
           <table>
             <thead>
               <tr>
