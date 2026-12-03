@@ -120,12 +120,31 @@ export type PasswordSignIn =
 
 export const platformUsernameDomain = "staff.remit.local";
 
+const usernamePattern = /^[a-z0-9][a-z0-9._-]{1,31}$/;
+
 export function signInIdentity(entry: string): string {
   const value = entry.trim().toLowerCase();
   if (value.includes("@")) {
     return value;
   }
   return `${value}@${platformUsernameDomain}`;
+}
+
+export function newAccountError(username: string, password: string, confirm: string): string {
+  const name = username.trim().toLowerCase();
+  if (!usernamePattern.test(name)) {
+    return name.length === 0 ? "Enter a username." : "Use 2 to 32 characters: letters, numbers, and . _ -.";
+  }
+  if (password.length < 8 || password.length > 72) {
+    return "Use a password of at least 8 characters.";
+  }
+  if (password !== confirm) {
+    return "Enter the same password in both fields.";
+  }
+  if (password.toLowerCase() === name) {
+    return "The password cannot match the username.";
+  }
+  return "";
 }
 
 export async function signInWithPassword(email: string, password: string): Promise<PasswordSignIn> {

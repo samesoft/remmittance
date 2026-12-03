@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { platformUsernameDomain } from "@remit/contracts";
 import { Prisma, PrismaClient } from "./generated/prisma/client";
 import type { WriteResult } from "./authorization";
 
@@ -670,7 +671,7 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
             });
             return { status: "expired" as const };
           }
-          if (invitation.email !== input.email.trim().toLowerCase()) {
+          if (!invitationMatchesAccount(invitation.email, input.email)) {
             return { status: "forbidden" as const };
           }
           const existingUser = await tx.appUser.findUnique({
@@ -894,6 +895,12 @@ function invitationLabel(
     return "none";
   }
   return `${invitation.status} · ${invitation.deliveryStatus}`;
+}
+
+function invitationMatchesAccount(invitationEmail: string, authEmail: string): boolean {
+  const invited = invitationEmail.trim().toLowerCase();
+  const account = authEmail.trim().toLowerCase();
+  return account === invited || account.endsWith(`@${platformUsernameDomain}`);
 }
 
 function parentCountry(value: string | null | undefined): string | null {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { signInIdentity, signInWithPassword, workspaceChoices, type WorkspaceChoice } from "./staff-session";
+import { newAccountError, signInIdentity, signInWithPassword, workspaceChoices, type WorkspaceChoice } from "./staff-session";
 import type { Principal } from "./api";
 
 function principal(input: Partial<Principal> = {}): Principal {
@@ -85,6 +85,13 @@ test("a verified user with no membership and no platform role has no workspace",
 test("a username signs in as the platform staff address", () => {
   assert.equal(signInIdentity(" Platform.Admin "), "platform.admin@staff.remit.local");
   assert.equal(signInIdentity("person@example.com"), "person@example.com");
+});
+
+test("a new account needs a username and a matching password", () => {
+  assert.equal(newAccountError("hassan", "temporary-pass", "temporary-pass"), "");
+  assert.equal(newAccountError("user@gmail.com", "temporary-pass", "temporary-pass"), "Use 2 to 32 characters: letters, numbers, and . _ -.");
+  assert.equal(newAccountError("hassan", "temporary-pass", "other-pass"), "Enter the same password in both fields.");
+  assert.equal(newAccountError("hassan12", "hassan12", "hassan12"), "The password cannot match the username.");
 });
 
 test("a rejected password stays a generic credential error", async () => {
