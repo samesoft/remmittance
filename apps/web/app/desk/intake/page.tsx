@@ -10,8 +10,16 @@ import { callingCodeOptions, composeE164 } from "../../lib/countries";
 import { readCounterTransfer, writeCounterTransfer } from "../../lib/counter-transfer";
 import { useSession } from "../../lib/session";
 import { readMembershipId, subscribeMembership } from "../../lib/workspace";
+import { entryPreview } from "../../ui/preview-principals";
 
-type IntakeField = { fieldKey: string; label: string; effectiveRequirement: "required" | "optional" | "hidden" };
+type IntakeField = {
+  fieldKey: string;
+  label: string;
+  effectiveRequirement: "required" | "optional" | "hidden";
+  requirement?: "REQUIRED" | "OPTIONAL" | "HIDDEN" | "CONDITIONAL";
+  conditionField?: string | null;
+  conditionEquals?: string | null;
+};
 type IntakeDocument = { documentType: string; requirement: "REQUIRED" | "OPTIONAL" };
 type IntakePreview = {
   available: boolean;
@@ -43,7 +51,28 @@ type IntakeRow = {
 };
 type Suggestion = { fieldKey: string; label: string; value: string };
 
-const nameKeys = new Set(["first_name", "middle_name", "last_name"]);
+const employmentOptions = [
+  ["employed", "Employed"],
+  ["unemployed", "Unemployed"],
+  ["self_employed", "Self-employed"],
+  ["student", "Student"],
+  ["retired", "Retired"],
+  ["other", "Other"],
+] as const;
+const birthMonths = [
+  ["01", "January"],
+  ["02", "February"],
+  ["03", "March"],
+  ["04", "April"],
+  ["05", "May"],
+  ["06", "June"],
+  ["07", "July"],
+  ["08", "August"],
+  ["09", "September"],
+  ["10", "October"],
+  ["11", "November"],
+  ["12", "December"],
+] as const;
 const documentLabels: Record<string, string> = {
   PASSPORT: "Passport",
   NATIONAL_ID: "National ID",
@@ -143,6 +172,11 @@ export default function DeskIntakePage() {
   }, []);
 
   useEffect(() => {
+    if (entryPreview) {
+      setPreview(previewSenderForm);
+      setError("");
+      return;
+    }
     if (!session.token || !membershipId) {
       return;
     }
@@ -337,11 +371,11 @@ export default function DeskIntakePage() {
     ? [preview.outletName, countryName(preview.outletCountry)].filter((part) => part && part.length > 0).join(" · ")
     : "";
   const title = slot === "receiver" ? "Register receiver" : "Register sender";
-  const extraFields = (preview?.fields ?? []).filter((field) => field.effectiveRequirement !== "hidden" && !nameKeys.has(field.fieldKey));
   const requiredEvidence = (preview?.documents ?? []).filter((document) => document.requirement === "REQUIRED");
+  const formFields = registrationFields(preview?.fields ?? []).filter((field) => fieldShown(field, answers));
 
   return (
-    <section>
+    <section className="intake-page">
       <p className="eyebrow">Desk</p>
       <h1>{title}</h1>
       {outletLabel ? <p>{outletLabel}</p> : null}
@@ -396,39 +430,39 @@ export default function DeskIntakePage() {
           ) : null}
           {method !== "whatsapp" ? (
             <form
+              className="intake-form"
               onSubmit={(event) => {
                 event.preventDefault();
                 void saveSender();
               }}
             >
-              <label>
-                First name *
-                <input value={firstName} onChange={(event) => setFirstName(event.target.value)} autoComplete="given-name" />
-              </label>
-              <label>
-                Middle name (optional)
-                <input value={middleName} onChange={(event) => setMiddleName(event.target.value)} autoComplete="additional-name" />
-              </label>
-              <label>
-                Last name *
-                <input value={lastName} onChange={(event) => setLastName(event.target.value)} autoComplete="family-name" />
-              </label>
-              {extraFields.map((field) => (
-                <label key={field.fieldKey}>
-                  {field.label}{field.effectiveRequirement === "required" ? " *" : ""}
-                  <input
-                    value={answers[field.fieldKey] ?? ""}
-                    onChange={(event) => setAnswers({ ...answers, [field.fieldKey]: event.target.value })}
-                  />
-                </label>
+              {formFields.map((field) => (
+                <IntakeControl
+                  key={field.fieldKey}
+                  field={field}
+                  firstName={firstName}
+                  middleName={middleName}
+                  lastName={lastName}
+                  value={answers[field.fieldKey] ?? ""}
+                  onName={(key, next) => {
+                    if (key === "first_name") {
+                      setFirstName(next);
+                    } else if (key === "middle_name") {
+                      setMiddleName(next);
+                    } else {
+                      setLastName(next);
+                    }
+                  }}
+                  onAnswer={(next) => setAnswers({ ...answers, [field.fieldKey]: next })}
+                />
               ))}
               {requiredEvidence.length > 0 ? (
-                <p>
+                <p className="intake-span">
                   Outstanding evidence: {requiredEvidence.map((document) => documentLabels[document.documentType] ?? document.documentType).join(", ")}.
                   You can save progress. The customer is not verified until this evidence is captured.
                 </p>
               ) : null}
-              <div className="actions">
+              <div className="actions intake-span">
                 <Link href={fromTransfer ? "/desk/transfers/new" : "/desk"}>Cancel</Link>
                 <button type="submit" disabled={pending}>{slot === "receiver" ? "Save receiver & continue" : "Save sender & continue"}</button>
               </div>
@@ -497,5 +531,200 @@ export default function DeskIntakePage() {
         </>
       )}
     </section>
+  );
+}
+
+const previewSenderForm: IntakePreview = {
+  available: true,
+  outletName: "Karamel Mall",
+  outletCountry: "US",
+  formVersionId: "preview-sender",
+  title: "Register sender",
+  message: null,
+  documents: [],
+  fields: [
+    { fieldKey: "first_name", label: "First name", effectiveRequirement: "required", requirement: "REQUIRED" },
+    { fieldKey: "middle_name", label: "Middle name", effectiveRequirement: "optional", requirement: "OPTIONAL" },
+    { fieldKey: "last_name", label: "Last name", effectiveRequirement: "required", requirement: "REQUIRED" },
+    { fieldKey: "date_of_birth", label: "Date of birth", effectiveRequirement: "optional", requirement: "OPTIONAL" },
+    { fieldKey: "residential_address", label: "Residential address", effectiveRequirement: "optional", requirement: "OPTIONAL" },
+    { fieldKey: "nationality", label: "Nationality", effectiveRequirement: "optional", requirement: "OPTIONAL" },
+    { fieldKey: "occupation", label: "Occupation", effectiveRequirement: "optional", requirement: "OPTIONAL" },
+    { fieldKey: "employment_status", label: "Employment status", effectiveRequirement: "required", requirement: "REQUIRED" },
+    {
+      fieldKey: "employer_name",
+      label: "Place of work",
+      effectiveRequirement: "hidden",
+      requirement: "CONDITIONAL",
+      conditionField: "employment_status",
+      conditionEquals: "employed",
+    },
+  ],
+};
+
+const fallbackNames: IntakeField[] = [
+  { fieldKey: "first_name", label: "First name", effectiveRequirement: "required", requirement: "REQUIRED" },
+  { fieldKey: "middle_name", label: "Middle name", effectiveRequirement: "optional", requirement: "OPTIONAL" },
+  { fieldKey: "last_name", label: "Last name", effectiveRequirement: "required", requirement: "REQUIRED" },
+];
+
+function registrationFields(fields: IntakeField[]): IntakeField[] {
+  const present = new Set(fields.map((field) => field.fieldKey));
+  return [...fallbackNames.filter((field) => !present.has(field.fieldKey)), ...fields];
+}
+
+function fieldShown(field: IntakeField, answers: Record<string, string>): boolean {
+  if (field.requirement === "HIDDEN") {
+    return false;
+  }
+  if (field.requirement === "CONDITIONAL") {
+    return answers[field.conditionField ?? ""] === field.conditionEquals;
+  }
+  if (field.requirement) {
+    return true;
+  }
+  return field.effectiveRequirement !== "hidden";
+}
+
+function fieldRequired(field: IntakeField): boolean {
+  return field.requirement === "REQUIRED" || field.requirement === "CONDITIONAL" || field.effectiveRequirement === "required";
+}
+
+function IntakeControl({
+  field,
+  firstName,
+  middleName,
+  lastName,
+  value,
+  onName,
+  onAnswer,
+}: {
+  field: IntakeField;
+  firstName: string;
+  middleName: string;
+  lastName: string;
+  value: string;
+  onName: (key: "first_name" | "middle_name" | "last_name", value: string) => void;
+  onAnswer: (value: string) => void;
+}) {
+  const mark = fieldRequired(field) ? " *" : "";
+  if (field.fieldKey === "first_name" || field.fieldKey === "middle_name" || field.fieldKey === "last_name") {
+    const current = field.fieldKey === "first_name" ? firstName : field.fieldKey === "middle_name" ? middleName : lastName;
+    return (
+      <label>
+        {field.label}{mark}
+        <input
+          value={current}
+          autoComplete={field.fieldKey === "first_name" ? "given-name" : field.fieldKey === "last_name" ? "family-name" : "additional-name"}
+          onChange={(event) => onName(field.fieldKey as "first_name" | "middle_name" | "last_name", event.target.value)}
+        />
+      </label>
+    );
+  }
+  if (field.fieldKey === "date_of_birth") {
+    return (
+      <label>
+        {field.label}{mark}
+        <BirthDate value={value} onChange={onAnswer} />
+      </label>
+    );
+  }
+  if (field.fieldKey === "employment_status") {
+    return (
+      <label>
+        {field.label}{mark}
+        <select value={value} onChange={(event) => onAnswer(event.target.value)}>
+          <option value="">Choose</option>
+          {employmentOptions.map(([code, label]) => (
+            <option key={code} value={code}>{label}</option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  return (
+    <label>
+      {field.label}{mark}
+      <input value={value} onChange={(event) => onAnswer(event.target.value)} />
+    </label>
+  );
+}
+
+function BirthDate({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const parsed = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const [year, setYear] = useState(parsed?.[1] ?? "");
+  const [month, setMonth] = useState(parsed?.[2] ?? "");
+  const [day, setDay] = useState(parsed?.[3] ?? "");
+  const today = new Date();
+  const thisYear = today.getFullYear();
+  const thisMonth = today.getMonth() + 1;
+  const thisDate = today.getDate();
+  const years = Array.from({ length: thisYear - 1899 }, (_, index) => String(thisYear - index));
+  const months = birthMonths.filter(([code]) => !year || Number(year) < thisYear || Number(code) <= thisMonth);
+  const monthLength = year && month ? new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate() : 31;
+  const dayCount = year && month && Number(year) === thisYear && Number(month) === thisMonth
+    ? Math.min(monthLength, thisDate)
+    : monthLength;
+
+  useEffect(() => {
+    const next = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!next) {
+      return;
+    }
+    setYear(next[1] ?? "");
+    setMonth(next[2] ?? "");
+    setDay(next[3] ?? "");
+  }, [value]);
+
+  function choose(part: "year" | "month" | "day", next: string): void {
+    const now = new Date();
+    const nextYear = part === "year" ? next : year;
+    let nextMonth = part === "month" ? next : month;
+    let nextDay = part === "day" ? next : day;
+    if (nextYear && Number(nextYear) === now.getFullYear() && nextMonth && Number(nextMonth) > now.getMonth() + 1) {
+      nextMonth = String(now.getMonth() + 1).padStart(2, "0");
+    }
+    if (nextYear && nextMonth && nextDay) {
+      const length = new Date(Date.UTC(Number(nextYear), Number(nextMonth), 0)).getUTCDate();
+      const cap = Number(nextYear) === now.getFullYear() && Number(nextMonth) === now.getMonth() + 1
+        ? Math.min(length, now.getDate())
+        : length;
+      if (Number(nextDay) > cap) {
+        nextDay = String(cap).padStart(2, "0");
+      }
+    }
+    if (part === "year") {
+      setYear(next);
+    }
+    if (part === "month" || nextMonth !== month) {
+      setMonth(nextMonth);
+    }
+    if (part === "day" || nextDay !== day) {
+      setDay(nextDay);
+    }
+    onChange(nextYear && nextMonth && nextDay ? `${nextYear}-${nextMonth}-${nextDay}` : "");
+  }
+
+  return (
+    <span className="intake-birth">
+      <select aria-label="Year" value={year} onChange={(event) => choose("year", event.target.value)}>
+        <option value="">Year</option>
+        {years.map((item) => (
+          <option key={item} value={item}>{item}</option>
+        ))}
+      </select>
+      <select aria-label="Month" value={month} disabled={!year} onChange={(event) => choose("month", event.target.value)}>
+        <option value="">Month</option>
+        {months.map(([code, label]) => (
+          <option key={code} value={code}>{label}</option>
+        ))}
+      </select>
+      <select aria-label="Date" value={day} disabled={!year || !month} onChange={(event) => choose("day", event.target.value)}>
+        <option value="">Date</option>
+        {Array.from({ length: dayCount }, (_, index) => String(index + 1).padStart(2, "0")).map((item) => (
+          <option key={item} value={item}>{Number(item)}</option>
+        ))}
+      </select>
+    </span>
   );
 }
