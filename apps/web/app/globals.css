@@ -1161,6 +1161,30 @@ main.ui-state {
   grid-column: 1 / -1;
 }
 
+.ui-rules-panel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px var(--space-2);
+  align-items: end;
+}
+
+.ui-rules-panel[hidden] {
+  display: none;
+}
+
+.ui-rules-panel > label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.ui-rules-panel > p,
+.ui-rules-panel > .ui-button,
+.ui-rules-panel > div {
+  grid-column: 1 / -1;
+}
+
 .ui-rules-band {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1197,6 +1221,7 @@ main.ui-state {
 
 @media (max-width: 720px) {
   .ui-settings .ui-rules-form,
+  .ui-rules-panel,
   .ui-rules-band {
     grid-template-columns: 1fr;
   }
