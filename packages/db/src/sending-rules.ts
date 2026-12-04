@@ -484,6 +484,9 @@ async function validateRule(prisma: PrismaClient, input: DraftInput): Promise<Se
   if (!/^[A-Z]{2}$/.test(input.scopeCountry) || !/^[A-Z]{3}$/.test(input.currencyCode)) {
     return { status: "invalid", reason: "invalid" };
   }
+  if (input.currencyCode !== "USD") {
+    return { status: "invalid", reason: "usd_only", field: "currencyCode" };
+  }
   if (input.scopeRegion === null && (input.singleMode === "INHERIT" || input.monthlyMode === "INHERIT")) {
     return { status: "invalid", reason: "country_requires_explicit_mode", field: "singleMode" };
   }

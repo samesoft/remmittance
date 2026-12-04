@@ -49,7 +49,7 @@ export const sendingRuleDraftSchema = z.object({
   singleAmountMinor: z.number().int().positive().nullable(),
   monthlyMode: ruleMode,
   monthlyAmountMinor: z.number().int().positive().nullable(),
-  currencyCode: currency,
+  currencyCode: z.string().trim().toUpperCase().pipe(z.literal("USD")),
   timezone: z.string().trim().min(1).max(64),
   effectiveOn: day,
   exactLimitAction: limitAction.default("CONTINUE"),

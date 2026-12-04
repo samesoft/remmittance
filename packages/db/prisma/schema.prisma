@@ -290,6 +290,7 @@ model MainAgent {
   registrationHash   String?            @map("registration_hash")
   sendingCurrencyCode String?           @map("sending_currency_code") @db.Char(3)
   complianceTimezone String?            @map("compliance_timezone")
+  exchangeRateScaled BigInt?            @map("exchange_rate_scaled")
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 

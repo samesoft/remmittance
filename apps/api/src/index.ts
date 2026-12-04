@@ -48,6 +48,7 @@ const app = buildApp({
   documentCapture: database.documentCapture,
   intakeReview: database.intakeReview,
   sendingRules: database.sendingRules,
+  exchange: database.exchange,
   fees: database.fees,
   transferPricing: database.transferPricing,
   compliance: database.compliance,

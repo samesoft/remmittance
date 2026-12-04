@@ -24,6 +24,7 @@ export const menuHrefSchema = z.enum([
   "/agent/sub-agents",
   "/agent/users",
   "/agent/legal-profile",
+  "/agent/exchange",
   "/branch",
   "/branch/users",
   "/branch/legal-profile",

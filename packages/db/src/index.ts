@@ -65,6 +65,9 @@ export type {
 } from "./agent-legal";
 export { createCompliance } from "./compliance";
 export type { ComplianceCase, ComplianceDecision, ComplianceRepository } from "./compliance";
+export { createExchangeRates } from "./exchange-rate";
+export { formatExchangeRate, parseExchangeRate, quoteFromRateTable } from "./exchange-rate";
+export type { ExchangeRepository, ExchangeResult, ExchangeSetting } from "./exchange-rate";
 export { createSendingRules } from "./sending-rules";
 export type { SendingEvaluation, SendingRulesRepository, SendingRuleView } from "./sending-rules";
 export type { CaptureExtraction, CaptureField, CaptureReview, DocumentCaptureRepository } from "./document-capture";

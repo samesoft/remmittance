@@ -55,7 +55,6 @@ export default function SendingRulesPage() {
   const [singleAmount, setSingleAmount] = useState("");
   const [monthlyMode, setMonthlyMode] = useState<(typeof modes)[number]>("SET_AMOUNT");
   const [monthlyAmount, setMonthlyAmount] = useState("");
-  const [currency, setCurrency] = useState("USD");
   const [timezone, setTimezone] = useState("Africa/Nairobi");
   const [effectiveOn, setEffectiveOn] = useState("");
   const [error, setError] = useState("");
@@ -110,7 +109,7 @@ export default function SendingRulesPage() {
         singleAmountMinor: singleMode === "SET_AMOUNT" ? Number(singleAmount) : null,
         monthlyMode,
         monthlyAmountMinor: monthlyMode === "SET_AMOUNT" ? Number(monthlyAmount) : null,
-        currencyCode: currency,
+        currencyCode: "USD",
         timezone,
         effectiveOn,
         exactLimitAction,
@@ -153,8 +152,8 @@ export default function SendingRulesPage() {
         />
       }
     >
-      <div className="ui-form">
-      <label>
+      <div className="ui-form ui-rules-form">
+      <label className="ui-rules-span">
         Main agent
         <select value={mainAgentId} onChange={(event) => { setMainAgentId(event.target.value); setCountry(""); load(event.target.value); loadCountries(event.target.value); }}>
           <option value="">Choose</option>
@@ -215,8 +214,9 @@ export default function SendingRulesPage() {
       ) : null}
       <label>
         Currency
-        <input value={currency} maxLength={3} onChange={(event) => setCurrency(event.target.value.toUpperCase())} />
+        <input value="USD" readOnly />
       </label>
+      <p>Sending amounts are in USD for every region. The main agent sets the local rate against USD.</p>
       <label>
         Compliance timezone
         <input value={timezone} onChange={(event) => setTimezone(event.target.value)} />
@@ -245,7 +245,7 @@ export default function SendingRulesPage() {
         <div>
           <p>Each band starts above the previous inclusive end. The last band has no upper bound. Amounts are minor units.</p>
           {bands.map((band, index) => (
-            <div key={index}>
+            <div className="ui-rules-band" key={index}>
               <label>
                 Excess greater than
                 <input value={band.fromExclusiveMinor} onChange={(event) => setBands(bands.map((item, itemIndex) => itemIndex === index ? { ...item, fromExclusiveMinor: event.target.value } : item))} />

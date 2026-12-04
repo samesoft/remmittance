@@ -15,6 +15,7 @@ import { createAgentSetup, type AgentSetupRepository } from "./agent-setup";
 import { createAgentImport, type AgentImportRepository } from "./agent-import";
 import { createReceiptIssuers, type ReceiptIssuerRepository } from "./receipt-issuers";
 import { createCompliance, type ComplianceRepository } from "./compliance";
+import { createExchangeRates, type ExchangeRepository } from "./exchange-rate";
 import { createSendingRules, type SendingRulesRepository } from "./sending-rules";
 import { createDashboard, type DashboardRepository } from "./dashboard";
 import { createFeeSchedule, type FeeScheduleRepository } from "./fee-schedule";
@@ -46,6 +47,7 @@ export type Database = {
   documentCapture: DocumentCaptureRepository;
   intakeReview: IntakeReviewRepository;
   sendingRules: SendingRulesRepository;
+  exchange: ExchangeRepository;
   compliance: ComplianceRepository;
   agentLegal: AgentLegalRepository;
   agentSetup: AgentSetupRepository;
@@ -148,6 +150,7 @@ export function createDatabase(
     documentCapture: createDocumentCapture(prisma),
     intakeReview: createIntakeReview(prisma),
     sendingRules: createSendingRules(prisma),
+    exchange: createExchangeRates(prisma),
     compliance: createCompliance(prisma),
     agentLegal: createAgentLegal(prisma),
     agentSetup: createAgentSetup(prisma),
