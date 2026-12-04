@@ -1790,6 +1790,28 @@ form.ui-form input[type="file"] {
   font-size: 0.8rem;
 }
 
+.ui-branch-users .ui-table th:nth-child(3),
+.ui-branch-users .ui-table td:nth-child(3),
+.ui-branch-users .ui-table th:nth-child(4),
+.ui-branch-users .ui-table td:nth-child(4),
+.ui-branch-users .ui-table th:nth-child(5),
+.ui-branch-users .ui-table td:nth-child(5),
+.ui-branch-users .ui-table th:last-child,
+.ui-branch-users .ui-table td:last-child {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.ui-branch-users .ui-row-actions {
+  flex-wrap: nowrap;
+  max-width: none;
+}
+
+.ui-branch-users .ui-row-actions .ui-button,
+.ui-branch-users .ui-row-actions a {
+  white-space: nowrap;
+}
+
 .ui-users-page {
   gap: 8px;
 }

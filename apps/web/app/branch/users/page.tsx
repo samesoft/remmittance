@@ -230,7 +230,7 @@ export default function BranchUsersPage() {
       ) : null}
       {listed && listed.staff.length > 0 ? (
         <DataTable
-          className="ui-users-table"
+          className="ui-users-table ui-branch-users"
           caption="Branch users"
           columns={[
             { key: "name", header: "Name" },
