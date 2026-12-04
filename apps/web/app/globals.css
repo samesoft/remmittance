@@ -829,6 +829,11 @@ nav.workspace-nav a[aria-current="page"] {
   min-width: 0;
 }
 
+.workspace-account-menu .ui-button {
+  min-height: 32px;
+  padding: 0 10px;
+}
+
 .workspace-account-menu .ui-password .ui-button {
   flex: 0 0 auto;
   white-space: nowrap;
@@ -935,7 +940,7 @@ main.ui-state {
 .ui-list-compact .ui-button,
 .ui-page-compact .ui-button,
 .ui-settings .ui-button {
-  min-height: 36px;
+  min-height: 32px;
 }
 
 .workspace-main:has(.ui-settings) {
@@ -1357,7 +1362,7 @@ form.ui-form.branch-details > .ui-form-actions {
 }
 
 form.ui-form.branch-details .ui-button {
-  min-height: 36px;
+  min-height: 32px;
 }
 
 @media (max-width: 800px) {
@@ -1445,13 +1450,15 @@ form.ui-form.branch-details .ui-button {
   align-items: center;
   justify-content: center;
   width: fit-content;
-  min-height: var(--control-height);
-  padding: 0 var(--space-2);
+  min-height: 32px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   background: var(--color-action);
   color: var(--color-action-contrast);
   font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.2;
   text-decoration: none;
   cursor: pointer;
 }
@@ -1766,9 +1773,15 @@ form.ui-form input[type="file"] {
   width: 1%;
 }
 
+.ui-users-table .ui-table td:last-child {
+  white-space: normal;
+}
+
 .ui-users-table .ui-row-actions {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
+  max-width: 22rem;
 }
 
 .ui-users-table .ui-button {
@@ -2975,7 +2988,7 @@ main.workspace-main:has(.agent-overview) {
 }
 
 .financial-controls .control-review .ui-button {
-  min-height: 36px;
+  min-height: 32px;
   padding: 0 12px;
 }
 

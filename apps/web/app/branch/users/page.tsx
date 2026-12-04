@@ -191,6 +191,7 @@ export default function BranchUsersPage() {
 
   return (
     <ListPage
+      className="ui-list-compact ui-users-page"
       header={
         <PageHeader
           title="Branch users"
@@ -221,8 +222,7 @@ export default function BranchUsersPage() {
       {notice ? <InlineAlert tone="info">{notice}</InlineAlert> : null}
       {link ? (
         <div className="invite-link">
-          <p>Paste this link into WhatsApp. Nothing was emailed. They open it and choose a new password. Copying again replaces this link.</p>
-          <input readOnly value={link} onFocus={(event) => event.currentTarget.select()} />
+          <input readOnly value={link} onFocus={(event) => event.currentTarget.select()} aria-label="WhatsApp password link" />
         </div>
       ) : null}
       {listed && listed.staff.length === 0 ? (
@@ -230,6 +230,7 @@ export default function BranchUsersPage() {
       ) : null}
       {listed && listed.staff.length > 0 ? (
         <DataTable
+          className="ui-users-table"
           caption="Branch users"
           columns={[
             { key: "name", header: "Name" },
@@ -248,31 +249,31 @@ export default function BranchUsersPage() {
               membership: <StatusBadge tone={statusTone(person.membershipStatus)}>{person.membershipStatus}</StatusBadge>,
               invitation: <StatusBadge tone={statusTone(person.invitationStatus)}>{person.invitationStatus}</StatusBadge>,
               actions: (
-                <>
+                <span className="ui-row-actions">
                   {person.role === "OPERATOR" && person.membershipId ? (
                     <Link href={`/branch/users/${person.membershipId}`}>Spending limit</Link>
-                  ) : null}{" "}
+                  ) : null}
                   {person.role === "OPERATOR" && person.membershipId ? (
                     <Button variant="secondary" disabled={pending} onClick={() => setEditing(person)}>
                       Edit
                     </Button>
-                  ) : null}{" "}
+                  ) : null}
                   {person.membershipId ? (
                     <Button variant="secondary" disabled={pending} onClick={() => void copyUpdateLink(person.membershipId)}>
                       Copy WhatsApp link
                     </Button>
-                  ) : null}{" "}
+                  ) : null}
                   {person.membershipId ? (
                     <Button variant="secondary" disabled={pending} onClick={() => void resetPassword(person)}>
                       Reset password
                     </Button>
-                  ) : null}{" "}
+                  ) : null}
                   {person.role === "OPERATOR" && person.membershipStatus === "ACTIVE" ? (
                     <Button variant="secondary" disabled={pending} onClick={() => void disable(person.membershipId)}>
                       Disable
                     </Button>
                   ) : null}
-                </>
+                </span>
               ),
             },
           }))}

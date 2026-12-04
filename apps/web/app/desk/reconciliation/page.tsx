@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { apiRequest, formatMinor } from "../../lib/api";
 import { useSessionToken } from "../../lib/use-session-token";
+import { EmptyState, InlineAlert, PageHeader } from "../../ui/components";
+import { ListPage } from "../../ui/patterns";
 
 type QueueItem = {
   id: string;
@@ -34,9 +36,14 @@ export default function ReconciliationPage() {
   }, [token]);
 
   return (
-    <section>
-      <h1>Reconciliation</h1>
-      <p>Submitted transfers that are still waiting, including provider timeouts. A timeout is not a failure.</p>
+    <ListPage
+      header={
+        <PageHeader
+          title="Reconciliation"
+          description="Submitted transfers that are still waiting, including provider timeouts. A timeout is not a failure."
+        />
+      }
+    >
       <details>
         <summary>Holds and payouts</summary>
         <p>
@@ -44,17 +51,21 @@ export default function ReconciliationPage() {
           unresolved until a callback settles it.
         </p>
       </details>
-      {error ? <p className="error">{error}</p> : null}
-      {!error && items.length === 0 ? <p>No unresolved transfers.</p> : null}
-      <ul className="plain">
-        {items.map((item) => (
-          <li key={item.id}>
-            <Link href={`/desk/transfers/${item.id}`}>{item.transferReference}</Link>
-            {" · "}
-            {formatMinor(item.amountMinor, item.currency)} · {item.providerResolution}
-          </li>
-        ))}
-      </ul>
-    </section>
+      {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+      {!error && items.length === 0 ? (
+        <EmptyState title="No unresolved transfers" description="Waiting transfers, including provider timeouts, appear here." />
+      ) : null}
+      {items.length > 0 ? (
+        <ul className="plain">
+          {items.map((item) => (
+            <li key={item.id}>
+              <Link href={`/desk/transfers/${item.id}`}>{item.transferReference}</Link>
+              {" · "}
+              {formatMinor(item.amountMinor, item.currency)} · {item.providerResolution}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </ListPage>
   );
 }
