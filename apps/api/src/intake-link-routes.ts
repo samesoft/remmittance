@@ -135,6 +135,33 @@ export function registerIntakeLinkRoutes(app: FastifyInstance, options: IntakeLi
     });
   });
 
+  app.post("/customer-intakes/:intakeId/manual-link", async (request, reply) => {
+    const caller = await principal(request, reply);
+    const params = request.params as { intakeId?: string };
+    const membershipId = membershipHeader(request.headers["x-membership-id"]);
+    if (!caller || !membershipId || !params.intakeId || !routeUuid.test(params.intakeId)) {
+      if (caller) {
+        reply.code(400).send({ error: "invalid" });
+      }
+      return;
+    }
+    if (!httpsOrigin(options.webOrigin, options.nodeEnv)) {
+      reply.code(409).send({ error: "https_origin_required" });
+      return;
+    }
+    const issued = await options.links.issue({
+      actorUserId: caller.appUserId,
+      membershipId,
+      intakeId: params.intakeId,
+    });
+    if (issued.status !== "ok") {
+      sendOperator(reply, issued);
+      return;
+    }
+    const link = `${options.webOrigin.replace(/\/$/, "")}/intake/open#${issued.value.secret}`;
+    reply.code(200).send({ intakeId: params.intakeId, link });
+  });
+
   app.post("/customer-intakes/:intakeId/cancellation", async (request, reply) => {
     await operatorAction(request, reply, (caller, membershipId, intakeId) =>
       options.links.cancel({ actorUserId: caller.appUserId, membershipId, intakeId }));

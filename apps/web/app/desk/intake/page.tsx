@@ -6,7 +6,8 @@ import { useEffect, useMemo, useState } from "react";
 import { DocumentCapture } from "../../intake/document-capture";
 import { apiRequest } from "../../lib/api";
 import { useCountryCatalog } from "../../lib/country-catalog";
-import { callingCodeOptions, composeE164 } from "../../lib/countries";
+import { callingCountries } from "@remit/contracts";
+import { composeE164 } from "../../lib/countries";
 import { readCounterTransfer, writeCounterTransfer } from "../../lib/counter-transfer";
 import { useSession } from "../../lib/session";
 import { readMembershipId, subscribeMembership } from "../../lib/workspace";
@@ -95,7 +96,10 @@ export default function DeskIntakePage() {
   const session = useSession();
   const router = useRouter();
   const countries = useCountryCatalog(session.token);
-  const callingCodes = useMemo(() => callingCodeOptions(), []);
+  const callingCodes = useMemo(() => {
+    const allowed = new Set(countries.map((country) => country.code));
+    return callingCountries().filter((country) => allowed.has(country.code));
+  }, [countries]);
   const [slot, setSlot] = useState<"sender" | "receiver" | "">("");
   const [receiverPlace, setReceiverPlace] = useState<{ country: string; city: string } | null>(null);
   const [membershipId, setMembershipId] = useState("");
@@ -107,9 +111,13 @@ export default function DeskIntakePage() {
   const [lastName, setLastName] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
-  const [callingCode, setCallingCode] = useState("1");
+  const [phoneCountry, setPhoneCountry] = useState("");
+  const [phoneChosen, setPhoneChosen] = useState(false);
+  const [preferredCalling, setPreferredCalling] = useState("");
   const [nationalNumber, setNationalNumber] = useState("");
   const [consent, setConsent] = useState(false);
+  const [manualLink, setManualLink] = useState("");
+  const [copyNote, setCopyNote] = useState("");
   const [rows, setRows] = useState<IntakeRow[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -137,6 +145,8 @@ export default function DeskIntakePage() {
     setError("");
     setNotice("");
     setMethod("manual");
+    setManualLink("");
+    setCopyNote("");
   }
 
   function loadQueue(): void {
@@ -153,6 +163,18 @@ export default function DeskIntakePage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const requested = params.get("slot");
+    const mobile = params.get("mobile") ?? "";
+    if (/^\+[1-9]\d{1,14}$/.test(mobile)) {
+      setAnswers((current) => ({ ...current, mobile }));
+    }
+    const digits = params.get("digits") ?? "";
+    if (/^\d{4,15}$/.test(digits)) {
+      setNationalNumber(digits);
+    }
+    const calling = params.get("calling") ?? "";
+    if (/^\d{1,4}$/.test(calling)) {
+      setPreferredCalling(calling);
+    }
     if (requested === "sender" || requested === "receiver") {
       setSlot(requested);
       const country = (params.get("country") ?? "").toUpperCase();
@@ -320,16 +342,44 @@ export default function DeskIntakePage() {
     loadQueue();
   }
 
+  useEffect(() => {
+    if (phoneChosen && callingCodes.some((country) => country.code === phoneCountry)) {
+      return;
+    }
+    const outlet = preview?.outletCountry ?? "";
+    const matchingCalling = preferredCalling
+      ? callingCodes.filter((country) => country.callingCode === preferredCalling)
+      : [];
+    const fromCalling = matchingCalling.find((country) => country.code === outlet) ?? matchingCalling[0];
+    const fromOutlet = callingCodes.find((country) => country.code === outlet);
+    const next = fromCalling?.code ?? fromOutlet?.code ?? callingCodes[0]?.code ?? "";
+    if (next && next !== phoneCountry) {
+      setPhoneCountry(next);
+    }
+  }, [callingCodes, phoneChosen, phoneCountry, preferredCalling, preview?.outletCountry]);
+
+  function selectedCallingCode(): string {
+    return callingCodes.find((country) => country.code === phoneCountry)?.callingCode ?? "";
+  }
+
+  function readyPhone(): string | null {
+    const phone = composeE164(selectedCallingCode(), nationalNumber);
+    if (!phone) {
+      setError("Enter a WhatsApp number for the selected calling code.");
+      return null;
+    }
+    if (!consent) {
+      setError("Consent is required before a WhatsApp link can be created.");
+      return null;
+    }
+    return phone;
+  }
+
   async function sendLink(): Promise<void> {
     setError("");
     setNotice("");
-    const phone = composeE164(callingCode, nationalNumber);
+    const phone = readyPhone();
     if (!phone) {
-      setError("Enter a WhatsApp number for the selected calling code.");
-      return;
-    }
-    if (!consent) {
-      setError("Consent is required before a WhatsApp link can be sent.");
       return;
     }
     setPending(true);
@@ -344,14 +394,79 @@ export default function DeskIntakePage() {
     });
     setPending(false);
     if (!sent.ok) {
-      setError("The WhatsApp link could not be sent. Manual entry is still available.");
+      setError("The WhatsApp link could not be sent. Create a link and copy it to send the message yourself.");
       return;
     }
-    setNotice(sent.data.deliveryStatus === "SENT" ? "WhatsApp accepted the link." : `WhatsApp delivery is ${sent.data.deliveryStatus}.`);
+    setNotice(sent.data.deliveryStatus === "SENT"
+      ? "WhatsApp accepted the link."
+      : "WhatsApp delivery failed. Create a link and copy it to send the message yourself.");
     if (fromTransfer) {
       writeCounterTransfer({ ...readCounterTransfer(), pendingSlot: slot, pendingIntakeId: started.id });
     }
     loadQueue();
+  }
+
+  async function createManualLink(): Promise<void> {
+    setError("");
+    setNotice("");
+    setCopyNote("");
+    const phone = readyPhone();
+    if (!phone) {
+      return;
+    }
+    if (entryPreview) {
+      setManualLink("https://remit.samesoftware.app/intake/open#preview");
+      setNotice("This preview does not create a live link. Copy still shows where the link appears.");
+      return;
+    }
+    setPending(true);
+    const started = await ensureSession("whatsapp", phone);
+    if (!started) {
+      setPending(false);
+      return;
+    }
+    const created = await apiRequest<{ link: string }>(`/customer-intakes/${started.id}/manual-link`, session.token, {
+      method: "POST",
+      headers: headers(),
+    });
+    setPending(false);
+    if (!created.ok || !created.data.link) {
+      setError("The link could not be created.");
+      return;
+    }
+    setManualLink(created.data.link);
+    setNotice("Link created. Copy it and send it to this WhatsApp number.");
+    loadQueue();
+  }
+
+  function copyManualLink(): void {
+    if (!manualLink) {
+      return;
+    }
+    const field = document.getElementById("registration-link");
+    if (field instanceof HTMLInputElement) {
+      field.focus();
+      field.select();
+    }
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    }
+    if (copied) {
+      setCopyNote("Copied.");
+      return;
+    }
+    const write = navigator.clipboard?.writeText(manualLink);
+    if (!write) {
+      setCopyNote("Select the link and copy it.");
+      return;
+    }
+    void write.then(
+      () => setCopyNote("Copied."),
+      () => setCopyNote("Select the link and copy it."),
+    );
   }
 
   function applySuggestion(suggestion: Suggestion): void {
@@ -372,7 +487,11 @@ export default function DeskIntakePage() {
     : "";
   const title = slot === "receiver" ? "Register receiver" : "Register sender";
   const requiredEvidence = (preview?.documents ?? []).filter((document) => document.requirement === "REQUIRED");
-  const formFields = registrationFields(preview?.fields ?? []).filter((field) => fieldShown(field, answers));
+  const listedFields = registrationFields(preview?.fields ?? []).filter((field) => fieldShown(field, answers));
+  const searchedMobile = /^\+[1-9]\d{1,14}$/.test(answers.mobile ?? "") ? answers.mobile ?? "" : "";
+  const formFields = searchedMobile && !listedFields.some((field) => field.fieldKey === "mobile")
+    ? [{ fieldKey: "mobile", label: "Mobile number", effectiveRequirement: "optional" as const, requirement: "OPTIONAL" as const }, ...listedFields]
+    : listedFields;
 
   return (
     <section className="intake-page">
@@ -476,21 +595,47 @@ export default function DeskIntakePage() {
             >
               <label>
                 Calling code
-                <select value={callingCode} onChange={(event) => setCallingCode(event.target.value)}>
+                <select
+                  value={phoneCountry}
+                  onChange={(event) => {
+                    setPhoneChosen(true);
+                    setPhoneCountry(event.target.value);
+                    setManualLink("");
+                    setCopyNote("");
+                  }}
+                >
+                  {callingCodes.length === 0 ? <option value="">No countries yet</option> : null}
                   {callingCodes.map((option) => (
-                    <option key={option.code} value={option.callingCode}>{option.name} +{option.callingCode}</option>
+                    <option key={option.code} value={option.code}>{option.name} +{option.callingCode}</option>
                   ))}
                 </select>
               </label>
               <label>
                 WhatsApp number
-                <input value={nationalNumber} onChange={(event) => setNationalNumber(event.target.value)} inputMode="tel" />
+                <input
+                  value={nationalNumber}
+                  onChange={(event) => {
+                    setNationalNumber(event.target.value);
+                    setManualLink("");
+                    setCopyNote("");
+                  }}
+                  inputMode="tel"
+                />
               </label>
               <label className="inline">
                 <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
                 The customer agreed to receive a WhatsApp message
               </label>
-              <button type="submit" disabled={pending}>Send a WhatsApp link</button>
+              <button type="submit" disabled={pending || callingCodes.length === 0}>Send a WhatsApp link</button>
+              <button type="button" disabled={pending || callingCodes.length === 0} onClick={() => void createManualLink()}>Create link</button>
+              {manualLink ? (
+                <label>
+                  Registration link
+                  <input id="registration-link" readOnly value={manualLink} onFocus={(event) => event.currentTarget.select()} />
+                </label>
+              ) : null}
+              <button type="button" disabled={!manualLink} onClick={copyManualLink}>Copy</button>
+              {copyNote ? <p>{copyNote}</p> : null}
             </form>
           )}
         </>

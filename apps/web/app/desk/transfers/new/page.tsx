@@ -520,6 +520,12 @@ export default function NewTransferPage() {
   }, [token, minor, destinationCountry, chosenGrantId, membershipId, currencyCode]);
   const showReceiverSearch = receiverQuery.trim().length > 0 || receivers.length >= 8 || receiverCursor !== null;
   const senderEntry = mobileEntry(currentDeskCountry() ?? "");
+  const parsedSender = senderEntry && currentDeskCountry()
+    ? normalizeBusinessPhone(senderDigits, currentDeskCountry() ?? undefined)
+    : null;
+  const missedSender = senderMiss && parsedSender?.ok && parsedSender.e164 && senderEntry
+    ? { e164: parsedSender.e164, digits: senderDigits, callingCode: senderEntry.callingCode }
+    : null;
 
   function currentDeskCountry(): string | null {
     if (setup.status === "ready" && setup.countryCode) {
@@ -574,6 +580,8 @@ export default function NewTransferPage() {
                 onChange={(event) => {
                   const digits = event.target.value.replace(/\D/g, "").slice(0, senderEntry?.digitCount ?? 0);
                   setSenderDigits(digits);
+                  setSenderMiss(false);
+                  setLookupError("");
                 }}
               />
             </span>
@@ -581,10 +589,17 @@ export default function NewTransferPage() {
           <p className="send-note">Search uses the mobile number only. A match is the current number holder. It is not proof of identity.</p>
           <Button type="submit">Find sender</Button>
           {lookupError ? <InlineAlert tone="danger">{lookupError}</InlineAlert> : null}
-          {senderMiss ? (
-            <ButtonLink href="/desk/intake?slot=sender" variant="secondary" onClick={() => register("sender")}>
-              Verify or register sender
-            </ButtonLink>
+          {senderMiss && missedSender ? (
+            <>
+              <InlineAlert tone="info">Sender not found.</InlineAlert>
+              <ButtonLink
+                href={`/desk/intake?slot=sender&mobile=${encodeURIComponent(missedSender.e164)}&digits=${encodeURIComponent(missedSender.digits)}&calling=${encodeURIComponent(missedSender.callingCode)}`}
+                variant="secondary"
+                onClick={() => register("sender")}
+              >
+                Sender not found
+              </ButtonLink>
+            </>
           ) : null}
         </form>
       )}
