@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { DocumentCapture } from "../../intake/document-capture";
 import { apiRequest } from "../../lib/api";
 import { useCountryCatalog } from "../../lib/country-catalog";
-import { callingCountries } from "@remit/contracts";
+import { callingCountries, digitPlaceholder, maskNationalDigits, mobileEntry } from "@remit/contracts";
 import { composeE164 } from "../../lib/countries";
 import { readCounterTransfer, writeCounterTransfer } from "../../lib/counter-transfer";
 import { useSession } from "../../lib/session";
@@ -60,20 +60,6 @@ const employmentOptions = [
   ["retired", "Retired"],
   ["other", "Other"],
 ] as const;
-const birthMonths = [
-  ["01", "January"],
-  ["02", "February"],
-  ["03", "March"],
-  ["04", "April"],
-  ["05", "May"],
-  ["06", "June"],
-  ["07", "July"],
-  ["08", "August"],
-  ["09", "September"],
-  ["10", "October"],
-  ["11", "November"],
-  ["12", "December"],
-] as const;
 const documentLabels: Record<string, string> = {
   PASSPORT: "Passport",
   NATIONAL_ID: "National ID",
@@ -115,6 +101,7 @@ export default function DeskIntakePage() {
   const [phoneChosen, setPhoneChosen] = useState(false);
   const [preferredCalling, setPreferredCalling] = useState("");
   const [nationalNumber, setNationalNumber] = useState("");
+  const [mobileDigits, setMobileDigits] = useState("");
   const [consent, setConsent] = useState(false);
   const [manualLink, setManualLink] = useState("");
   const [copyNote, setCopyNote] = useState("");
@@ -147,6 +134,7 @@ export default function DeskIntakePage() {
     setMethod("manual");
     setManualLink("");
     setCopyNote("");
+    setMobileDigits("");
   }
 
   function loadQueue(): void {
@@ -170,6 +158,7 @@ export default function DeskIntakePage() {
     const digits = params.get("digits") ?? "";
     if (/^\d{4,15}$/.test(digits)) {
       setNationalNumber(digits);
+      setMobileDigits(digits);
     }
     const calling = params.get("calling") ?? "";
     if (/^\d{1,4}$/.test(calling)) {
@@ -192,6 +181,15 @@ export default function DeskIntakePage() {
       setMembershipId(readMembershipId());
     });
   }, []);
+
+  useEffect(() => {
+    const stored = answers.mobile ?? "";
+    const entry = mobileEntry(preview?.outletCountry ?? "");
+    if (!entry || !stored.startsWith(`+${entry.callingCode}`)) {
+      return;
+    }
+    setMobileDigits(stored.slice(entry.callingCode.length + 1));
+  }, [answers.mobile, preview?.outletCountry]);
 
   useEffect(() => {
     if (entryPreview) {
@@ -274,18 +272,36 @@ export default function DeskIntakePage() {
       setError("First name and last name are required.");
       return;
     }
+    const outletCountry = preview?.outletCountry ?? "";
+    const phoneEntry = mobileEntry(outletCountry);
+    const phone = phoneEntry ? composeE164(phoneEntry.callingCode, mobileDigits) : null;
+    if (mobileDigits && !phone) {
+      setError("Enter the mobile number after the country code.");
+      return;
+    }
     setPending(true);
     const started = await ensureSession("device");
     if (!started) {
       setPending(false);
       return;
     }
+    const nextAnswers = { ...answers };
+    delete nextAnswers.mobile;
+    const address = nextAnswers.residential_address?.trim() ?? "";
+    if (address && !address.startsWith("{")) {
+      nextAnswers.residential_address = JSON.stringify({
+        line1: address.slice(0, 200),
+        line2: null,
+        locality: null,
+        postalCode: null,
+      });
+    }
     const body = {
       firstName: firstName.trim(),
       middleName: middleName.trim() || null,
       lastName: lastName.trim(),
-      mobile: answers.mobile ?? null,
-      answers,
+      mobile: phone,
+      answers: nextAnswers,
       confirmNames: true,
     };
     const saved = await apiRequest(`/customer-intakes/${started.id}`, session.token, {
@@ -295,7 +311,7 @@ export default function DeskIntakePage() {
     });
     if (!saved.ok) {
       setPending(false);
-      setError("The entered details could not be saved.");
+      setError(saveFailure(saved));
       return;
     }
     const submitted = await apiRequest<{ customerId?: string }>(`/customer-intakes/${started.id}/submission`, session.token, {
@@ -315,7 +331,7 @@ export default function DeskIntakePage() {
         );
         return;
       }
-      setError(submitted.error === "field_required" ? "A required field is still empty." : "The entered details could not be saved.");
+      setError(submitted.error === "field_required" ? requiredFieldMessage(submitted.field) : saveFailure(submitted));
       return;
     }
     const approved = await apiRequest<{ customerId: string }>(`/customer-intakes/${started.id}/approval`, session.token, {
@@ -555,10 +571,15 @@ export default function DeskIntakePage() {
                 void saveSender();
               }}
             >
+              <p className="intake-span">Required fields are labeled Required. Date of birth can be left empty.</p>
               {formFields.map((field) => (
                 <IntakeControl
                   key={field.fieldKey}
-                  field={field}
+                  field={field.fieldKey === "date_of_birth" ? { ...field, requirement: "OPTIONAL", effectiveRequirement: "optional" } : field}
+                  country={preview?.outletCountry ?? ""}
+                  countries={countries}
+                  mobileDigits={mobileDigits}
+                  onMobileDigits={setMobileDigits}
                   firstName={firstName}
                   middleName={middleName}
                   lastName={lastName}
@@ -695,6 +716,7 @@ const previewSenderForm: IntakePreview = {
     { fieldKey: "residential_address", label: "Residential address", effectiveRequirement: "optional", requirement: "OPTIONAL" },
     { fieldKey: "nationality", label: "Nationality", effectiveRequirement: "optional", requirement: "OPTIONAL" },
     { fieldKey: "occupation", label: "Occupation", effectiveRequirement: "optional", requirement: "OPTIONAL" },
+    { fieldKey: "mobile", label: "Mobile number", effectiveRequirement: "optional", requirement: "OPTIONAL" },
     { fieldKey: "employment_status", label: "Employment status", effectiveRequirement: "required", requirement: "REQUIRED" },
     {
       fieldKey: "employer_name",
@@ -737,6 +759,10 @@ function fieldRequired(field: IntakeField): boolean {
 
 function IntakeControl({
   field,
+  country,
+  countries,
+  mobileDigits,
+  onMobileDigits,
   firstName,
   middleName,
   lastName,
@@ -745,6 +771,10 @@ function IntakeControl({
   onAnswer,
 }: {
   field: IntakeField;
+  country: string;
+  countries: Array<{ code: string; name: string }>;
+  mobileDigits: string;
+  onMobileDigits: (digits: string) => void;
   firstName: string;
   middleName: string;
   lastName: string;
@@ -752,7 +782,47 @@ function IntakeControl({
   onName: (key: "first_name" | "middle_name" | "last_name", value: string) => void;
   onAnswer: (value: string) => void;
 }) {
-  const mark = fieldRequired(field) ? " *" : "";
+  const mark = field.fieldKey === "date_of_birth" && !fieldRequired(field)
+    ? " · Optional"
+    : fieldRequired(field)
+      ? " · Required"
+      : "";
+  const phone = field.fieldKey === "mobile" ? mobileEntry(country) : null;
+  if (field.fieldKey === "mobile") {
+    return (
+      <label>
+        {field.label}{mark}
+        {phone ? (
+          <span className="send-phone">
+            <input className="send-calling-code" value={`+${phone.callingCode}`} readOnly tabIndex={-1} aria-label="Calling code" />
+            <input
+              value={maskNationalDigits(mobileDigits, phone.groups)}
+              placeholder={digitPlaceholder(phone.groups)}
+              inputMode="numeric"
+              autoComplete="tel-national"
+              aria-label="Mobile number"
+              onChange={(event) => onMobileDigits(event.target.value.replace(/\D/g, "").slice(0, phone.digitCount))}
+            />
+          </span>
+        ) : (
+          <input disabled value="" placeholder="Country is not set" aria-label="Mobile number" />
+        )}
+      </label>
+    );
+  }
+  if (field.fieldKey === "nationality") {
+    return (
+      <label>
+        {field.label}{mark}
+        <select value={value} onChange={(event) => onAnswer(event.target.value)}>
+          <option value="">Choose</option>
+          {countries.map((item) => (
+            <option key={item.code} value={item.code}>{item.name}</option>
+          ))}
+        </select>
+      </label>
+    );
+  }
   if (field.fieldKey === "first_name" || field.fieldKey === "middle_name" || field.fieldKey === "last_name") {
     const current = field.fieldKey === "first_name" ? firstName : field.fieldKey === "middle_name" ? middleName : lastName;
     return (
@@ -770,7 +840,7 @@ function IntakeControl({
     return (
       <label>
         {field.label}{mark}
-        <BirthDate value={value} onChange={onAnswer} />
+        <input type="date" value={/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : ""} onChange={(event) => onAnswer(event.target.value)} />
       </label>
     );
   }
@@ -795,81 +865,37 @@ function IntakeControl({
   );
 }
 
-function BirthDate({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const parsed = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  const [year, setYear] = useState(parsed?.[1] ?? "");
-  const [month, setMonth] = useState(parsed?.[2] ?? "");
-  const [day, setDay] = useState(parsed?.[3] ?? "");
-  const today = new Date();
-  const thisYear = today.getFullYear();
-  const thisMonth = today.getMonth() + 1;
-  const thisDate = today.getDate();
-  const years = Array.from({ length: thisYear - 1899 }, (_, index) => String(thisYear - index));
-  const months = birthMonths.filter(([code]) => !year || Number(year) < thisYear || Number(code) <= thisMonth);
-  const monthLength = year && month ? new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate() : 31;
-  const dayCount = year && month && Number(year) === thisYear && Number(month) === thisMonth
-    ? Math.min(monthLength, thisDate)
-    : monthLength;
+const saveFieldNames: Record<string, string> = {
+  first_name: "First name",
+  middle_name: "Middle name",
+  last_name: "Last name",
+  date_of_birth: "Date of birth",
+  residential_address: "Residential address",
+  nationality: "Nationality",
+  occupation: "Occupation",
+  employment_status: "Employment status",
+  employer_name: "Place of work",
+  mobile: "Mobile number",
+};
 
-  useEffect(() => {
-    const next = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (!next) {
-      return;
-    }
-    setYear(next[1] ?? "");
-    setMonth(next[2] ?? "");
-    setDay(next[3] ?? "");
-  }, [value]);
+function requiredFieldMessage(field: string | undefined): string {
+  const name = field ? saveFieldNames[field] ?? field : "";
+  return name ? `${name} is required.` : "A required field is still empty.";
+}
 
-  function choose(part: "year" | "month" | "day", next: string): void {
-    const now = new Date();
-    const nextYear = part === "year" ? next : year;
-    let nextMonth = part === "month" ? next : month;
-    let nextDay = part === "day" ? next : day;
-    if (nextYear && Number(nextYear) === now.getFullYear() && nextMonth && Number(nextMonth) > now.getMonth() + 1) {
-      nextMonth = String(now.getMonth() + 1).padStart(2, "0");
-    }
-    if (nextYear && nextMonth && nextDay) {
-      const length = new Date(Date.UTC(Number(nextYear), Number(nextMonth), 0)).getUTCDate();
-      const cap = Number(nextYear) === now.getFullYear() && Number(nextMonth) === now.getMonth() + 1
-        ? Math.min(length, now.getDate())
-        : length;
-      if (Number(nextDay) > cap) {
-        nextDay = String(cap).padStart(2, "0");
-      }
-    }
-    if (part === "year") {
-      setYear(next);
-    }
-    if (part === "month" || nextMonth !== month) {
-      setMonth(nextMonth);
-    }
-    if (part === "day" || nextDay !== day) {
-      setDay(nextDay);
-    }
-    onChange(nextYear && nextMonth && nextDay ? `${nextYear}-${nextMonth}-${nextDay}` : "");
+function saveFailure(result: { error: string; field?: string }): string {
+  if (result.field === "mobile") {
+    return "Enter the mobile number after the country code.";
   }
-
-  return (
-    <span className="intake-birth">
-      <select aria-label="Year" value={year} onChange={(event) => choose("year", event.target.value)}>
-        <option value="">Year</option>
-        {years.map((item) => (
-          <option key={item} value={item}>{item}</option>
-        ))}
-      </select>
-      <select aria-label="Month" value={month} disabled={!year} onChange={(event) => choose("month", event.target.value)}>
-        <option value="">Month</option>
-        {months.map(([code, label]) => (
-          <option key={code} value={code}>{label}</option>
-        ))}
-      </select>
-      <select aria-label="Date" value={day} disabled={!year || !month} onChange={(event) => choose("day", event.target.value)}>
-        <option value="">Date</option>
-        {Array.from({ length: dayCount }, (_, index) => String(index + 1).padStart(2, "0")).map((item) => (
-          <option key={item} value={item}>{Number(item)}</option>
-        ))}
-      </select>
-    </span>
-  );
+  if (result.field === "date_of_birth") {
+    return "Date of birth can be left empty, or choose a complete date.";
+  }
+  if (result.field === "nationality") {
+    return "Choose a nationality from the list.";
+  }
+  if (result.error === "field_required") {
+    return requiredFieldMessage(result.field);
+  }
+  const name = result.field ? saveFieldNames[result.field] ?? result.field : "";
+  return name ? `${name} could not be saved.` : "The entered details could not be saved.";
 }
