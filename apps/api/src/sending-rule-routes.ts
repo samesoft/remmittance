@@ -101,6 +101,18 @@ export function registerSendingRuleRoutes(app: FastifyInstance, options: Sending
     send(reply, await options.sendingRules.updateRule({ actorUserId: caller.appUserId, ruleId, ...body.data }));
   });
 
+  app.delete("/sending-rules/:ruleId", async (request, reply) => {
+    const caller = await principal(request, reply);
+    const ruleId = routeId(request.params, "ruleId");
+    if (!caller || !ruleId) {
+      if (caller) {
+        reply.code(400).send({ error: "invalid" });
+      }
+      return;
+    }
+    send(reply, await options.sendingRules.removeRule(caller.appUserId, ruleId));
+  });
+
   app.post("/sending-rules/:ruleId/publication", async (request, reply) => {
     const caller = await principal(request, reply);
     const ruleId = routeId(request.params, "ruleId");

@@ -1185,6 +1185,13 @@ main.ui-state {
   grid-column: 1 / -1;
 }
 
+.ui-rules-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
 .ui-rules-band {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

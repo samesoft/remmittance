@@ -99,6 +99,7 @@ export type SendingRulesRepository = {
   listAgentCountries(actorUserId: string, mainAgentId: string): Promise<SendingResult<string[]>>;
   createRule(input: DraftInput): Promise<SendingResult<SendingRuleView>>;
   updateRule(input: DraftInput & { ruleId: string }): Promise<SendingResult<SendingRuleView>>;
+  removeRule(actorUserId: string, ruleId: string): Promise<SendingResult<{ id: string }>>;
   publishRule(actorUserId: string, ruleId: string): Promise<SendingResult<SendingRuleView>>;
   readCustomer(actorUserId: string, customerId: string): Promise<SendingResult<SendingEvaluation>>;
   proposeLimit(input: {
@@ -226,6 +227,33 @@ export function createSendingRules(prisma: PrismaClient): SendingRulesRepository
         });
         await replaceBands(prisma, updated.id, input);
         return { status: "ok", value: await presentRule(prisma, updated) };
+      } catch (error) {
+        return mapError(error);
+      }
+    },
+
+    async removeRule(actorUserId, ruleId) {
+      if (!(await isPlatformAdmin(prisma, actorUserId))) {
+        return { status: "forbidden" };
+      }
+      const current = await prisma.sendingRuleVersion.findUnique({ where: { id: ruleId } });
+      if (!current) {
+        return { status: "not_found" };
+      }
+      if (current.status !== "DRAFT") {
+        return { status: "conflict", reason: "immutable" };
+      }
+      try {
+        await prisma.$transaction(async (tx) => {
+          await tx.sendingRuleExcessBand.deleteMany({ where: { ruleId: current.id } });
+          await tx.sendingRuleVersion.delete({ where: { id: current.id } });
+        });
+        await audit(prisma, actorUserId, current.mainAgentId, "sending_rule_delete", current.id, {
+          scopeCountry: current.scopeCountry.trim(),
+          scopeRegion: current.scopeRegion,
+          versionNumber: current.versionNumber,
+        });
+        return { status: "ok", value: { id: current.id } };
       } catch (error) {
         return mapError(error);
       }

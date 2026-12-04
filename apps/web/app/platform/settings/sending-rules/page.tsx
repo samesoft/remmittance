@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { apiRequest } from "../../../lib/api";
+import { apiRequest, formatMinor } from "../../../lib/api";
 import { useCityCatalog } from "../../../lib/city-catalog";
 import { useCountryCatalog } from "../../../lib/country-catalog";
 import { useSession } from "../../../lib/session";
@@ -35,6 +35,31 @@ type Rule = {
 
 type Band = { fromExclusiveMinor: string; toInclusiveMinor: string; action: "REQUIRE_APPROVAL" | "BLOCK_AT_COUNTER" };
 
+const previewDraft: Rule = {
+  id: "preview-draft",
+  scopeCountry: "US",
+  scopeRegion: null,
+  versionNumber: 1,
+  status: "DRAFT",
+  singleMode: "SET_AMOUNT",
+  singleAmountMinor: 100_000,
+  monthlyMode: "SET_AMOUNT",
+  monthlyAmountMinor: 500_000,
+  currencyCode: "USD",
+  timezone: "America/New_York",
+  effectiveOn: "2026-12-01",
+  exactLimitAction: "CONTINUE",
+  excessPolicy: "REVIEW_ANY_EXCESS",
+  jurisdictionBasis: "SENDER_RESIDENCE",
+  bands: [],
+  exceededOutcome: "REQUIRE_COMPLIANCE_REVIEW",
+  preview: {
+    single: { regional: 100_000, effective: 100_000, regionalMode: "SET_AMOUNT" },
+    monthly: { regional: 500_000, effective: 500_000, regionalMode: "SET_AMOUNT" },
+    thresholdMeaning: "These figures are configuration, not legal limits.",
+  },
+};
+
 const modes = ["INHERIT", "SET_AMOUNT", "NO_THRESHOLD"] as const;
 const modeLabels: Record<(typeof modes)[number], string> = {
   INHERIT: "Inherit",
@@ -46,7 +71,7 @@ export default function SendingRulesPage() {
   const session = useSession();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [mainAgentId, setMainAgentId] = useState("");
-  const [rules, setRules] = useState<Rule[]>([]);
+  const [rules, setRules] = useState<Rule[]>(entryPreview ? [previewDraft] : []);
   const [country, setCountry] = useState("");
   const [exactLimitAction, setExactLimitAction] = useState("CONTINUE");
   const [excessPolicy, setExcessPolicy] = useState("REVIEW_ANY_EXCESS");
@@ -56,6 +81,8 @@ export default function SendingRulesPage() {
   const countries = useCountryCatalog(session.token);
   const [region, setRegion] = useState("");
   const [cityId, setCityId] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [savedTimezone, setSavedTimezone] = useState("");
   const cities = useCityCatalog(session.token, country);
   const [singleMode, setSingleMode] = useState<(typeof modes)[number]>("SET_AMOUNT");
   const [singleAmount, setSingleAmount] = useState("");
@@ -83,7 +110,22 @@ export default function SendingRulesPage() {
   }
 
   useEffect(() => {
-    if (entryPreview || !session.token) {
+    if (!savedTimezone || cityId) {
+      return;
+    }
+    const match = cities.find((city) => city.timezone === savedTimezone);
+    if (match) {
+      setCityId(match.id);
+    }
+  }, [cities, savedTimezone, cityId]);
+
+  useEffect(() => {
+    if (entryPreview) {
+      setAgents([{ id: "preview-tenant", legalName: "Harbor Exchange", code: "HARBOR" }]);
+      setMainAgentId("preview-tenant");
+      return;
+    }
+    if (!session.token) {
       return;
     }
     void apiRequest<{ mainAgents: Agent[] }>("/platform/main-agents", session.token).then((result) => {
@@ -94,11 +136,53 @@ export default function SendingRulesPage() {
     });
   }, [session.token]);
 
-  async function createRule(): Promise<void> {
+  function clearDraft(): void {
+    setEditingId(null);
+    setSavedTimezone("");
+    setCountry("");
+    setRegion("");
+    setCityId("");
+    setSingleMode("SET_AMOUNT");
+    setSingleAmount("");
+    setMonthlyMode("SET_AMOUNT");
+    setMonthlyAmount("");
+    setEffectiveOn("");
+    setExactLimitAction("CONTINUE");
+    setExcessPolicy("REVIEW_ANY_EXCESS");
+    setBands([{ fromExclusiveMinor: "0", toInclusiveMinor: "", action: "REQUIRE_APPROVAL" }]);
+    setTab("scope");
+  }
+
+  function beginEdit(rule: Rule): void {
+    setEditingId(rule.id);
+    setCountry(rule.scopeCountry);
+    setRegion(rule.scopeRegion ?? "");
+    setCityId("");
+    setSavedTimezone(rule.timezone);
+    setSingleMode(asMode(rule.singleMode));
+    setSingleAmount(dollarsField(rule.singleAmountMinor));
+    setMonthlyMode(asMode(rule.monthlyMode));
+    setMonthlyAmount(dollarsField(rule.monthlyAmountMinor));
+    setEffectiveOn(rule.effectiveOn.slice(0, 10));
+    setExactLimitAction(rule.exactLimitAction);
+    setExcessPolicy(rule.excessPolicy);
+    setBands(rule.bands.length > 0
+      ? rule.bands.map((band) => ({
+        fromExclusiveMinor: dollarsField(band.fromExclusiveMinor),
+        toInclusiveMinor: band.toInclusiveMinor === null ? "" : dollarsField(band.toInclusiveMinor),
+        action: band.action === "BLOCK_AT_COUNTER" ? "BLOCK_AT_COUNTER" : "REQUIRE_APPROVAL",
+      }))
+      : [{ fromExclusiveMinor: "0", toInclusiveMinor: "", action: "REQUIRE_APPROVAL" }]);
+    setTab("scope");
     setError("");
     setNotice("");
-    const city = cities.find((item) => item.id === cityId);
-    if (!country || !city) {
+  }
+
+  async function saveRule(): Promise<void> {
+    setError("");
+    setNotice("");
+    const timezone = cities.find((item) => item.id === cityId)?.timezone ?? savedTimezone;
+    if (!country || !timezone) {
       setTab("scope");
       setError("Choose the country and a city. The city supplies the compliance timezone.");
       return;
@@ -108,46 +192,65 @@ export default function SendingRulesPage() {
       setError("A country-wide rule cannot inherit. Name a state or region, or choose Set amount or No threshold.");
       return;
     }
-    const singleAmountMinor = singleMode === "SET_AMOUNT" ? cents(singleAmount) : null;
-    const monthlyAmountMinor = monthlyMode === "SET_AMOUNT" ? cents(monthlyAmount) : null;
+    const singleAmountMinor = singleMode === "SET_AMOUNT" ? wholeDollars(singleAmount, false) : null;
+    const monthlyAmountMinor = monthlyMode === "SET_AMOUNT" ? wholeDollars(monthlyAmount, false) : null;
     if (singleMode === "SET_AMOUNT" && singleAmountMinor === null) {
       setTab("limits");
-      setError("Enter the single amount in US cents. 10000 means 100.00 USD.");
+      setError("Enter the single amount in whole US dollars. 1000 means 1000.00 USD.");
       return;
     }
     if (monthlyMode === "SET_AMOUNT" && monthlyAmountMinor === null) {
       setTab("limits");
-      setError("Enter the monthly amount in US cents. 10000 means 100.00 USD.");
+      setError("Enter the monthly amount in whole US dollars. 1000 means 1000.00 USD.");
       return;
     }
+    const parsedBands = excessPolicy === "BANDS"
+      ? bands.map((band) => {
+        const fromExclusiveMinor = wholeDollars(band.fromExclusiveMinor, true);
+        const toInclusiveMinor = band.toInclusiveMinor.trim() ? wholeDollars(band.toInclusiveMinor, false) : null;
+        if (fromExclusiveMinor === null || (band.toInclusiveMinor.trim() && toInclusiveMinor === null)) {
+          return null;
+        }
+        return { fromExclusiveMinor, toInclusiveMinor, action: band.action };
+      })
+      : [];
+    if (parsedBands.some((band) => band === null)) {
+      setTab("limits");
+      setError("Enter each band in whole US dollars. 1000 means 1000.00 USD.");
+      return;
+    }
+    const nextBands = parsedBands.flatMap((band) => band ? [band] : []);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveOn)) {
       setTab("scope");
       setError("Choose the effective date.");
       return;
     }
-    const result = await apiRequest<Rule>("/sending-rules", session.token, {
-      method: "POST",
-      body: JSON.stringify({
-        mainAgentId,
-        scopeCountry: country,
-        scopeRegion: region.trim() ? region.trim() : null,
-        singleMode,
-        singleAmountMinor,
-        monthlyMode,
-        monthlyAmountMinor,
-        currencyCode: "USD",
-        timezone: city.timezone,
-        effectiveOn,
-        exactLimitAction,
-        excessPolicy,
-        bands: excessPolicy === "BANDS"
-          ? bands.map((band) => ({
-            fromExclusiveMinor: Number(band.fromExclusiveMinor),
-            toInclusiveMinor: band.toInclusiveMinor.trim() ? Number(band.toInclusiveMinor) : null,
-            action: band.action,
-          }))
-          : [],
-      }),
+    const body = {
+      mainAgentId,
+      scopeCountry: country,
+      scopeRegion: region.trim() ? region.trim() : null,
+      singleMode,
+      singleAmountMinor,
+      monthlyMode,
+      monthlyAmountMinor,
+      currencyCode: "USD",
+      timezone,
+      effectiveOn,
+      exactLimitAction,
+      excessPolicy,
+      bands: nextBands,
+    };
+    if (entryPreview) {
+      const saved = previewRule(editingId ?? "preview-new", body);
+      setRules((current) => editingId ? current.map((rule) => rule.id === editingId ? saved : rule) : [saved, ...current]);
+      setEditingId(saved.id);
+      setSavedTimezone(saved.timezone);
+      setNotice("This preview does not save the draft.");
+      return;
+    }
+    const result = await apiRequest<Rule>(editingId ? `/sending-rules/${editingId}` : "/sending-rules", session.token, {
+      method: editingId ? "PUT" : "POST",
+      body: JSON.stringify(body),
     });
     if (!result.ok) {
       setError(ruleError(result.error));
@@ -156,15 +259,51 @@ export default function SendingRulesPage() {
       }
       return;
     }
+    setEditingId(result.data.id);
+    setSavedTimezone(result.data.timezone);
     setNotice(`Draft saved. Effective single ${amountText(result.data.preview.single)}. Effective monthly ${amountText(result.data.preview.monthly)}. ${result.data.preview.thresholdMeaning}`);
+    load();
+  }
+
+  async function removeDraft(rule: Rule): Promise<void> {
+    setError("");
+    setNotice("");
+    if (rule.status !== "DRAFT") {
+      setError("A published rule stays as it was published.");
+      return;
+    }
+    if (entryPreview) {
+      setRules((current) => current.filter((item) => item.id !== rule.id));
+      if (editingId === rule.id) {
+        clearDraft();
+      }
+      setNotice("This preview does not delete the draft.");
+      return;
+    }
+    const result = await apiRequest<{ id: string }>(`/sending-rules/${rule.id}`, session.token, { method: "DELETE" });
+    if (!result.ok) {
+      setError(result.error === "immutable" ? "A published rule stays as it was published." : "The draft could not be deleted.");
+      return;
+    }
+    if (editingId === rule.id) {
+      clearDraft();
+    }
+    setNotice("Draft deleted. Published rules are unchanged.");
     load();
   }
 
   async function publish(id: string): Promise<void> {
     setError("");
+    if (entryPreview) {
+      setRules((current) => current.map((rule) => rule.id === id ? { ...rule, status: "PUBLISHED" } : rule));
+      setNotice("This preview does not publish the draft.");
+      return;
+    }
     const result = await apiRequest<Rule>(`/sending-rules/${id}/publication`, session.token, { method: "POST" });
     if (!result.ok) {
-      setError(result.error);
+      setError(result.error === "forbidden"
+        ? "A different platform administrator publishes this draft."
+        : "The draft could not be published.");
       return;
     }
     setNotice("Published. This version is immutable.");
@@ -177,13 +316,13 @@ export default function SendingRulesPage() {
       header={
         <PageHeader
           title="Regional sending rules"
-          description="These are customer sending limits. They are separate from main-agent credit, branch caps, and operator caps. A blank amount is not allowed: choose Inherit, Set amount, or No threshold. These figures are configuration, not legal limits."
+          description="These are customer sending limits. Enter whole US dollars: 1000 means 1000.00 USD. They are separate from main-agent credit, branch caps, and operator caps. These figures are configuration, not legal limits."
         />
       }
     >
       <div className="ui-form ui-rules-form">
       <Field className="ui-rules-span" mode="required" label="Main agent" hint="The business these limits belong to. Publishing the first rule stores USD as its sending currency.">
-        <select value={mainAgentId} onChange={(event) => { setMainAgentId(event.target.value); setCountry(""); setCityId(""); load(event.target.value); }}>
+        <select value={mainAgentId} onChange={(event) => { setMainAgentId(event.target.value); clearDraft(); load(event.target.value); }}>
           <option value="">Choose</option>
           {agents.map((agent) => (
             <option key={agent.id} value={agent.id}>{agent.legalName} ({agent.code})</option>
@@ -201,10 +340,11 @@ export default function SendingRulesPage() {
           ]}
         />
       </div>
+      {editingId ? <p>Editing this draft. Country and region stay with it. Delete the draft to choose a different place.</p> : null}
       <div className="ui-rules-panel" role="tabpanel" id="panel-scope" aria-labelledby="tab-scope" hidden={tab !== "scope"}>
         <p>Jurisdiction: verified sender residence. This is not the registration-form country and not the payout destination.</p>
         <Field mode="required" label="Country of residence" hint="The sender's verified home country. This is not where the money is paid out.">
-          <select value={country} onChange={(event) => { setCountry(event.target.value); setCityId(""); }}>
+          <select value={country} disabled={editingId !== null} onChange={(event) => { setCountry(event.target.value); setCityId(""); setSavedTimezone(""); }}>
             <option value="">Choose</option>
             {countries.map((item) => (
               <option key={item.code} value={item.code}>{item.name}</option>
@@ -222,6 +362,7 @@ export default function SendingRulesPage() {
         <Field mode="optional" label="State or region" hint="Leave this empty to cover the whole country. A named region can inherit the country amounts or set its own.">
           <input
             value={region}
+            disabled={editingId !== null}
             placeholder="Leave empty for the country default"
             onChange={(event) => {
               const next = event.target.value;
@@ -255,7 +396,7 @@ export default function SendingRulesPage() {
           </select>
         </Field>
         {singleMode === "SET_AMOUNT" ? (
-          <Field mode="required" label="Single amount in minor units" hint="The cap for one transfer, in US cents. 10000 means 100.00 USD.">
+          <Field mode="required" label="Single amount, USD" hint="Whole dollars for one transfer. 1000 means 1000.00 USD.">
             <input value={singleAmount} onChange={(event) => setSingleAmount(event.target.value)} inputMode="numeric" />
           </Field>
         ) : null}
@@ -265,7 +406,7 @@ export default function SendingRulesPage() {
           </select>
         </Field>
         {monthlyMode === "SET_AMOUNT" ? (
-          <Field mode="required" label="Monthly amount in minor units" hint="The cap for the calendar month, in US cents. 10000 means 100.00 USD.">
+          <Field mode="required" label="Monthly amount, USD" hint="Whole dollars for the calendar month. 1000 means 1000.00 USD.">
             <input value={monthlyAmount} onChange={(event) => setMonthlyAmount(event.target.value)} inputMode="numeric" />
           </Field>
         ) : null}
@@ -285,13 +426,13 @@ export default function SendingRulesPage() {
         </Field>
         {excessPolicy === "BANDS" ? (
           <div>
-            <p>Each band starts above the previous inclusive end. The last band has no upper bound. Amounts are minor units.</p>
+            <p>Each band starts above the previous inclusive end. The last band has no upper bound. Amounts are whole US dollars. 1000 means 1000.00 USD.</p>
             {bands.map((band, index) => (
               <div className="ui-rules-band" key={index}>
-                <Field mode="required" label="Excess greater than" hint="The amount already past the monthly allowance where this band starts, in US cents.">
+                <Field mode="required" label="Excess greater than, USD" hint="Whole dollars already past the monthly allowance where this band starts. 1000 means 1000.00 USD.">
                   <input value={band.fromExclusiveMinor} onChange={(event) => setBands(bands.map((item, itemIndex) => itemIndex === index ? { ...item, fromExclusiveMinor: event.target.value } : item))} />
                 </Field>
-                <Field mode="optional" label="Through, inclusive" hint="The last amount this band covers, in US cents. Leave it blank when the band has no upper bound.">
+                <Field mode="optional" label="Through, inclusive, USD" hint="The last whole-dollar amount this band covers. Leave it blank when the band has no upper bound. 1000 means 1000.00 USD.">
                   <input value={band.toInclusiveMinor} onChange={(event) => setBands(bands.map((item, itemIndex) => itemIndex === index ? { ...item, toInclusiveMinor: event.target.value } : item))} />
                 </Field>
                 <Field mode="required" label="Action" hint="Review asks for approval. Block stops the transfer at the counter.">
@@ -307,7 +448,10 @@ export default function SendingRulesPage() {
         ) : null}
       </div>
       <p>A stricter approved customer limit can require review sooner. It cannot turn a country hard block into a review. A missing policy does not mean unlimited.</p>
-      <Button onClick={() => void createRule()} disabled={!mainAgentId}>Save draft</Button>
+      <div className="ui-rules-actions">
+        <Button onClick={() => void saveRule()} disabled={!mainAgentId}>{editingId ? "Save changes" : "Save draft"}</Button>
+        {editingId ? <Button variant="secondary" onClick={clearDraft}>Cancel edit</Button> : null}
+      </div>
       {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       <table className="ui-table">
@@ -331,7 +475,11 @@ export default function SendingRulesPage() {
               <td>{amountText(rule.preview.monthly)} ({rule.monthlyMode})</td>
               <td>
                 {rule.status === "DRAFT" ? (
-                  <Button onClick={() => void publish(rule.id)}>Publish</Button>
+                  <div className="ui-rules-actions">
+                    <Button variant="secondary" onClick={() => beginEdit(rule)}>Edit</Button>
+                    <Button variant="secondary" onClick={() => void removeDraft(rule)}>Delete</Button>
+                    <Button onClick={() => void publish(rule.id)}>Publish</Button>
+                  </div>
                 ) : null}
               </td>
             </tr>
@@ -344,13 +492,78 @@ export default function SendingRulesPage() {
   );
 }
 
-function cents(value: string): number | null {
-  const text = value.trim();
-  if (!/^[1-9]\d*$/.test(text)) {
+function wholeDollars(value: string, allowZero: boolean): number | null {
+  const match = /^(\d+)(?:\.00)?$/.exec(value.trim());
+  const whole = match?.[1] ?? "";
+  if (!match || (whole.length > 1 && whole.startsWith("0"))) {
     return null;
   }
-  const amount = Number(text);
-  return Number.isSafeInteger(amount) ? amount : null;
+  const dollars = Number(whole);
+  if (!Number.isSafeInteger(dollars) || (dollars === 0 && !allowZero)) {
+    return null;
+  }
+  const minor = dollars * 100;
+  return Number.isSafeInteger(minor) ? minor : null;
+}
+
+function dollarsField(minor: number | null): string {
+  if (minor === null) {
+    return "";
+  }
+  return minor % 100 === 0 ? String(minor / 100) : (minor / 100).toFixed(2);
+}
+
+function asMode(value: string): (typeof modes)[number] {
+  return value === "INHERIT" || value === "NO_THRESHOLD" ? value : "SET_AMOUNT";
+}
+
+function previewRule(id: string, body: {
+  scopeCountry: string;
+  scopeRegion: string | null;
+  singleMode: string;
+  singleAmountMinor: number | null;
+  monthlyMode: string;
+  monthlyAmountMinor: number | null;
+  timezone: string;
+  effectiveOn: string;
+  exactLimitAction: string;
+  excessPolicy: string;
+  bands: Rule["bands"];
+}): Rule {
+  return {
+    id,
+    scopeCountry: body.scopeCountry,
+    scopeRegion: body.scopeRegion,
+    versionNumber: 1,
+    status: "DRAFT",
+    singleMode: body.singleMode,
+    singleAmountMinor: body.singleAmountMinor,
+    monthlyMode: body.monthlyMode,
+    monthlyAmountMinor: body.monthlyAmountMinor,
+    currencyCode: "USD",
+    timezone: body.timezone,
+    effectiveOn: body.effectiveOn,
+    exactLimitAction: body.exactLimitAction,
+    excessPolicy: body.excessPolicy,
+    jurisdictionBasis: "SENDER_RESIDENCE",
+    bands: body.bands,
+    exceededOutcome: "REQUIRE_COMPLIANCE_REVIEW",
+    preview: {
+      single: previewSide(body.singleMode, body.singleAmountMinor),
+      monthly: previewSide(body.monthlyMode, body.monthlyAmountMinor),
+      thresholdMeaning: "These figures are configuration, not legal limits.",
+    },
+  };
+}
+
+function previewSide(mode: string, amount: number | null): Threshold {
+  if (mode === "NO_THRESHOLD") {
+    return { regional: null, effective: null, regionalMode: "NO_THRESHOLD" };
+  }
+  if (mode === "SET_AMOUNT") {
+    return { regional: amount, effective: amount, regionalMode: "SET_AMOUNT" };
+  }
+  return { regional: null, effective: null, regionalMode: "MISSING" };
 }
 
 function Field({
@@ -380,7 +593,7 @@ function ruleError(code: string): string {
     return "A country-wide rule cannot inherit. Name a state or region, or choose Set amount or No threshold.";
   }
   if (code === "amount_required") {
-    return "Enter the amount in US cents, or choose No threshold.";
+    return "Enter the amount in whole US dollars. 1000 means 1000.00 USD.";
   }
   if (code === "usd_only" || code === "currency_unavailable") {
     return "Sending amounts use USD.";
@@ -401,5 +614,5 @@ function amountText(threshold: Threshold): string {
   if (threshold.regionalMode === "MISSING" || threshold.effective === null) {
     return "Not configured";
   }
-  return String(threshold.effective);
+  return formatMinor(threshold.effective);
 }
