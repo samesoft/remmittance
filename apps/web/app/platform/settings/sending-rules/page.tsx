@@ -10,7 +10,6 @@ import { FormPage } from "../../../ui/patterns";
 import { entryPreview } from "../../../ui/preview-principals";
 import { statusTone } from "../../../ui/status";
 
-type Agent = { id: string; legalName: string; code: string };
 type Threshold = { regional: number | null; effective: number | null; regionalMode: string };
 type Rule = {
   id: string;
@@ -69,9 +68,7 @@ const modeLabels: Record<(typeof modes)[number], string> = {
 
 export default function SendingRulesPage() {
   const session = useSession();
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [mainAgentId, setMainAgentId] = useState("");
-  const [rules, setRules] = useState<Rule[]>(entryPreview ? [previewDraft] : []);
+  const [rules, setRules] = useState<Rule[]>([]);
   const [country, setCountry] = useState("");
   const [exactLimitAction, setExactLimitAction] = useState("CONTINUE");
   const [excessPolicy, setExcessPolicy] = useState("REVIEW_ANY_EXCESS");
@@ -95,11 +92,19 @@ export default function SendingRulesPage() {
   const namedRegion = region.trim().length > 0;
   const limitModes = namedRegion ? modes : modes.filter((mode) => mode !== "INHERIT");
 
-  function load(agentId = mainAgentId): void {
-    if (!session.token || !agentId) {
+  function load(countryCode = country): void {
+    if (!countryCode) {
+      setRules([]);
       return;
     }
-    void apiRequest<Rule[]>(`/sending-rules?mainAgentId=${agentId}`, session.token).then((result) => {
+    if (entryPreview) {
+      setRules(countryCode === previewDraft.scopeCountry ? [previewDraft] : []);
+      return;
+    }
+    if (!session.token) {
+      return;
+    }
+    void apiRequest<Rule[]>(`/sending-rules?country=${countryCode}`, session.token).then((result) => {
       if (result.ok) {
         setRules(result.data);
         setError("");
@@ -107,6 +112,26 @@ export default function SendingRulesPage() {
         setError(result.error);
       }
     });
+  }
+
+  function chooseCountry(next: string): void {
+    setEditingId(null);
+    setSavedTimezone("");
+    setRegion("");
+    setCityId("");
+    setSingleMode("SET_AMOUNT");
+    setSingleAmount("");
+    setMonthlyMode("SET_AMOUNT");
+    setMonthlyAmount("");
+    setEffectiveOn("");
+    setExactLimitAction("CONTINUE");
+    setExcessPolicy("REVIEW_ANY_EXCESS");
+    setBands([{ fromExclusiveMinor: "0", toInclusiveMinor: "", action: "REQUIRE_APPROVAL" }]);
+    setTab("scope");
+    setError("");
+    setNotice("");
+    setCountry(next);
+    load(next);
   }
 
   useEffect(() => {
@@ -118,23 +143,6 @@ export default function SendingRulesPage() {
       setCityId(match.id);
     }
   }, [cities, savedTimezone, cityId]);
-
-  useEffect(() => {
-    if (entryPreview) {
-      setAgents([{ id: "preview-tenant", legalName: "Harbor Exchange", code: "HARBOR" }]);
-      setMainAgentId("preview-tenant");
-      return;
-    }
-    if (!session.token) {
-      return;
-    }
-    void apiRequest<{ mainAgents: Agent[] }>("/platform/main-agents", session.token).then((result) => {
-      if (result.ok) {
-        setAgents(result.data.mainAgents);
-        setCountry("");
-      }
-    });
-  }, [session.token]);
 
   function clearDraft(): void {
     setEditingId(null);
@@ -151,6 +159,7 @@ export default function SendingRulesPage() {
     setExcessPolicy("REVIEW_ANY_EXCESS");
     setBands([{ fromExclusiveMinor: "0", toInclusiveMinor: "", action: "REQUIRE_APPROVAL" }]);
     setTab("scope");
+    setRules([]);
   }
 
   function beginEdit(rule: Rule): void {
@@ -226,7 +235,6 @@ export default function SendingRulesPage() {
       return;
     }
     const body = {
-      mainAgentId,
       scopeCountry: country,
       scopeRegion: region.trim() ? region.trim() : null,
       singleMode,
@@ -240,16 +248,18 @@ export default function SendingRulesPage() {
       excessPolicy,
       bands: nextBands,
     };
+    const sameDraft = rules.find((rule) => rule.status === "DRAFT" && sameScope(rule, country, region));
+    const targetId = editingId ?? sameDraft?.id ?? null;
     if (entryPreview) {
-      const saved = previewRule(editingId ?? "preview-new", body);
-      setRules((current) => editingId ? current.map((rule) => rule.id === editingId ? saved : rule) : [saved, ...current]);
+      const saved = previewRule(targetId ?? "preview-new", body);
+      setRules((current) => targetId ? current.map((rule) => rule.id === targetId ? saved : rule) : [saved, ...current]);
       setEditingId(saved.id);
       setSavedTimezone(saved.timezone);
       setNotice("This preview does not save the draft.");
       return;
     }
-    const result = await apiRequest<Rule>(editingId ? `/sending-rules/${editingId}` : "/sending-rules", session.token, {
-      method: editingId ? "PUT" : "POST",
+    const result = await apiRequest<Rule>(targetId ? `/sending-rules/${targetId}` : "/sending-rules", session.token, {
+      method: targetId ? "PUT" : "POST",
       body: JSON.stringify(body),
     });
     if (!result.ok) {
@@ -316,16 +326,16 @@ export default function SendingRulesPage() {
       header={
         <PageHeader
           title="Regional sending rules"
-          description="These are customer sending limits. Enter whole US dollars: 1000 means 1000.00 USD. They are separate from main-agent credit, branch caps, and operator caps. These figures are configuration, not legal limits."
+          description="These are customer sending limits for a country. Enter whole US dollars: 1000 means 1000.00 USD. They are separate from main-agent credit, branch caps, and operator caps. These figures are configuration, not legal limits."
         />
       }
     >
       <div className="ui-form ui-rules-form">
-      <Field className="ui-rules-span" mode="required" label="Main agent" hint="The business these limits belong to. Publishing the first rule stores USD as its sending currency.">
-        <select value={mainAgentId} onChange={(event) => { setMainAgentId(event.target.value); clearDraft(); load(event.target.value); }}>
+      <Field className="ui-rules-span" mode="required" label="Country" hint="The sender's country. This page does not ask for a main agent. The rule is stored for the main agent that operates in this country.">
+        <select value={country} disabled={editingId !== null} onChange={(event) => chooseCountry(event.target.value)}>
           <option value="">Choose</option>
-          {agents.map((agent) => (
-            <option key={agent.id} value={agent.id}>{agent.legalName} ({agent.code})</option>
+          {countries.map((item) => (
+            <option key={item.code} value={item.code}>{item.name}</option>
           ))}
         </select>
       </Field>
@@ -341,16 +351,11 @@ export default function SendingRulesPage() {
         />
       </div>
       {editingId ? <p>Editing this draft. Country and region stay with it. Delete the draft to choose a different place.</p> : null}
+      {!editingId && rules.some((rule) => rule.status === "DRAFT") ? (
+        <p>This country already has a draft. Saving the same region updates it.</p>
+      ) : null}
       <div className="ui-rules-panel" role="tabpanel" id="panel-scope" aria-labelledby="tab-scope" hidden={tab !== "scope"}>
         <p>Jurisdiction: verified sender residence. This is not the registration-form country and not the payout destination.</p>
-        <Field mode="required" label="Country of residence" hint="The sender's verified home country. This is not where the money is paid out.">
-          <select value={country} disabled={editingId !== null} onChange={(event) => { setCountry(event.target.value); setCityId(""); setSavedTimezone(""); }}>
-            <option value="">Choose</option>
-            {countries.map((item) => (
-              <option key={item.code} value={item.code}>{item.name}</option>
-            ))}
-          </select>
-        </Field>
         <Field mode="required" label="City" hint="A city saved for this country. Choosing it fills the compliance timezone.">
           <select value={cityId} onChange={(event) => setCityId(event.target.value)}>
             <option value="">{country ? "Choose" : "Choose a country first"}</option>
@@ -449,7 +454,7 @@ export default function SendingRulesPage() {
       </div>
       <p>A stricter approved customer limit can require review sooner. It cannot turn a country hard block into a review. A missing policy does not mean unlimited.</p>
       <div className="ui-rules-actions">
-        <Button onClick={() => void saveRule()} disabled={!mainAgentId}>{editingId ? "Save changes" : "Save draft"}</Button>
+        <Button onClick={() => void saveRule()} disabled={!country}>{editingId || rules.some((rule) => rule.status === "DRAFT" && sameScope(rule, country, region)) ? "Save changes" : "Save draft"}</Button>
         {editingId ? <Button variant="secondary" onClick={clearDraft}>Cancel edit</Button> : null}
       </div>
       {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
@@ -604,7 +609,14 @@ function ruleError(code: string): string {
   if (code === "invalid") {
     return "Check the country, city, and effective date.";
   }
+  if (code === "country_agent") {
+    return "No main agent operates in this country.";
+  }
   return "The draft could not be saved.";
+}
+
+function sameScope(rule: Rule, countryCode: string, regionName: string): boolean {
+  return rule.scopeCountry === countryCode && (rule.scopeRegion ?? "") === regionName.trim();
 }
 
 function amountText(threshold: Threshold): string {

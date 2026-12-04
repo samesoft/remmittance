@@ -79,7 +79,7 @@ type RuleRow = {
 
 type DraftInput = {
   actorUserId: string;
-  mainAgentId: string;
+  mainAgentId?: string;
   scopeCountry: string;
   scopeRegion: string | null;
   singleMode: Mode;
@@ -95,7 +95,7 @@ type DraftInput = {
 };
 
 export type SendingRulesRepository = {
-  listRules(actorUserId: string, mainAgentId: string): Promise<SendingResult<SendingRuleView[]>>;
+  listRules(actorUserId: string, country: string): Promise<SendingResult<SendingRuleView[]>>;
   listAgentCountries(actorUserId: string, mainAgentId: string): Promise<SendingResult<string[]>>;
   createRule(input: DraftInput): Promise<SendingResult<SendingRuleView>>;
   updateRule(input: DraftInput & { ruleId: string }): Promise<SendingResult<SendingRuleView>>;
@@ -126,14 +126,13 @@ export type SendingRulesRepository = {
 
 export function createSendingRules(prisma: PrismaClient): SendingRulesRepository {
   return {
-    async listRules(actorUserId, mainAgentId) {
+    async listRules(actorUserId, country) {
       if (!(await isPlatformAdmin(prisma, actorUserId))) {
         return { status: "forbidden" };
       }
-      const rows = await prisma.sendingRuleVersion.findMany({
-        where: { mainAgentId },
-        orderBy: [{ scopeCountry: "asc" }, { scopeRegion: "asc" }, { versionNumber: "desc" }],
-      });
+      const rows = (await prisma.sendingRuleVersion.findMany({
+        orderBy: [{ scopeRegion: "asc" }, { versionNumber: "desc" }],
+      })).filter((row) => row.scopeCountry.trim() === country);
       const views: SendingRuleView[] = [];
       for (const row of rows) {
         views.push(await presentRule(prisma, row));
@@ -178,23 +177,37 @@ export function createSendingRules(prisma: PrismaClient): SendingRulesRepository
       if (checked) {
         return checked;
       }
+      const same = await findCountryDraft(prisma, input);
+      if (same) {
+        return writeDraft(prisma, same.id, input);
+      }
+      const ownerId = await agentForCountry(prisma, input.scopeCountry);
+      if (!ownerId) {
+        return { status: "invalid", reason: "country_agent", field: "scopeCountry" };
+      }
+      const owned = { ...input, mainAgentId: ownerId };
       const version = await prisma.sendingRuleVersion.aggregate({
-        where: { mainAgentId: input.mainAgentId, scopeCountry: input.scopeCountry, scopeRegion: input.scopeRegion },
+        where: { mainAgentId: ownerId, scopeCountry: input.scopeCountry, scopeRegion: input.scopeRegion },
         _max: { versionNumber: true },
       });
       try {
         const created = await prisma.sendingRuleVersion.create({
-          data: ruleData(input, (version._max.versionNumber ?? 0) + 1),
+          data: ruleData(owned, (version._max.versionNumber ?? 0) + 1),
         });
-        await replaceBands(prisma, created.id, input);
-        await audit(prisma, input.actorUserId, input.mainAgentId, "sending_rule_draft", created.id, {
-          scopeCountry: input.scopeCountry,
-          scopeRegion: input.scopeRegion,
+        await replaceBands(prisma, created.id, owned);
+        await audit(prisma, owned.actorUserId, ownerId, "sending_rule_draft", created.id, {
+          scopeCountry: owned.scopeCountry,
+          scopeRegion: owned.scopeRegion,
           versionNumber: created.versionNumber,
         });
         return { status: "ok", value: await presentRule(prisma, created) };
       } catch (error) {
-        return mapError(error);
+        const mapped = mapError(error);
+        if (mapped.status !== "conflict") {
+          return mapped;
+        }
+        const again = await findCountryDraft(prisma, input);
+        return again ? writeDraft(prisma, again.id, input) : mapped;
       }
     },
 
@@ -210,26 +223,7 @@ export function createSendingRules(prisma: PrismaClient): SendingRulesRepository
       if (checked) {
         return checked;
       }
-      try {
-        const updated = await prisma.sendingRuleVersion.update({
-          where: { id: current.id },
-          data: {
-            singleMode: input.singleMode,
-            singleAmountMinor: input.singleMode === "SET_AMOUNT" ? input.singleAmountMinor : null,
-            monthlyMode: input.monthlyMode,
-            monthlyAmountMinor: input.monthlyMode === "SET_AMOUNT" ? input.monthlyAmountMinor : null,
-            currencyCode: input.currencyCode,
-            timezone: input.timezone,
-            effectiveOn: dateOnly(input.effectiveOn),
-            exactLimitAction: input.exactLimitAction,
-            excessPolicy: input.excessPolicy,
-          },
-        });
-        await replaceBands(prisma, updated.id, input);
-        return { status: "ok", value: await presentRule(prisma, updated) };
-      } catch (error) {
-        return mapError(error);
-      }
+      return writeDraft(prisma, current.id, input);
     },
 
     async removeRule(actorUserId, ruleId) {
@@ -270,29 +264,29 @@ export function createSendingRules(prisma: PrismaClient): SendingRulesRepository
       if (current.createdById === actorUserId) {
         return { status: "forbidden" };
       }
-      const tenant = await prisma.mainAgent.findUnique({
-        where: { id: current.mainAgentId },
-        select: { sendingCurrencyCode: true, complianceTimezone: true },
-      });
-      if (!tenant) {
-        return { status: "not_found" };
-      }
       const currency = current.currencyCode.trim();
       const timezone = current.timezone;
-      if (tenant.sendingCurrencyCode && tenant.sendingCurrencyCode.trim() !== currency) {
-        return { status: "invalid", reason: "currency_locked", field: "currencyCode" };
-      }
-      if (tenant.complianceTimezone && tenant.complianceTimezone !== timezone) {
-        return { status: "invalid", reason: "timezone_locked", field: "timezone" };
+      const agents = await agentsInCountry(prisma, current.scopeCountry.trim());
+      for (const agent of agents) {
+        const lockedCurrency = agent.sendingCurrencyCode?.trim() ?? "";
+        if (lockedCurrency && lockedCurrency !== currency) {
+          return { status: "invalid", reason: "currency_locked", field: "currencyCode" };
+        }
+        if (agent.complianceTimezone && agent.complianceTimezone !== timezone) {
+          return { status: "invalid", reason: "timezone_locked", field: "timezone" };
+        }
       }
       try {
         const published = await prisma.$transaction(async (tx) => {
-          if (!tenant.sendingCurrencyCode || !tenant.complianceTimezone) {
+          for (const agent of agents) {
+            if (agent.sendingCurrencyCode && agent.complianceTimezone) {
+              continue;
+            }
             await tx.mainAgent.update({
-              where: { id: current.mainAgentId },
+              where: { id: agent.id },
               data: {
-                sendingCurrencyCode: tenant.sendingCurrencyCode ?? currency,
-                complianceTimezone: tenant.complianceTimezone ?? timezone,
+                sendingCurrencyCode: agent.sendingCurrencyCode ?? currency,
+                complianceTimezone: agent.complianceTimezone ?? timezone,
               },
             });
           }
@@ -464,7 +458,7 @@ export function createSendingRules(prisma: PrismaClient): SendingRulesRepository
   };
 }
 
-function ruleData(input: DraftInput, versionNumber: number) {
+function ruleData(input: DraftInput & { mainAgentId: string }, versionNumber: number) {
   return {
     mainAgentId: input.mainAgentId,
     scopeCountry: input.scopeCountry,
@@ -624,7 +618,7 @@ async function previewRule(prisma: PrismaClient, row: {
 }): Promise<{ single: ThresholdView; monthly: ThresholdView; thresholdMeaning: string }> {
   const asOf = row.effectiveOn.toISOString().slice(0, 10);
   const country = row.scopeRegion
-    ? await activeRule(prisma, row.mainAgentId, row.scopeCountry.trim(), null, asOf)
+    ? await activeRule(prisma, row.scopeCountry.trim(), null, asOf)
     : null;
   return {
     single: previewSide(row.singleMode as Mode, numberOrNull(row.singleAmountMinor), country, "single"),
@@ -739,9 +733,9 @@ async function regionalFor(
   if (!countryCode) {
     return null;
   }
-  const country = await activeRule(prisma, customer.mainAgentId, countryCode, null, asOf);
+  const country = await activeRule(prisma, countryCode, null, asOf);
   const region = customer.residenceRegion
-    ? await activeRule(prisma, customer.mainAgentId, countryCode, customer.residenceRegion, asOf)
+    ? await activeRule(prisma, countryCode, customer.residenceRegion, asOf)
     : null;
   const single = resolveSide(country, region, "single");
   const monthly = resolveSide(country, region, "monthly");
@@ -799,7 +793,6 @@ function aboveRegional(individual: bigint | null, regional: { amount: number | n
 
 async function activeRule(
   prisma: PrismaClient,
-  mainAgentId: string,
   country: string,
   region: string | null,
   asOf: string,
@@ -808,8 +801,7 @@ async function activeRule(
     ? await prisma.$queryRaw<RuleRow[]>`
         SELECT id, scope_region, single_mode, single_amount_minor, monthly_mode, monthly_amount_minor, effective_on::text AS effective_on
         FROM app.sending_rule_versions
-        WHERE main_agent_id = ${mainAgentId}::uuid
-          AND btrim(scope_country) = ${country}
+        WHERE btrim(scope_country) = ${country}
           AND scope_region IS NULL
           AND status = 'PUBLISHED'
           AND effective_on <= ${asOf}::date
@@ -819,8 +811,7 @@ async function activeRule(
     : await prisma.$queryRaw<RuleRow[]>`
         SELECT id, scope_region, single_mode, single_amount_minor, monthly_mode, monthly_amount_minor, effective_on::text AS effective_on
         FROM app.sending_rule_versions
-        WHERE main_agent_id = ${mainAgentId}::uuid
-          AND btrim(scope_country) = ${country}
+        WHERE btrim(scope_country) = ${country}
           AND scope_region = ${region}
           AND status = 'PUBLISHED'
           AND effective_on <= ${asOf}::date
@@ -828,6 +819,25 @@ async function activeRule(
         LIMIT 1
       `;
   return rows[0] ?? null;
+}
+
+async function agentsInCountry(prisma: PrismaClient, country: string) {
+  const rows = await prisma.mainAgent.findMany({
+    where: { deactivatedAt: null },
+    select: { id: true, operatingCountry: true, countryCode: true, sendingCurrencyCode: true, complianceTimezone: true, createdAt: true },
+    orderBy: { createdAt: "asc" },
+  });
+  return rows.filter((row) => (row.operatingCountry?.trim() || row.countryCode?.trim() || "") === country);
+}
+
+async function agentForCountry(prisma: PrismaClient, country: string): Promise<string | null> {
+  const agents = await agentsInCountry(prisma, country);
+  return agents[0]?.id ?? null;
+}
+
+async function findCountryDraft(prisma: PrismaClient, input: { scopeCountry: string; scopeRegion: string | null }) {
+  const rows = await prisma.sendingRuleVersion.findMany({ where: { status: "DRAFT" } });
+  return rows.find((row) => samePlace(row, input)) ?? null;
 }
 
 async function activeLimit(prisma: PrismaClient, customerId: string, asOf: string): Promise<{ single: number | null; monthly: number | null } | null> {
@@ -923,6 +933,40 @@ function numberOrNull(value: bigint | null): number | null {
 
 function dateOnly(value: string): Date {
   return new Date(`${value}T00:00:00.000Z`);
+}
+
+function samePlace(
+  row: { scopeCountry: string; scopeRegion: string | null },
+  input: { scopeCountry: string; scopeRegion: string | null },
+): boolean {
+  const region = (value: string | null) => {
+    const trimmed = value?.trim() ?? "";
+    return trimmed.length > 0 ? trimmed : null;
+  };
+  return row.scopeCountry.trim() === input.scopeCountry.trim() && region(row.scopeRegion) === region(input.scopeRegion);
+}
+
+async function writeDraft(prisma: PrismaClient, ruleId: string, input: DraftInput): Promise<SendingResult<SendingRuleView>> {
+  try {
+    const updated = await prisma.sendingRuleVersion.update({
+      where: { id: ruleId },
+      data: {
+        singleMode: input.singleMode,
+        singleAmountMinor: input.singleMode === "SET_AMOUNT" ? input.singleAmountMinor : null,
+        monthlyMode: input.monthlyMode,
+        monthlyAmountMinor: input.monthlyMode === "SET_AMOUNT" ? input.monthlyAmountMinor : null,
+        currencyCode: input.currencyCode,
+        timezone: input.timezone,
+        effectiveOn: dateOnly(input.effectiveOn),
+        exactLimitAction: input.exactLimitAction,
+        excessPolicy: input.excessPolicy,
+      },
+    });
+    await replaceBands(prisma, updated.id, input);
+    return { status: "ok", value: await presentRule(prisma, updated) };
+  } catch (error) {
+    return mapError(error);
+  }
 }
 
 function mapError(error: unknown): SendingResult<never> {

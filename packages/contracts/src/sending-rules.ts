@@ -42,7 +42,7 @@ export function excessBandsCover(bands: Array<z.infer<typeof excessBandSchema>>)
 }
 
 export const sendingRuleDraftSchema = z.object({
-  mainAgentId: z.string().uuid(),
+  mainAgentId: z.string().uuid().optional(),
   scopeCountry: country,
   scopeRegion: z.string().trim().min(1).max(80).nullable(),
   singleMode: ruleMode,

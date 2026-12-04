@@ -66,14 +66,14 @@ export function registerSendingRuleRoutes(app: FastifyInstance, options: Sending
 
   app.get("/sending-rules", async (request, reply) => {
     const caller = await principal(request, reply);
-    const mainAgentId = (request.query as { mainAgentId?: string }).mainAgentId;
-    if (!caller || !mainAgentId || !routeUuid.test(mainAgentId)) {
+    const country = (request.query as { country?: string }).country?.trim().toUpperCase() ?? "";
+    if (!caller || !/^[A-Z]{2}$/.test(country)) {
       if (caller) {
         reply.code(400).send({ error: "invalid" });
       }
       return;
     }
-    send(reply, await options.sendingRules.listRules(caller.appUserId, mainAgentId));
+    send(reply, await options.sendingRules.listRules(caller.appUserId, country));
   });
 
   app.post("/sending-rules", async (request, reply) => {
