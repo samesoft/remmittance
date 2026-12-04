@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import { apiBaseUrl } from "../../lib/api";
+import { entryPreview } from "../../ui/preview-principals";
 import { DocumentCapture } from "../document-capture";
+
+type Suggestion = { fieldKey: string; value: string | null; confidence: string };
 
 type Field = {
   fieldKey: string;
@@ -27,7 +30,9 @@ export default function IntakeOpenPage() {
   const [token, setToken] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
   const [confirmNames, setConfirmNames] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -48,6 +53,7 @@ export default function IntakeOpenPage() {
     setIntake(body);
     setFirstName(body.firstName ?? "");
     setLastName(body.lastName ?? "");
+    setAnswers(body.answers ?? {});
   }
 
   async function continueIntake(): Promise<void> {
@@ -83,16 +89,40 @@ export default function IntakeOpenPage() {
     setIntake(body.intake);
     setFirstName(body.intake.firstName ?? "");
     setLastName(body.intake.lastName ?? "");
+    setAnswers(body.intake.answers ?? {});
     setPending(false);
   }
 
-  async function send(path: string, method: string): Promise<void> {
+  function applyPhoto(review: { suggestions: Suggestion[] }, sendToDesk: boolean): void {
+    const read = (key: string) => review.suggestions.find((field) => field.fieldKey === key)?.value ?? "";
+    const nextFirst = read("given_names") || firstName;
+    const nextLast = read("surname") || lastName;
+    const nextAnswers = { ...answers };
+    const born = read("date_of_birth");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(born)) {
+      nextAnswers.date_of_birth = born;
+    }
+    setFirstName(nextFirst);
+    setLastName(nextLast);
+    setAnswers(nextAnswers);
+    setUncertain(review.suggestions.some((field) => field.confidence !== "high" || !field.value));
+    if (!sendToDesk || (!read("given_names") && !read("surname") && !born)) {
+      return;
+    }
+    if (!token) {
+      setNotice("This preview filled the boxes from the photo. A live link sends them to the desk.");
+      return;
+    }
+    void save("/intake-links/session", "PUT", nextFirst, nextLast, nextAnswers, "The details from the photo were sent.");
+  }
+
+  async function save(path: string, method: string, given = firstName, family = lastName, nextAnswers = answers, done = ""): Promise<void> {
     setPending(true);
     setError("");
     const response = await fetch(`${apiBaseUrl()}${path}`, {
       method,
       headers: { "content-type": "application/json", "x-intake-token": token },
-      body: JSON.stringify({ firstName, lastName, answers: intake?.answers ?? {}, confirmNames }),
+      body: JSON.stringify({ firstName: given, lastName: family, answers: nextAnswers, confirmNames }),
       cache: "no-store",
     });
     setPending(false);
@@ -100,10 +130,16 @@ export default function IntakeOpenPage() {
       setError("The intake could not be saved.");
       return;
     }
-    setIntake((await response.json()) as PublicIntake);
+    const body = (await response.json()) as PublicIntake;
+    setIntake(body);
+    setAnswers(body.answers ?? nextAnswers);
+    if (done) {
+      setNotice(done);
+    }
   }
 
-  const visible = intake?.fields.filter((field) => field.effectiveRequirement !== "hidden") ?? [];
+  const listed = intake?.fields.filter((field) => field.effectiveRequirement !== "hidden") ?? [];
+  const visible = listed.length > 0 ? listed : entryPreview && !intake ? previewFields : [];
 
   return (
     <main>
@@ -116,55 +152,123 @@ export default function IntakeOpenPage() {
         </button>
       ) : null}
       {intake?.submitted ? <p>{intake.replayed ? "This intake was already submitted." : "Submitted."}</p> : null}
-      {intake && !intake.submitted ? (
+      {(intake && !intake.submitted) || (entryPreview && !intake) ? (
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void send("/intake-links/submission", "POST");
+            void save("/intake-links/submission", "POST", firstName, lastName, answers, "Submitted.");
           }}
         >
-          <ul className="plain">
-            {visible.map((field) => (
-              <li key={field.fieldKey}>{field.label}{field.effectiveRequirement === "required" ? " · Required" : ""}</li>
-            ))}
-          </ul>
           <DocumentCapture
             intakeToken={token}
-            onReview={(review) => {
-              const given = review.suggestions.find((field) => field.fieldKey === "given_names");
-              const surname = review.suggestions.find((field) => field.fieldKey === "surname");
-              if (given?.confidence === "high" && given.value) {
-                setFirstName((current) => current || given.value || "");
-              }
-              if (surname?.confidence === "high" && surname.value) {
-                setLastName((current) => current || surname.value || "");
-              }
-              setUncertain(review.suggestions.some((field) => field.confidence !== "high"));
-            }}
+            cameraOnly
+            onReview={(review) => applyPhoto(review, false)}
+            onUploaded={(review) => applyPhoto(review, true)}
           />
-          <p>check spelling against your document</p>
+          <p>Check the spelling against your document.</p>
           {uncertain ? <p>Check the highlighted values before continuing.</p> : null}
-          <label>
-            First name {uncertain ? "· Needs review" : ""}
-            <input value={firstName} onChange={(event) => setFirstName(event.target.value)} autoComplete="off" />
-          </label>
-          <label>
-            Last name {uncertain ? "· Needs review" : ""}
-            <input value={lastName} onChange={(event) => setLastName(event.target.value)} autoComplete="off" />
-          </label>
-          <label>
+          {visible.map((field) => (
+            <PhotoField
+              key={field.fieldKey}
+              field={field}
+              firstName={firstName}
+              lastName={lastName}
+              value={answers[field.fieldKey] ?? ""}
+              uncertain={uncertain}
+              onFirstName={setFirstName}
+              onLastName={setLastName}
+              onAnswer={(next) => setAnswers((current) => ({ ...current, [field.fieldKey]: next }))}
+            />
+          ))}
+          <label className="inline">
             <input type="checkbox" checked={confirmNames} onChange={(event) => setConfirmNames(event.target.checked)} />
             I confirm the first and last names
           </label>
           <div className="actions">
-            <button type="button" disabled={pending} onClick={() => void send("/intake-links/session", "PUT")}>
+            <button type="button" disabled={pending} onClick={() => void save("/intake-links/session", "PUT")}>
               Save and resume later
             </button>
             <button type="submit" disabled={pending}>Submit</button>
           </div>
         </form>
       ) : null}
+      {notice ? <p>{notice}</p> : null}
       {error ? <p className="error">{error}</p> : null}
     </main>
+  );
+}
+
+const previewFields: Field[] = [
+  { fieldKey: "first_name", label: "First name", effectiveRequirement: "required" },
+  { fieldKey: "last_name", label: "Last name", effectiveRequirement: "required" },
+  { fieldKey: "date_of_birth", label: "Date of birth", effectiveRequirement: "optional" },
+];
+
+function PhotoField({
+  field,
+  firstName,
+  lastName,
+  value,
+  uncertain,
+  onFirstName,
+  onLastName,
+  onAnswer,
+}: {
+  field: Field;
+  firstName: string;
+  lastName: string;
+  value: string;
+  uncertain: boolean;
+  onFirstName: (value: string) => void;
+  onLastName: (value: string) => void;
+  onAnswer: (value: string) => void;
+}) {
+  if (field.fieldKey === "residential_address") {
+    return null;
+  }
+  const mark = field.effectiveRequirement === "required" ? " · Required" : "";
+  const review = uncertain && (field.fieldKey === "first_name" || field.fieldKey === "last_name") ? " · Needs review" : "";
+  if (field.fieldKey === "first_name" || field.fieldKey === "last_name") {
+    const current = field.fieldKey === "first_name" ? firstName : lastName;
+    return (
+      <label>
+        {field.label}{mark}{review}
+        <input
+          value={current}
+          autoComplete={field.fieldKey === "first_name" ? "given-name" : "family-name"}
+          onChange={(event) => (field.fieldKey === "first_name" ? onFirstName(event.target.value) : onLastName(event.target.value))}
+        />
+      </label>
+    );
+  }
+  if (field.fieldKey === "date_of_birth") {
+    return (
+      <label>
+        {field.label}{mark}
+        <input type="date" value={/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : ""} onChange={(event) => onAnswer(event.target.value)} />
+      </label>
+    );
+  }
+  if (field.fieldKey === "employment_status") {
+    return (
+      <label>
+        {field.label}{mark}
+        <select value={value} onChange={(event) => onAnswer(event.target.value)}>
+          <option value="">Choose</option>
+          <option value="employed">Employed</option>
+          <option value="unemployed">Unemployed</option>
+          <option value="self_employed">Self-employed</option>
+          <option value="student">Student</option>
+          <option value="retired">Retired</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+    );
+  }
+  return (
+    <label>
+      {field.label}{mark}
+      <input value={value} onChange={(event) => onAnswer(event.target.value)} />
+    </label>
   );
 }

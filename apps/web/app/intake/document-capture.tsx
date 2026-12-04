@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiBaseUrl } from "../lib/api";
+import { entryPreview } from "../ui/preview-principals";
 
 type Rule = { documentType: string; requirement: string; sides: "FRONT" | "FRONT_AND_BACK" };
 type Slot = { captureId: string; documentType: string; side: "FRONT" | "BACK"; quality: string; feedback: string | null };
@@ -13,7 +14,9 @@ type CaptureProps = {
   operatorToken?: string;
   membershipId?: string;
   intakeId?: string;
+  cameraOnly?: boolean;
   onReview?: (review: Review) => void;
+  onUploaded?: (review: Review) => void;
 };
 
 export function DocumentCapture(props: CaptureProps) {
@@ -86,15 +89,50 @@ export function DocumentCapture(props: CaptureProps) {
     const body = (await stored.json()) as Review;
     setReview(body);
     props.onReview?.(body);
+    props.onUploaded?.(body);
     const message = body.slots.find((slot) => slot.feedback)?.feedback;
     setFeedback(message ?? "");
   }
 
   const rules = review?.rules ?? [];
+  const previewCamera = props.cameraOnly && entryPreview && !props.intakeToken && rules.length === 0;
+
+  function fillPreviewPhoto(): void {
+    const sample: Review = {
+      rules: [],
+      slots: [],
+      suggestions: [
+        { fieldKey: "given_names", value: "Amina", confidence: "high", corrected: false },
+        { fieldKey: "surname", value: "Hassan", confidence: "high", corrected: false },
+        { fieldKey: "date_of_birth", value: "1992-01-20", confidence: "high", corrected: false },
+      ],
+      needsOperatorReview: false,
+    };
+    setReview(sample);
+    props.onReview?.(sample);
+    props.onUploaded?.(sample);
+  }
 
   return (
-    <section>
-      <h2>Document</h2>
+    <section data-capture={props.cameraOnly ? "camera" : "desk"}>
+      <h2>{props.cameraOnly ? "Take a picture" : "Document"}</h2>
+      {previewCamera ? (
+        <label className="camera-capture">
+          Take a picture
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.currentTarget.value = "";
+                      if (file) {
+                        fillPreviewPhoto();
+                      }
+                    }}
+          />
+        </label>
+      ) : null}
       {rules.map((rule) => {
         const sides: Array<"FRONT" | "BACK"> = rule.sides === "FRONT_AND_BACK" ? ["FRONT", "BACK"] : ["FRONT"];
         return sides.map((side) => {
@@ -104,33 +142,53 @@ export function DocumentCapture(props: CaptureProps) {
             <div key={key}>
               <p>{rule.documentType} · {side === "FRONT" ? "Front" : "Back"}{rule.requirement === "REQUIRED" ? " · Required" : ""}</p>
               {previews[key] && !previews[key].endsWith(".pdf") ? <img src={previews[key]} alt="" /> : null}
-              <label>
-                Phone camera
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) {
-                      void upload(rule, side, file);
-                    }
-                  }}
-                />
-              </label>
-              <label>
-                Upload a file
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,application/pdf"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) {
-                      void upload(rule, side, file);
-                    }
-                  }}
-                />
-              </label>
+              {props.cameraOnly ? (
+                <label className="camera-capture">
+                  Take a picture
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.currentTarget.value = "";
+                      if (file) {
+                        void upload(rule, side, file);
+                      }
+                    }}
+                  />
+                </label>
+              ) : (
+                <>
+                  <label>
+                    Phone camera
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) {
+                          void upload(rule, side, file);
+                        }
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Upload a file
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,application/pdf"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) {
+                          void upload(rule, side, file);
+                        }
+                      }}
+                    />
+                  </label>
+                </>
+              )}
               {files[key] ? (
                 <button type="button" disabled={pending} onClick={() => void upload(rule, side, files[key] as File)}>
                   Retry

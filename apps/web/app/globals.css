@@ -136,6 +136,29 @@ label.inline {
   gap: 0.5rem;
 }
 
+.camera-capture {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.5rem 0.8rem;
+  border-radius: 8px;
+  background: #1d4f91;
+  color: white;
+  cursor: pointer;
+}
+
+.camera-capture input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 button.secondary {
   background: #ffffff;
   color: #1d4f91;
