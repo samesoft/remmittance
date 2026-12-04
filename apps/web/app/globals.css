@@ -1774,14 +1774,30 @@ form.ui-form input[type="file"] {
 }
 
 .ui-users-table .ui-table td:last-child {
-  white-space: normal;
+  white-space: nowrap;
 }
 
 .ui-users-table .ui-row-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 6px;
-  max-width: 22rem;
+}
+
+.ui-users-table .ui-row-actions .ui-button,
+.ui-users-table .ui-row-actions a {
+  white-space: nowrap;
+}
+
+.ui-agent-users .ui-table th:nth-child(4),
+.ui-agent-users .ui-table td:nth-child(4),
+.ui-agent-users .ui-table th:nth-child(5),
+.ui-agent-users .ui-table td:nth-child(5),
+.ui-agent-users .ui-table th:nth-child(6),
+.ui-agent-users .ui-table td:nth-child(6),
+.ui-agent-users .ui-table th:last-child,
+.ui-agent-users .ui-table td:last-child {
+  width: 1%;
 }
 
 .ui-users-table .ui-button {

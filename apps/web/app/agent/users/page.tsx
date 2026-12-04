@@ -95,7 +95,7 @@ export default function AgentUsersPage() {
 
   return (
     <ListPage
-      className="ui-list-compact"
+      className="ui-list-compact ui-users-page"
       header={
         <PageHeader
           title="Users"
@@ -108,7 +108,7 @@ export default function AgentUsersPage() {
       {users.length === 0 ? <EmptyState title="No users yet" description="Users appear here after a branch invitation is sent." /> : null}
       {users.length > 0 ? (
         <DataTable
-          className="ui-users-table"
+          className="ui-users-table ui-agent-users"
           caption="Users"
           columns={[
             { key: "name", header: "Name" },
