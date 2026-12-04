@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest } from "../lib/api";
-import { countryOptions } from "../lib/countries";
+import { useCountryCatalog, withSelectedCountry } from "../lib/country-catalog";
 import { Button, FieldCaption, InlineAlert, StatusBadge } from "../ui/components";
 import { statusTone } from "../ui/status";
 
@@ -87,8 +87,9 @@ export function prefetchLegalProfile(token: string, path: string): void {
 }
 
 export function LegalProfilePanel({ token, path, kind }: Props) {
-  const countries = useMemo(() => countryOptions(), []);
+  const catalog = useCountryCatalog(token);
   const [setup, setSetup] = useState<Setup | null>(() => (token ? readyProfiles.get(profileKey(token, path)) ?? null : null));
+  const countries = withSelectedCountry(withSelectedCountry(catalog, setup?.draft.countryCode), setup?.draft.operatingCountry);
   const [error, setError] = useState("");
   const [fileCode, setFileCode] = useState("");
 

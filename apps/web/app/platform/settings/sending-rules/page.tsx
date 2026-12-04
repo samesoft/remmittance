@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { apiRequest } from "../../../lib/api";
-import { countryOptions } from "../../../lib/countries";
+import { useCountryCatalog } from "../../../lib/country-catalog";
 import { useSession } from "../../../lib/session";
 import { Button, InlineAlert, PageHeader, StatusBadge } from "../../../ui/components";
 import { FormPage } from "../../../ui/patterns";
@@ -42,14 +42,12 @@ export default function SendingRulesPage() {
   const [mainAgentId, setMainAgentId] = useState("");
   const [rules, setRules] = useState<Rule[]>([]);
   const [country, setCountry] = useState("");
-  const [countryQuery, setCountryQuery] = useState("");
-  const [agentCountries, setAgentCountries] = useState<string[]>([]);
   const [exactLimitAction, setExactLimitAction] = useState("CONTINUE");
   const [excessPolicy, setExcessPolicy] = useState("REVIEW_ANY_EXCESS");
   const [bands, setBands] = useState<Band[]>([
     { fromExclusiveMinor: "0", toInclusiveMinor: "", action: "REQUIRE_APPROVAL" },
   ]);
-  const countries = useMemo(() => countryOptions(), []);
+  const countries = useCountryCatalog(session.token);
   const [region, setRegion] = useState("");
   const [singleMode, setSingleMode] = useState<(typeof modes)[number]>("SET_AMOUNT");
   const [singleAmount, setSingleAmount] = useState("");
@@ -59,16 +57,6 @@ export default function SendingRulesPage() {
   const [effectiveOn, setEffectiveOn] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-
-  function loadCountries(agentId: string): void {
-    if (!session.token || !agentId) {
-      setAgentCountries([]);
-      return;
-    }
-    void apiRequest<string[]>(`/sending-rules/countries?mainAgentId=${agentId}`, session.token).then((result) => {
-      setAgentCountries(result.ok ? result.data : []);
-    });
-  }
 
   function load(agentId = mainAgentId): void {
     if (!session.token || !agentId) {
@@ -155,7 +143,7 @@ export default function SendingRulesPage() {
       <div className="ui-form ui-rules-form">
       <label className="ui-rules-span">
         Main agent
-        <select value={mainAgentId} onChange={(event) => { setMainAgentId(event.target.value); setCountry(""); load(event.target.value); loadCountries(event.target.value); }}>
+        <select value={mainAgentId} onChange={(event) => { setMainAgentId(event.target.value); setCountry(""); load(event.target.value); }}>
           <option value="">Choose</option>
           {agents.map((agent) => (
             <option key={agent.id} value={agent.id}>{agent.legalName} ({agent.code})</option>
@@ -165,23 +153,12 @@ export default function SendingRulesPage() {
       <h2>Draft a rule</h2>
       <p>Jurisdiction: verified sender residence. This is not the registration-form country and not the payout destination.</p>
       <label>
-        Find a country
-        <input value={countryQuery} onChange={(event) => setCountryQuery(event.target.value)} />
-      </label>
-      <label>
         Country of residence
         <select value={country} onChange={(event) => setCountry(event.target.value)}>
           <option value="">Choose</option>
-          <optgroup label="Countries with agents">
-            {filteredCountries(countries, agentCountries, countryQuery, true).map((item) => (
-              <option key={item.code} value={item.code}>{item.name}</option>
-            ))}
-          </optgroup>
-          <optgroup label="Other countries">
-            {filteredCountries(countries, agentCountries, countryQuery, false).map((item) => (
-              <option key={item.code} value={item.code}>{item.name}</option>
-            ))}
-          </optgroup>
+          {countries.map((item) => (
+            <option key={item.code} value={item.code}>{item.name}</option>
+          ))}
         </select>
       </label>
       <label>
@@ -302,21 +279,6 @@ export default function SendingRulesPage() {
       </div>
     </FormPage>
   );
-}
-
-function filteredCountries(
-  countries: Array<{ code: string; name: string }>,
-  agentCountries: string[],
-  query: string,
-  withAgents: boolean,
-): Array<{ code: string; name: string }> {
-  const selected = new Set(agentCountries);
-  const needle = query.trim().toLowerCase();
-  return countries.filter((country) => {
-    const inGroup = withAgents ? selected.has(country.code) : !selected.has(country.code);
-    const matches = needle.length === 0 || country.name.toLowerCase().includes(needle) || country.code.toLowerCase().includes(needle);
-    return inGroup && matches;
-  });
 }
 
 function amountText(threshold: Threshold): string {

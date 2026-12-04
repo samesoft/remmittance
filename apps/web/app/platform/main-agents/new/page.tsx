@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { apiRequest } from "../../../lib/api";
-import { countryOptions, type CountryOption } from "../../../lib/countries";
+import { useCountryCatalog } from "../../../lib/country-catalog";
 import { useSession } from "../../../lib/session";
 import { Button, FormField, FormTabs, InlineAlert, PageHeader, Select } from "../../../ui/components";
 import { FormPage } from "../../../ui/patterns";
@@ -37,7 +37,7 @@ export default function CreateMainAgentPage() {
   const session = useSession();
   const router = useRouter();
   const registrationKey = useRef("");
-  const [countries, setCountries] = useState<CountryOption[]>([]);
+  const countries = useCountryCatalog(session.token);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [tab, setTab] = useState<TabId>("business");
   const [versions, setVersions] = useState<RequirementVersion[]>([]);
@@ -52,7 +52,6 @@ export default function CreateMainAgentPage() {
 
   useEffect(() => {
     registrationKey.current = crypto.randomUUID();
-    setCountries(countryOptions());
   }, []);
 
   const regions = publishedRegions(versions, draft.countryCode);

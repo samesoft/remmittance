@@ -1,3 +1,5 @@
+import { isSelectableCountryCode } from "@remit/contracts";
+
 const callingCodes: Record<string, string> = {
   AE: "971", AU: "61", BD: "880", BE: "32", BR: "55", CA: "1", CH: "41", CN: "86",
   DE: "49", EG: "20", ES: "34", ET: "251", FR: "33", GB: "44", GH: "233", IN: "91",
@@ -12,7 +14,7 @@ function regionCodes(): string[] {
     for (let second = 65; second <= 90; second += 1) {
       const code = String.fromCharCode(first, second);
       const name = names.of(code);
-      if (name && name !== code) {
+      if (name && name !== code && isSelectableCountryCode(code)) {
         codes.push(code);
       }
     }

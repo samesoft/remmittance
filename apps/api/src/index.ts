@@ -49,6 +49,7 @@ const app = buildApp({
   intakeReview: database.intakeReview,
   sendingRules: database.sendingRules,
   exchange: database.exchange,
+  countryCatalog: database.countryCatalog,
   fees: database.fees,
   transferPricing: database.transferPricing,
   compliance: database.compliance,

@@ -202,6 +202,16 @@ enum ProviderCode {
   @@schema("app")
 }
 
+model CountryCatalog {
+  code        String   @id @db.Char(2)
+  name        String
+  createdById String?  @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("country_catalog")
+  @@schema("app")
+}
+
 model Currency {
   code              String  @id @db.Char(3)
   minorUnitExponent Int     @map("minor_unit_exponent") @db.SmallInt

@@ -65,6 +65,8 @@ export type {
 } from "./agent-legal";
 export { createCompliance } from "./compliance";
 export type { ComplianceCase, ComplianceDecision, ComplianceRepository } from "./compliance";
+export { createCountryCatalog, knownCountryName } from "./country-catalog";
+export type { CatalogCountry, CountryCatalogRepository, CountryCatalogResult } from "./country-catalog";
 export { createExchangeRates } from "./exchange-rate";
 export { formatExchangeRate, parseExchangeRate, quoteFromRateTable } from "./exchange-rate";
 export type { ExchangeRepository, ExchangeResult, ExchangeSetting } from "./exchange-rate";

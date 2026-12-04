@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest, formatMinor } from "../../../lib/api";
-import { countryOptions } from "../../../lib/countries";
+import { useCountryCatalog, withSelectedCountry } from "../../../lib/country-catalog";
 import { useSession } from "../../../lib/session";
 import { Button, EmptyState, FormField, FormTabs, InlineAlert, PageHeader, Select, StatusBadge } from "../../../ui/components";
 import { DetailPage } from "../../../ui/patterns";
@@ -66,7 +66,7 @@ export default function MainAgentDetailPage() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
   const [access, setAccess] = useState({ name: "", username: "", password: "", confirm: "" });
-  const countries = useMemo(() => countryOptions(), []);
+  const countries = withSelectedCountry(useCountryCatalog(session.token), draft?.countryCode);
 
   async function load(): Promise<void> {
     if (!session.token) {

@@ -16,7 +16,7 @@ import {
   type OutletCreateContext,
 } from "@remit/contracts";
 import { apiRequest } from "../../../lib/api";
-import { countryOptions, type CountryOption } from "../../../lib/countries";
+import { useCountryCatalog } from "../../../lib/country-catalog";
 import { useSession } from "../../../lib/session";
 import { readMembershipId } from "../../../lib/workspace";
 import { Button, FormField, FormTabs, InlineAlert, PageHeader } from "../../../ui/components";
@@ -112,7 +112,7 @@ export default function CreateBranchPage() {
   const [form, setForm] = useState(empty);
   const [phoneCountry, setPhoneCountry] = useState("");
   const [copyAddress, setCopyAddress] = useState(false);
-  const [countries, setCountries] = useState<CountryOption[]>([]);
+  const countries = useCountryCatalog(session.token);
   const [calling, setCalling] = useState<CallingCountry[]>([]);
   const [zones, setZones] = useState<SearchOption[]>([{ value: "UTC", label: "UTC" }]);
   const [outlet, setOutlet] = useState<OutletCreateContext | null>(null);
@@ -127,7 +127,6 @@ export default function CreateBranchPage() {
 
   useEffect(() => {
     registrationKey.current = crypto.randomUUID();
-    setCountries(countryOptions());
     setCalling(callingCountries());
     const supported = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
     const names = supported.includes("UTC") ? supported : ["UTC", ...supported];

@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest, dollarsToMinor, formatMinor } from "../../../lib/api";
-import { countryOptions } from "../../../lib/countries";
+import { useCountryCatalog } from "../../../lib/country-catalog";
 import { useSession } from "../../../lib/session";
 import { Button, InlineAlert, PageHeader, StatusBadge } from "../../../ui/components";
 import { FormPage } from "../../../ui/patterns";
@@ -84,7 +84,7 @@ function phaseTone(phase: string): "success" | "warning" | "neutral" | "info" {
 export default function FeesPage() {
   const session = useSession();
   const finance = session.principal?.platformRoles.includes("PLATFORM_FINANCE") === true;
-  const countries = useMemo(() => countryOptions(), []);
+  const countries = useCountryCatalog(session.token);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -509,13 +509,25 @@ export default function FeesPage() {
     await submit("/fees/defaults", { percent: defaultPercent }, "Default draft saved. A different platform finance user publishes it.");
   }
 
+  function listed(code: string): boolean {
+    return countries.some((country) => country.code === code);
+  }
+
   async function saveCorridor(event: FormEvent): Promise<void> {
     event.preventDefault();
+    if (!listed(fromCountry) || !listed(toCountry)) {
+      setError("Choose both countries from the country table.");
+      return;
+    }
     await submit("/fees/corridors", { fromCountry, toCountry, percent: corridorPercent }, "Corridor draft saved for this direction only.");
   }
 
   async function savePromotion(event: FormEvent): Promise<void> {
     event.preventDefault();
+    if (!allCorridors && (!listed(promotionFrom) || !listed(promotionTo))) {
+      setError("Choose both countries from the country table.");
+      return;
+    }
     await submit("/fees/promotions", {
       title,
       percent: promotionPercent,
@@ -548,6 +560,10 @@ export default function FeesPage() {
       setError("Enter the threshold in dollars and cents. Greater than uses the principal before fees.");
       return;
     }
+    if (!listed(grantFrom) || !listed(grantTo)) {
+      setError("Choose both countries from the country table.");
+      return;
+    }
     await submit("/fees/grants", {
       mainAgentId: agentId,
       fromCountry: grantFrom,
@@ -567,6 +583,10 @@ export default function FeesPage() {
     const principalMinor = dollarsToMinor(testAmount);
     if (principalMinor === undefined || principalMinor <= 0) {
       setError("Enter the principal in major units with up to two decimal places.");
+      return;
+    }
+    if (!listed(testFrom) || !listed(testTo)) {
+      setError("Choose both countries from the country table.");
       return;
     }
     setQuote(null);
@@ -602,8 +622,10 @@ function CountrySelect({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const selected = countries.some((country) => country.code === value) ? value : "";
   return (
-    <select value={value} onChange={(event) => onChange(event.target.value)}>
+    <select value={selected} onChange={(event) => onChange(event.target.value)}>
+      <option value="">Choose</option>
       {countries.map((country) => (
         <option key={country.code} value={country.code}>
           {country.name}

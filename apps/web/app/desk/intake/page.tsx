@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { DocumentCapture } from "../../intake/document-capture";
 import { apiRequest } from "../../lib/api";
-import { callingCodeOptions, composeE164, countryOptions } from "../../lib/countries";
+import { useCountryCatalog } from "../../lib/country-catalog";
+import { callingCodeOptions, composeE164 } from "../../lib/countries";
 import { readCounterTransfer, writeCounterTransfer } from "../../lib/counter-transfer";
 import { useSession } from "../../lib/session";
 import { readMembershipId, subscribeMembership } from "../../lib/workspace";
@@ -64,7 +65,7 @@ const statusLabels: Record<string, string> = {
 export default function DeskIntakePage() {
   const session = useSession();
   const router = useRouter();
-  const countries = useMemo(() => countryOptions(), []);
+  const countries = useCountryCatalog(session.token);
   const callingCodes = useMemo(() => callingCodeOptions(), []);
   const [slot, setSlot] = useState<"sender" | "receiver" | "">("");
   const [receiverPlace, setReceiverPlace] = useState<{ country: string; city: string } | null>(null);

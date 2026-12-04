@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiRequest, idempotencyKey } from "../../../lib/api";
-import { countryOptions } from "../../../lib/countries";
+import { useCountryCatalog } from "../../../lib/country-catalog";
 import {
   readCounterTransfer,
   writeCounterTransfer,
@@ -35,8 +35,6 @@ type ReceiverItem = Lookup["customer"] & { residenceCountry: string | null };
 type ReceiverPage = { items: ReceiverItem[]; nextCursor: string | null };
 
 type Purpose = { code: string; label: string; explanationRequired: boolean };
-
-const countryNames = new Map(countryOptions().map((country) => [country.code, country.name]));
 
 type DeskQuote =
   | {
@@ -123,16 +121,17 @@ function PayoutPlaceFields({
   );
 }
 
-function countryLabel(code: string | null): string {
+function countryLabel(code: string | null, names: Map<string, string>): string {
   if (!code) {
     return "";
   }
-  return countryNames.get(code) ?? code;
+  return names.get(code) ?? code;
 }
 
 export default function NewTransferPage() {
   const session = useSession();
   const token = session.token;
+  const countryNames = new Map(useCountryCatalog(token).map((country) => [country.code, country.name]));
   const platformAdmin = session.principal?.platformRoles.includes("PLATFORM_ADMIN") === true;
   const [membershipId, setMembershipId] = useState("");
   const [draft, setDraft] = useState<CounterTransfer>(readCounterTransfer());
@@ -626,7 +625,7 @@ export default function NewTransferPage() {
                       onChange={() => chooseReceiver(item)}
                     />
                     <span>{partyName(item)}</span>
-                    <span>{countryLabel(item.residenceCountry)}</span>
+                    <span>{countryLabel(item.residenceCountry, countryNames)}</span>
                     <span>{maskMobile(item.mobile)}</span>
                   </label>
                 );
@@ -648,7 +647,7 @@ export default function NewTransferPage() {
         <div className="send-amount">
           <div className="send-row">
             <strong>{partyName(receiver)}</strong>
-            <span>{countryLabel(selectedCountry)}</span>
+            <span>{countryLabel(selectedCountry, countryNames)}</span>
             <span>{maskMobile(receiver.mobile)}</span>
             <Button
               variant="quiet"
