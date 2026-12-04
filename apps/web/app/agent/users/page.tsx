@@ -7,6 +7,7 @@ import { readMembershipId } from "../../lib/workspace";
 import { Button, DataTable, EmptyState, InlineAlert, PageHeader, StatusBadge } from "../../ui/components";
 import { ListPage } from "../../ui/patterns";
 import { entryPreview } from "../../ui/preview-principals";
+import { LoadingState } from "../../ui/states";
 import { roleLabel, staffError, StaffEditor } from "../../ui/staff-editor";
 import { statusTone } from "../../ui/status";
 
@@ -29,7 +30,7 @@ type UserRow = {
 
 export default function AgentUsersPage() {
   const session = useSession();
-  const [users, setUsers] = useState<UserRow[]>([]);
+  const [users, setUsers] = useState<UserRow[] | null>(entryPreview ? [] : null);
   const [editing, setEditing] = useState<UserRow | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -43,6 +44,7 @@ export default function AgentUsersPage() {
     const result = await apiRequest<{ users: UserRow[] }>("/agent/users", session.token, { headers: headers() });
     if (!result.ok) {
       setError(staffError(result.error));
+      setUsers((current) => current ?? []);
       return;
     }
     setUsers(result.data.users);
@@ -51,6 +53,7 @@ export default function AgentUsersPage() {
 
   useEffect(() => {
     if (entryPreview || !session.token || !readMembershipId()) {
+      setUsers([]);
       return;
     }
     void load();
@@ -105,8 +108,11 @@ export default function AgentUsersPage() {
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       {notice ? <InlineAlert tone="info">{notice}</InlineAlert> : null}
-      {users.length === 0 ? <EmptyState title="No users yet" description="Users appear here after a branch invitation is sent." /> : null}
-      {users.length > 0 ? (
+      {users === null ? <LoadingState label="Loading users." /> : null}
+      {users && users.length === 0 && !error ? (
+        <EmptyState title="No users yet" description="Users appear here after a branch invitation is sent." />
+      ) : null}
+      {users && users.length > 0 ? (
         <DataTable
           className="ui-users-table ui-agent-users"
           caption="Users"

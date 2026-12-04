@@ -11,7 +11,6 @@ import { StaffPortalLayout } from "../ui/staff-portal-layout";
 
 type Phase =
   | { kind: "form" }
-  | { kind: "checking" }
   | { kind: "credentials" }
   | { kind: "unavailable" }
   | { kind: "denied" }
@@ -61,7 +60,8 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
   // Same first paint on server and client. sessionStorage is read only after mount.
-  const [phase, setPhase] = useState<Phase>({ kind: "checking" });
+  const [phase, setPhase] = useState<Phase>({ kind: "form" });
+  const [restoring, setRestoring] = useState(false);
   const bootstrapGeneration = useRef(0);
 
   function openWorkspace(choice: WorkspaceChoice): void {
@@ -89,6 +89,7 @@ export default function LoginPage() {
   async function continueWithToken(accessToken: string, options: { fresh?: boolean } = {}): Promise<void> {
     const trimmed = accessToken.replace(/\s+/g, "");
     if (!trimmed) {
+      setRestoring(false);
       setPhase({ kind: "form" });
       return;
     }
@@ -97,12 +98,13 @@ export default function LoginPage() {
     }
     const mine = ++bootstrapGeneration.current;
     saveToken(trimmed);
-    setPhase({ kind: "checking" });
+    setRestoring(true);
     const started = typeof performance !== "undefined" ? performance.now() : Date.now();
     const load = await loadCurrentPrincipal(trimmed);
     if (mine !== bootstrapGeneration.current) {
       return;
     }
+    setRestoring(false);
     logSessionDiag("login_me", {
       status: load.result.status,
       durationMs: load.durationMs,
@@ -144,7 +146,6 @@ export default function LoginPage() {
     }
     const existing = readToken();
     if (!existing) {
-      setPhase({ kind: "form" });
       return;
     }
     void continueWithToken(existing);
@@ -198,6 +199,7 @@ export default function LoginPage() {
 
   function signOut(): void {
     bootstrapGeneration.current += 1;
+    setRestoring(false);
     clearToken();
     setEmail("");
     setPassword("");
@@ -257,7 +259,7 @@ export default function LoginPage() {
       <section className="entry-sign">
         <div className="entry-form">
           <h2>Staff sign-in</h2>
-          {phase.kind === "checking" ? <p>Checking the session.</p> : null}
+          {restoring ? <p role="status">Checking the session.</p> : null}
           {phase.kind === "password" ? (
             <form onSubmit={changePassword}>
               <h2>Change your temporary password</h2>
