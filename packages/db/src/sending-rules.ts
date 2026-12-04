@@ -261,9 +261,6 @@ export function createSendingRules(prisma: PrismaClient): SendingRulesRepository
       if (!current || current.status !== "DRAFT") {
         return { status: "not_found" };
       }
-      if (current.createdById === actorUserId) {
-        return { status: "forbidden" };
-      }
       const currency = current.currencyCode.trim();
       const timezone = current.timezone;
       const agents = await agentsInCountry(prisma, current.scopeCountry.trim());

@@ -311,9 +311,7 @@ export default function SendingRulesPage() {
     }
     const result = await apiRequest<Rule>(`/sending-rules/${id}/publication`, session.token, { method: "POST" });
     if (!result.ok) {
-      setError(result.error === "forbidden"
-        ? "A different platform administrator publishes this draft."
-        : "The draft could not be published.");
+      setError("The draft could not be published.");
       return;
     }
     setNotice("Published. This version is immutable.");
@@ -389,7 +387,7 @@ export default function SendingRulesPage() {
         <Field mode="required" label="Compliance timezone" hint="Filled from the selected city. The calendar month starts and ends in this timezone.">
           <input value={cities.find((city) => city.id === cityId)?.timezone ?? ""} readOnly placeholder="Choose a city" />
         </Field>
-        <Field mode="required" label="Effective date" hint="The first day this rule can apply, after a different platform administrator publishes it.">
+        <Field mode="required" label="Effective date" hint="The first day this rule can apply, after it is published.">
           <input type="date" value={effectiveOn} onChange={(event) => setEffectiveOn(event.target.value)} />
         </Field>
       </div>
