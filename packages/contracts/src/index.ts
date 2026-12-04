@@ -58,8 +58,8 @@ export {
   savedBranchPhone,
 } from "./branch-create";
 export type { BranchCreateBody, BranchCreateField, BranchFieldRule, OutletCreateContext } from "./branch-create";
-export { callingCountries, normalizeBusinessPhone, phoneExample } from "./phone";
-export type { CallingCountry, NormalizedBusinessPhone } from "./phone";
+export { callingCountries, digitPlaceholder, maskNationalDigits, mobileEntry, normalizeBusinessPhone, phoneExample } from "./phone";
+export type { CallingCountry, MobileEntry, NormalizedBusinessPhone } from "./phone";
 export {
   agentRequirementSchema,
   effectiveRequirementQuerySchema,

@@ -212,6 +212,18 @@ model CountryCatalog {
   @@schema("app")
 }
 
+model CityCatalog {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  countryCode String   @map("country_code") @db.Char(2)
+  name        String
+  timezone    String
+  createdById String?  @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("city_catalog")
+  @@schema("app")
+}
+
 model Currency {
   code              String  @id @db.Char(3)
   minorUnitExponent Int     @map("minor_unit_exponent") @db.SmallInt

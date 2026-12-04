@@ -50,6 +50,7 @@ const app = buildApp({
   sendingRules: database.sendingRules,
   exchange: database.exchange,
   countryCatalog: database.countryCatalog,
+  cityCatalog: database.cityCatalog,
   fees: database.fees,
   transferPricing: database.transferPricing,
   compliance: database.compliance,

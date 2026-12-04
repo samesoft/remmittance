@@ -8,7 +8,8 @@ export type CountryCatalogResult<T> =
   | { status: "conflict" }
   | { status: "not_found" }
   | { status: "not_ready" }
-  | { status: "invalid" };
+  | { status: "invalid" }
+  | { status: "in_use" };
 
 export type CountryCatalogRepository = {
   list(): Promise<CountryCatalogResult<CatalogCountry[]>>;
@@ -90,6 +91,9 @@ export function createCountryCatalog(prisma: PrismaClient): CountryCatalogReposi
         if (missingTable(error)) {
           return { status: "not_ready" };
         }
+        if (countryInUse(error)) {
+          return { status: "in_use" };
+        }
         throw error;
       }
     },
@@ -99,4 +103,9 @@ export function createCountryCatalog(prisma: PrismaClient): CountryCatalogReposi
 function missingTable(error: unknown): boolean {
   const text = error instanceof Error ? error.message : "";
   return text.includes("42P01") || text.includes("country_catalog");
+}
+
+function countryInUse(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : "";
+  return text.includes("23503") || text.includes("city_catalog_country");
 }

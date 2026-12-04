@@ -12,6 +12,7 @@ import type {
   DocumentCaptureRepository,
   IntakeReviewRepository,
   CountryCatalogRepository,
+  CityCatalogRepository,
   ExchangeRepository,
   SendingRulesRepository,
   AgentLegalRepository,
@@ -42,6 +43,7 @@ import { registerIntakeLinkRoutes } from "./intake-link-routes";
 import { prepareIntakeSubmit, registerDocumentCaptureRoutes } from "./document-capture-routes";
 import { registerIntakeReviewRoutes } from "./intake-review-routes";
 import { registerCountryRoutes } from "./country-routes";
+import { registerCityRoutes } from "./city-routes";
 import { registerExchangeRoutes } from "./exchange-routes";
 import { registerSendingRuleRoutes } from "./sending-rule-routes";
 import { registerAgentLegalRoutes } from "./agent-legal-routes";
@@ -87,6 +89,7 @@ export type BuildAppOptions = {
   sendingRules?: SendingRulesRepository;
   exchange?: ExchangeRepository;
   countryCatalog?: CountryCatalogRepository;
+  cityCatalog?: CityCatalogRepository;
   compliance?: ComplianceRepository;
   agentLegal?: AgentLegalRepository;
   agentSetup?: AgentSetupRepository;
@@ -299,6 +302,13 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     registerCountryRoutes(app, {
       authenticate: options.authenticate,
       countryCatalog: options.countryCatalog,
+    });
+  }
+
+  if (options.authenticate && options.cityCatalog) {
+    registerCityRoutes(app, {
+      authenticate: options.authenticate,
+      cityCatalog: options.cityCatalog,
     });
   }
 

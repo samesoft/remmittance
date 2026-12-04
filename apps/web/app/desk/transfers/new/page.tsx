@@ -1,5 +1,6 @@
 "use client";
 
+import { digitPlaceholder, maskNationalDigits, mobileEntry, normalizeBusinessPhone } from "@remit/contracts";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -23,6 +24,7 @@ import {
   type WorkplaceLoad,
 } from "../../../lib/send-money";
 import { useSession } from "../../../lib/session";
+import { entryPreview } from "../../../ui/preview-principals";
 import { readMembershipId, subscribeMembership } from "../../../lib/workspace";
 import { Button, ButtonLink, InlineAlert, PageHeader } from "../../../ui/components";
 
@@ -136,7 +138,7 @@ export default function NewTransferPage() {
   const [membershipId, setMembershipId] = useState("");
   const [draft, setDraft] = useState<CounterTransfer>(readCounterTransfer());
   const [setup, setSetup] = useState<WorkplaceLoad>({ status: "loading" });
-  const [senderQuery, setSenderQuery] = useState("");
+  const [senderDigits, setSenderDigits] = useState("");
   const [senderMiss, setSenderMiss] = useState(false);
   const [lookupError, setLookupError] = useState("");
   const [pendingNote, setPendingNote] = useState("");
@@ -248,6 +250,7 @@ export default function NewTransferPage() {
       setAdding(false);
       setSenderMiss(false);
       setLookupError("");
+      setSenderDigits("");
       setSelectedCountry(null);
       setDestinationCountry("");
       setDestinationCity("");
@@ -270,7 +273,7 @@ export default function NewTransferPage() {
       setSetup({ status: "error" });
       return;
     }
-    void apiRequest<{ currencyCode: string | null; currencyExponent: number | null }>("/me/workplace", token, {
+    void apiRequest<{ currencyCode: string | null; currencyExponent: number | null; countryCode: string | null }>("/me/workplace", token, {
       headers: { "x-membership-id": membership },
     }).then((result) => {
       if (!active) {
@@ -386,7 +389,22 @@ export default function NewTransferPage() {
     event.preventDefault();
     setLookupError("");
     setSenderMiss(false);
-    const found = await findCustomer(senderQuery);
+    const countryCode = currentDeskCountry();
+    const entry = countryCode ? mobileEntry(countryCode) : null;
+    if (!entry || !countryCode) {
+      setLookupError("This desk has no country, so the mobile number cannot be searched.");
+      return;
+    }
+    if (senderDigits.length !== entry.digitCount) {
+      setLookupError(`Enter the ${entry.digitCount} digits of the mobile number.`);
+      return;
+    }
+    const phone = normalizeBusinessPhone(senderDigits, countryCode);
+    if (!phone.ok || !phone.e164) {
+      setLookupError("Enter a valid mobile number for this country.");
+      return;
+    }
+    const found = await findCustomer(phone.e164);
     if ("stale" in found) {
       return;
     }
@@ -417,6 +435,7 @@ export default function NewTransferPage() {
     setSelectedCountry(null);
     setSenderMiss(false);
     setLookupError("");
+    setSenderDigits("");
     remember(clearTransferParties(readCounterTransfer()));
   }
 
@@ -500,6 +519,14 @@ export default function NewTransferPage() {
     return () => window.clearTimeout(timer);
   }, [token, minor, destinationCountry, chosenGrantId, membershipId, currencyCode]);
   const showReceiverSearch = receiverQuery.trim().length > 0 || receivers.length >= 8 || receiverCursor !== null;
+  const senderEntry = mobileEntry(currentDeskCountry() ?? "");
+
+  function currentDeskCountry(): string | null {
+    if (setup.status === "ready" && setup.countryCode) {
+      return setup.countryCode;
+    }
+    return entryPreview ? "KE" : null;
+  }
 
   return (
     <section className="send-flow">
@@ -528,10 +555,30 @@ export default function NewTransferPage() {
       ) : (
         <form className="send-search" onSubmit={(event) => void findSender(event)}>
           <label>
-            Mobile number or customer reference
-            <input value={senderQuery} onChange={(event) => setSenderQuery(event.target.value)} autoComplete="off" />
+            Mobile number
+            <span className="send-phone">
+              <input
+                className="send-calling-code"
+                value={senderEntry ? `+${senderEntry.callingCode}` : ""}
+                readOnly
+                tabIndex={-1}
+                aria-label="Calling code"
+              />
+              <input
+                value={senderEntry ? maskNationalDigits(senderDigits, senderEntry.groups) : ""}
+                placeholder={senderEntry ? digitPlaceholder(senderEntry.groups) : "Country is not set"}
+                inputMode="numeric"
+                autoComplete="off"
+                disabled={!senderEntry}
+                aria-label="Mobile number"
+                onChange={(event) => {
+                  const digits = event.target.value.replace(/\D/g, "").slice(0, senderEntry?.digitCount ?? 0);
+                  setSenderDigits(digits);
+                }}
+              />
+            </span>
           </label>
-          <p className="send-note">A mobile match is the current number holder. It is not proof of identity.</p>
+          <p className="send-note">Search uses the mobile number only. A match is the current number holder. It is not proof of identity.</p>
           <Button type="submit">Find sender</Button>
           {lookupError ? <InlineAlert tone="danger">{lookupError}</InlineAlert> : null}
           {senderMiss ? (

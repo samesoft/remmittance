@@ -79,6 +79,7 @@ export type AuthorizationRepository = {
     role: string;
     currencyCode: string | null;
     currencyExponent: number | null;
+    countryCode: string | null;
   } | null>;
   listOperators(
     mainAgentId: string,
@@ -485,10 +486,12 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
         where: { id: membershipId, appUserId, deactivatedAt: null },
         select: {
           role: true,
-          subAgent: { select: { name: true } },
+          subAgent: { select: { name: true, countryCode: true } },
           mainAgent: {
             select: {
               name: true,
+              countryCode: true,
+              operatingCountry: true,
               sendingCurrencyCode: true,
               sendingCurrency: { select: { minorUnitExponent: true } },
             },
@@ -504,6 +507,11 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
         role: membership.role,
         currencyCode: membership.mainAgent.sendingCurrencyCode?.trim() ?? null,
         currencyExponent: membership.mainAgent.sendingCurrency?.minorUnitExponent ?? null,
+        countryCode: deskCountry(
+          membership.mainAgent.operatingCountry,
+          membership.mainAgent.countryCode,
+          membership.subAgent.countryCode,
+        ),
       };
     },
 
@@ -825,4 +833,14 @@ async function deactivateMembership(
     });
   }
   return { status: "ok", value: { id: membership.id } };
+}
+
+function deskCountry(...codes: Array<string | null>): string | null {
+  for (const value of codes) {
+    const code = value?.trim().toUpperCase() ?? "";
+    if (/^[A-Z]{2}$/.test(code)) {
+      return code;
+    }
+  }
+  return null;
 }

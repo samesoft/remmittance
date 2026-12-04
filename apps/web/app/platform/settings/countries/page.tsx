@@ -143,6 +143,9 @@ export default function CountriesPage() {
 }
 
 function countryError(code: string, action: "load" | "add" | "remove"): string {
+  if (code === "in_use") {
+    return "Remove this country's cities before removing the country.";
+  }
   if (code === "conflict") {
     return "That country is already in the table.";
   }

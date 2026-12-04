@@ -7,6 +7,7 @@ export type WorkplaceLoad =
       status: "ready";
       currencyCode: string | null;
       currencyExponent: number | null;
+      countryCode: string | null;
       missing: string[];
     };
 
@@ -26,7 +27,7 @@ export function clearTransferParties(draft: CounterTransfer): CounterTransfer {
 
 export function classifyWorkplace(result: {
   ok: boolean;
-  data?: { currencyCode: string | null; currencyExponent: number | null };
+  data?: { currencyCode: string | null; currencyExponent: number | null; countryCode?: string | null };
 }): WorkplaceLoad {
   if (!result.ok || !result.data) {
     return { status: "error" };
@@ -35,10 +36,12 @@ export function classifyWorkplace(result: {
   if (!result.data.currencyCode) {
     missing.push("a sending currency");
   }
+  const countryCode = result.data.countryCode?.trim().toUpperCase() ?? "";
   return {
     status: "ready",
     currencyCode: result.data.currencyCode,
     currencyExponent: result.data.currencyExponent,
+    countryCode: /^[A-Z]{2}$/.test(countryCode) ? countryCode : null,
     missing,
   };
 }

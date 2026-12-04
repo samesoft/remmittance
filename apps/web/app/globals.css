@@ -1087,8 +1087,36 @@ main.ui-state {
 }
 
 .ui-settings .ui-rules-form input,
-.ui-settings .ui-rules-form select {
+.ui-settings .ui-rules-form select,
+.ui-settings .ui-exchange input,
+.ui-settings .ui-exchange select {
   width: 100%;
+}
+
+.ui-settings label {
+  position: relative;
+}
+
+.ui-settings .ui-field-tip {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #16324f;
+  color: #fff;
+  font-size: 0.82rem;
+  line-height: 1.35;
+  font-weight: 500;
+}
+
+.ui-settings label:hover > .ui-field-tip,
+.ui-settings label:focus-within > .ui-field-tip {
+  display: block;
 }
 
 .ui-settings .ui-rules-form > .ui-rules-span {
@@ -2188,6 +2216,18 @@ form.ui-form input[type="file"] {
   margin: 0;
   color: var(--slate);
   font-size: 0.9rem;
+}
+
+.send-phone {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.send-phone .send-calling-code {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .send-row {

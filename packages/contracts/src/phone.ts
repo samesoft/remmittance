@@ -61,6 +61,61 @@ export function phoneExample(country: string): string | null {
   return getExampleNumber(callingCountry, examples)?.formatNational() ?? null;
 }
 
+export type MobileEntry = {
+  callingCode: string;
+  digitCount: number;
+  groups: number[];
+};
+
+/** The calling code and national digit groups for a country's mobile numbers. */
+export function mobileEntry(country: string): MobileEntry | null {
+  const callingCountry = asCountry(country);
+  if (!callingCountry) {
+    return null;
+  }
+  let callingCode = "";
+  try {
+    callingCode = getCountryCallingCode(callingCountry);
+  } catch {
+    return null;
+  }
+  const example = getExampleNumber(callingCountry, examples);
+  const national = example?.nationalNumber ?? "";
+  if (!example || national.length === 0) {
+    return null;
+  }
+  let display = example.formatNational();
+  if (display.startsWith("0")) {
+    display = display.slice(1).trimStart();
+  }
+  const groups = display.split(/\D+/).filter((part) => part.length > 0).map((part) => part.length);
+  if (groups.reduce((sum, size) => sum + size, 0) !== national.length) {
+    return { callingCode, digitCount: national.length, groups: [national.length] };
+  }
+  return { callingCode, digitCount: national.length, groups };
+}
+
+export function maskNationalDigits(digits: string, groups: number[]): string {
+  const clean = digits.replace(/\D/g, "");
+  const parts: string[] = [];
+  let index = 0;
+  for (const size of groups) {
+    if (index >= clean.length) {
+      break;
+    }
+    parts.push(clean.slice(index, index + size));
+    index += size;
+  }
+  if (index < clean.length) {
+    parts.push(clean.slice(index));
+  }
+  return parts.join(" ");
+}
+
+export function digitPlaceholder(groups: number[]): string {
+  return groups.map((size) => "_".repeat(size)).join(" ");
+}
+
 export function callingCountries(locale = "en"): CallingCountry[] {
   const names = new Intl.DisplayNames([locale], { type: "region" });
   const rows: CallingCountry[] = [];

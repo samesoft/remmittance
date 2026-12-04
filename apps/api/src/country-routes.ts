@@ -60,6 +60,10 @@ export function registerCountryRoutes(app: FastifyInstance, options: CountryRout
       reply.code(404).send({ error: "not_found" });
       return;
     }
+    if (result.status === "in_use") {
+      reply.code(409).send({ error: "in_use" });
+      return;
+    }
     if (result.status === "not_ready") {
       reply.code(400).send({ error: "not_ready", message: "The country table is not ready because the server has not been updated yet." });
       return;
