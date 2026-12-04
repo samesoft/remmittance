@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/health.test.ts src/platform-user.test.ts src/role-menus.test.ts src/sending-rules.test.ts src/branch-create.test.ts src/phone.test.ts"
+    "test": "tsx --test src/health.test.ts src/platform-user.test.ts src/role-menus.test.ts src/sending-rules.test.ts src/branch-create.test.ts src/phone.test.ts src/timezones.test.ts"
   },
   "dependencies": {
     "libphonenumber-js": "^1.13.17",

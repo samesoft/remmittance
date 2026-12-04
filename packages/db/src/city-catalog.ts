@@ -1,4 +1,4 @@
-import { isSelectableCountryCode } from "@remit/contracts";
+import { isSelectableCountryCode, timezonesForCountry } from "@remit/contracts";
 import { Prisma, type PrismaClient } from "./generated/prisma/client";
 
 export type CatalogCity = {
@@ -71,7 +71,7 @@ export function createCityCatalog(prisma: PrismaClient): CityCatalogRepository {
       const country = countryCode.trim().toUpperCase();
       const storedName = cityName(name);
       const zone = knownTimezone(timezone);
-      if (!isSelectableCountryCode(country) || !storedName || !zone) {
+      if (!isSelectableCountryCode(country) || !storedName || !zone || !timezonesForCountry(country).includes(zone)) {
         return { status: "invalid" };
       }
       try {
