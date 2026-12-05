@@ -193,12 +193,12 @@ export default function DeskIntakePage() {
 
   useEffect(() => {
     const stored = answers.mobile ?? "";
-    const entry = mobileEntry(preview?.outletCountry ?? "");
+    const entry = mobileEntry(residenceCountry);
     if (!entry || !stored.startsWith(`+${entry.callingCode}`)) {
       return;
     }
     setMobileDigits(stored.slice(entry.callingCode.length + 1));
-  }, [answers.mobile, preview?.outletCountry]);
+  }, [answers.mobile, residenceCountry]);
 
   useEffect(() => {
     if (entryPreview) {
@@ -315,8 +315,7 @@ export default function DeskIntakePage() {
       setError("First name and last name are required.");
       return;
     }
-    const outletCountry = preview?.outletCountry ?? "";
-    const phoneEntry = mobileEntry(outletCountry);
+    const phoneEntry = mobileEntry(residenceCountry);
     const phone = phoneEntry ? composeE164(phoneEntry.callingCode, mobileDigits) : null;
     if (mobileDigits && !phone) {
       setError("Enter the mobile number after the country code.");
@@ -580,6 +579,7 @@ export default function DeskIntakePage() {
                 setResidenceCountry(event.target.value);
                 setCityChosen(false);
                 setReceiverCity("");
+                setMobileDigits("");
               }}
             >
               <option value="">Choose</option>
@@ -666,7 +666,7 @@ export default function DeskIntakePage() {
                 <IntakeControl
                   key={field.fieldKey}
                   field={field.fieldKey === "date_of_birth" ? { ...field, requirement: "OPTIONAL", effectiveRequirement: "optional" } : field}
-                  country={preview?.outletCountry ?? ""}
+                  country={residenceCountry}
                   countries={countries}
                   mobileDigits={mobileDigits}
                   onMobileDigits={setMobileDigits}
