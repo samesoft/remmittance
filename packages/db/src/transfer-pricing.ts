@@ -137,9 +137,6 @@ export function createTransferPricing(prisma: PrismaClient): TransferPricingRepo
       if (!row || row.status !== "DRAFT") {
         return { status: "not_found" };
       }
-      if (row.createdById === input.actorUserId) {
-        return { status: "conflict", reason: "own_draft" };
-      }
       await prisma.commissionPlanVersion.update({
         where: { id: row.id },
         data: { status: "PUBLISHED", publishedById: input.actorUserId, publishedAt: new Date() },

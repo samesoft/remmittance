@@ -6,7 +6,7 @@ Application data lives in the PostgreSQL schema `app`. Supabase Auth (`auth`) an
 
 Money is `bigint` minor units plus an explicit `char(3)` currency code. There is no `float` or `numeric` money column. Identifiers are `uuid`. Timestamps are `timestamptz`.
 
-A percentage fee is an exact integer ratio, not a float. The fee is `principal_minor × numerator / denominator`, rounded once to the source currency's minor unit. Rounding is half-up: a remainder of half a minor unit or more rounds away from zero. A missing approved rate is not a fee of zero.
+A percentage fee is an exact integer ratio, not a float. The fee is `principal_minor × numerator / denominator`, rounded once to the source currency's minor unit. Rounding is half-up: a remainder of half a minor unit or more rounds away from zero. A missing approved rate is not a fee of zero. A published fee or commission plan records who published it and when. The person who saved the draft may be that publisher. A published row stays immutable, and publishing does not post money.
 
 ## Entity relationships
 

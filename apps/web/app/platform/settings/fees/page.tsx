@@ -164,7 +164,7 @@ export default function FeesPage() {
     setError("");
     const result = await apiRequest(path, session.token, { method: "POST", body: JSON.stringify(body) });
     if (!result.ok) {
-      setError(result.error === "own_draft" ? "A different platform finance user publishes this draft." : result.error);
+      setError(result.error);
       return;
     }
     setNotice(saved);
@@ -174,8 +174,6 @@ export default function FeesPage() {
   function publish(kind: string, id: string): void {
     void submit(`/fees/${kind}/${id}/publication`, {}, "Published. The previous published version stays in the history.");
   }
-
-  const mine = session.principal?.appUserId ?? "";
 
   return (
     <FormPage
@@ -228,7 +226,6 @@ export default function FeesPage() {
                   id: row.id,
                   label: `Version ${row.versionNumber} · ${row.percent}%`,
                   status: row.status,
-                  own: row.createdById === mine,
                 }))}
                 onPublish={(id) => publish("defaults", id)}
               />
@@ -254,7 +251,6 @@ export default function FeesPage() {
                   id: row.id,
                   label: `${direction(row.fromCountry, row.toCountry)} · ${row.percent}% · v${row.versionNumber}`,
                   status: row.status,
-                  own: row.createdById === mine,
                 }))}
                 onPublish={(id) => publish("corridors", id)}
               />
@@ -312,7 +308,7 @@ export default function FeesPage() {
                     </span>
                     <StatusBadge tone={phaseTone(row.phase)}>{row.phase}</StatusBadge>
                     {row.status === "DRAFT" ? (
-                      <Button variant="secondary" disabled={row.createdById === mine} onClick={() => publish("promotions", row.id)}>
+                      <Button variant="secondary" onClick={() => publish("promotions", row.id)}>
                         Publish
                       </Button>
                     ) : null}
@@ -381,7 +377,7 @@ export default function FeesPage() {
                     </span>
                     <StatusBadge tone={phaseTone(row.phase)}>{row.phase}</StatusBadge>
                     {row.status === "DRAFT" ? (
-                      <Button variant="secondary" disabled={row.createdById === mine} onClick={() => publish("grants", row.id)}>
+                      <Button variant="secondary" onClick={() => publish("grants", row.id)}>
                         Publish
                       </Button>
                     ) : null}
@@ -480,7 +476,7 @@ export default function FeesPage() {
                   </span>
                   <StatusBadge tone={plan.status === "PUBLISHED" ? "success" : "warning"}>{plan.status}</StatusBadge>
                   {plan.status === "DRAFT" ? (
-                    <Button variant="secondary" disabled={plan.createdById === mine} onClick={() => void submit(`/commission-plans/${plan.id}/publication`, {}, "Commission plan published.")}>
+                    <Button variant="secondary" onClick={() => void submit(`/commission-plans/${plan.id}/publication`, {}, "Commission plan published.")}>
                       Publish
                     </Button>
                   ) : null}
@@ -532,7 +528,7 @@ export default function FeesPage() {
 
   async function saveDefault(event: FormEvent): Promise<void> {
     event.preventDefault();
-    await submit("/fees/defaults", { percent: defaultPercent }, "Default draft saved. A different platform finance user publishes it.");
+    await submit("/fees/defaults", { percent: defaultPercent }, "Default draft saved. Publish it to charge customers.");
   }
 
   function listed(code: string): boolean {
@@ -562,7 +558,7 @@ export default function FeesPage() {
       timezone: promotionZone,
       startsLocal: promotionStart,
       endsLocal: promotionEnd,
-    }, "Promotion draft saved. It applies only after a different finance user publishes it, and only while it is active.");
+    }, "Promotion draft saved. It applies only after it is published, and only while it is active.");
   }
 
   async function savePlan(event: FormEvent): Promise<void> {
@@ -575,7 +571,7 @@ export default function FeesPage() {
         sendingSubAgentPercent: subPercent,
         payingAgentPercent: payingPercent,
       },
-      "Commission draft saved. A different platform finance user publishes it. The example percentages are not a published plan.",
+      "Commission draft saved. Publish it before the shares are used. The example percentages are not a published plan.",
     );
   }
 
@@ -677,7 +673,7 @@ function RateTable({
   rows,
   onPublish,
 }: {
-  rows: Array<{ id: string; label: string; status: string; own: boolean }>;
+  rows: Array<{ id: string; label: string; status: string }>;
   onPublish: (id: string) => void;
 }) {
   if (rows.length === 0) {
@@ -690,7 +686,7 @@ function RateTable({
           <span>{row.label}</span>
           <StatusBadge tone={row.status === "PUBLISHED" ? "success" : "warning"}>{row.status}</StatusBadge>
           {row.status === "DRAFT" ? (
-            <Button variant="secondary" disabled={row.own} onClick={() => onPublish(row.id)}>
+            <Button variant="secondary" onClick={() => onPublish(row.id)}>
               Publish
             </Button>
           ) : null}

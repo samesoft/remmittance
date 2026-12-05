@@ -343,9 +343,6 @@ export function createFeeSchedule(prisma: PrismaClient): FeeScheduleRepository {
       if (!current || current.status !== "DRAFT") {
         return { status: "not_found" };
       }
-      if (current.createdById === actorUserId) {
-        return { status: "conflict", reason: "own_draft" };
-      }
       try {
         await prisma.$transaction(async (tx) => {
           const data = { status: "PUBLISHED", publishedById: actorUserId, publishedAt: new Date() };

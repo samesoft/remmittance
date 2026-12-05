@@ -1028,7 +1028,7 @@ export default function NewTransferPage() {
                   {deskQuote.explanation.startsWith("No approved default fee") ? (
                     <>
                       {" "}
-                      A platform finance user sets the default fee, or a corridor rate for this direction, under Settings → Fees & commissions. A different platform finance user publishes it.
+                      A platform finance user sets the default fee, or a corridor rate for this direction, under Settings → Fees & commissions, then publishes it.
                       {canSetFees ? <> <Link href="/platform/settings/fees">Open fees.</Link></> : null}
                     </>
                   ) : null}
