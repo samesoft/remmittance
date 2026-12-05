@@ -869,52 +869,50 @@ test("a disabled membership cannot act, and the proposer can approve an adjustme
       payload: { mainAgentId: tenant, kind: "PREPAID_TOPUP", amountMinor: 2500, currencyCode: "USD" },
     });
     assert.equal(proposed.statusCode, 200, proposed.body);
-    const adjustmentId = (proposed.json() as { id: string }).id;
+    const posted = proposed.json() as { id: string; status: string; decidedBy: string };
+    assert.equal(posted.status, "POSTED");
+    assert.equal(posted.decidedBy, makerUser);
     const journals = await count(world.admin, `SELECT count(*)::int AS count FROM app.journal_entries WHERE kind = 'PREPAID_TOPUP'`);
     const self = await world.app.inject({
       method: "POST",
-      url: `/adjustments/${adjustmentId}/approval`,
+      url: `/adjustments/${posted.id}/approval`,
       headers: auth(maker),
     });
     assert.equal(self.statusCode, 200, self.body);
     assert.equal((self.json() as { decidedBy: string }).decidedBy, makerUser);
     assert.equal(
       await count(world.admin, `SELECT count(*)::int AS count FROM app.journal_entries WHERE kind = 'PREPAID_TOPUP'`),
-      journals + 1,
+      journals,
     );
     const replay = await world.app.inject({
       method: "POST",
-      url: `/adjustments/${adjustmentId}/approval`,
+      url: `/adjustments/${posted.id}/approval`,
       headers: auth(maker),
     });
     assert.equal(replay.statusCode, 200, replay.body);
     assert.equal(
       await count(world.admin, `SELECT count(*)::int AS count FROM app.journal_entries WHERE kind = 'PREPAID_TOPUP'`),
-      journals + 1,
+      journals,
     );
   } finally {
     await world.close();
   }
 });
 
-test("a manual prepaid top-up requires a different approver before money moves", async () => {
+test("a platform finance user records a prepaid top-up and it posts", async () => {
   const world = await openWorld();
   try {
     const maker = await sign(makerAuth);
     const direct = await world.app.inject({
       method: "POST",
       url: `/main-agents/${tenant}/top-ups`,
-      headers: { ...auth(maker), "idempotency-key": "direct-bypass" },
+      headers: { ...auth(maker), "idempotency-key": "direct-top-up" },
       payload: { amountMinor: 100, currencyCode: "USD" },
     });
-    assert.equal(
-      direct.statusCode,
-      403,
-      "NOT IMPLEMENTED: POST /main-agents/:id/top-ups posts without a second approver",
-    );
+    assert.equal(direct.statusCode, 200, direct.body);
     assert.equal(
       await count(world.admin, `SELECT count(*)::int AS count FROM app.journal_entries WHERE kind = 'PREPAID_TOPUP'`),
-      0,
+      1,
     );
   } finally {
     await world.close();

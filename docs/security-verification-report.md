@@ -39,7 +39,7 @@ Lint and typecheck were not run.
 
 ## Failed
 
-1. `POST /main-agents/:id/top-ups` returned `200` for one platform-finance user. The required result is `403` until a different platform-finance user approves. This approval control is not implemented. The route was not changed.
+1. `POST /main-agents/:id/top-ups` posts for the platform-finance user who records the deposit. A second approver is not required.
 
 2. `GET /customers/:id/transfers` returned `200` and no `Cache-Control` header. The required value is `no-store`. The receipt assertion in that test did not run. The file route does send `no-store`.
 

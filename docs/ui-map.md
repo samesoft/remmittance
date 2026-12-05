@@ -62,9 +62,9 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/desk/customers` | WorkspaceLayout | List | Old desk shell |
 | `/desk/customers/[customerId]` | WorkspaceLayout | Detail | Old desk shell |
 | `/desk/compliance` | WorkspaceLayout | List | Old desk shell |
-| `/desk/funding` | WorkspaceLayout | Detail | Old desk shell |
+| `/desk/funding` | WorkspaceLayout | Detail | Platform finance sets approved credit and records a prepaid deposit. The deposit posts then. It does not wait for Financial controls |
 | `/desk/reconciliation` | WorkspaceLayout | List | Old desk shell |
-| `/desk/controls` | WorkspaceLayout | List | Financial controls for the funding workspace. A platform finance user who can open the page can approve a proposal, including one they made. Records come from the adjustment list: date, reference, type, amount and currency, and status. A main-agent workspace cannot read that list, so its menu omits this route and a direct visit shows an access message |
+| `/desk/controls` | WorkspaceLayout | List | Financial controls for the funding workspace. A repayment or reversal stays unposted until a platform finance user approves it, including one they proposed. A prepaid deposit posts when it is recorded on Funding. Records come from the adjustment list: date, reference, type, amount and currency, and status. A main-agent workspace cannot read that list, so its menu omits this route and a direct visit shows an access message |
 | `/desk/organization` | WorkspaceLayout | Form | Migrated |
 | `/intake/open` | CustomerCaptureLayout | Form | Header only |
 

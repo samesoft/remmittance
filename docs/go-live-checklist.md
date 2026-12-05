@@ -63,7 +63,7 @@ Complete every item below before any real customer, real document, or real insti
 These are present on purpose and are not production-ready:
 
 - Live payouts are disabled. The only provider values are `off` and `fake`.
-- Direct `POST /main-agents/:id/top-ups`, repayment, and reversal still post without opening Financial controls. The desk funding screen uses `POST /adjustments`, and a platform finance user who can open that page approves it, including the proposer. The direct routes remain for the automated posting tests.
+- Recording a prepaid deposit on Funding posts through `POST /adjustments`. It does not wait for Financial controls. A repayment or reversal still stays proposed until a platform finance user approves it. Direct `POST /main-agents/:id/top-ups`, repayment, and reversal still post immediately.
 - Reconciliation reports breaks. It does not repair them.
 - Monitoring returns rows. It does not page a person.
 - Customer verification and document scanning have test doubles only.

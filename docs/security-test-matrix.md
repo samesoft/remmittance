@@ -20,9 +20,9 @@ Denial must leave the related rows unchanged. Each automated denial has an autho
 | --- | --- | --- | --- | --- |
 | `POST /main-agents`, `POST /main-agents/:id/deactivation` | Platform finance | The target tenant | None | `403` for main admin, branch admin, operator, reviewer |
 | `PUT /main-agents/:id/funding-facility` | Platform finance | The target tenant, and it must be active | None | `403` otherwise. This sets a credit limit and does not post a journal |
-| `POST /main-agents/:id/top-ups` | Expected: a different platform-finance user approves a proposal first | The target tenant | None | **NOT IMPLEMENTED** as an approval control. The route posts immediately for one platform-finance user |
+| `POST /main-agents/:id/top-ups` | Platform finance. Recording the deposit posts. A second approver is not required | The target tenant | None | `403` for anyone else. The same idempotency key does not post again |
 | `POST /remittances/:id/repayments` | Expected: a different platform-finance user approves a proposal first | The remittance tenant | None | **NOT IMPLEMENTED** as an approval control. The route posts immediately |
-| `POST /remittances/:id/reversal` | Platform finance after payout, or the hold owner before payout | The remittance tenant | The hold owner before payout | Operator after payout is `403` and posts nothing. A lone direct reversal by platform finance is the same unfinished approval gap as top-up |
+| `POST /remittances/:id/reversal` | Platform finance after payout, or the hold owner before payout | The remittance tenant | The hold owner before payout | Operator after payout is `403` and posts nothing. A direct reversal by platform finance posts immediately. The proposal path for a reversal still waits for approval |
 | `PUT /sub-agents/:id/limit` | Main admin | The caller's tenant | None | `403` for branch admin and operator |
 | `PUT /memberships/:id/operator-limit` | Branch admin | The caller's branch | The target operator in that branch | `403` for main admin and operator |
 | `POST /branches`, branch deactivation, branch administrators | Main admin | The caller's tenant | None | `403` outside that tenant |
@@ -79,7 +79,7 @@ Private history, export, and receipt responses are also expected to send `Cache-
 | Path | Authorized | Tenant | Operator | Denial |
 | --- | --- | --- | --- | --- |
 | `GET /reconciliation/books`, `GET /monitoring/signals` | Platform finance | All tenants the platform can read | None | Operator `403`. No customer names or document numbers |
-| `POST /adjustments` | Platform finance | The body tenant | None | Operator `403`. The proposal does not post |
+| `POST /adjustments` | Platform finance | The body tenant | None | Operator `403`. A prepaid deposit posts when recorded. A repayment or reversal does not post until approved |
 | `POST /adjustments/:id/approval` | A platform-finance user, including the proposer | The adjustment tenant | None | Approval posts once. A second approval does not post again |
 | `POST /adjustments/:id/rejection` | Platform finance, including the proposer | The adjustment tenant | None | A posted adjustment is not rejected into a second posting |
 

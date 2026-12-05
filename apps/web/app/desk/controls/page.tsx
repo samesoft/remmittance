@@ -135,7 +135,7 @@ export default function ControlsPage() {
     <section className="agent-overview financial-controls">
       <PageHeader
         title="Financial controls"
-        description="A proposal stays unposted until a platform finance user approves it."
+        description="A repayment or reversal stays unposted until a platform finance user approves it. A prepaid deposit posts when it is recorded on Funding."
       />
       <section className="dash-panel" aria-labelledby="adjustment-records" aria-busy={load.phase === "loading" || load.phase === "idle"}>
         <div className="dash-panel-bar">

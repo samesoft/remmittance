@@ -104,7 +104,7 @@ test("reconciliation, monitoring, and maker-checker", { skip }, async () => {
     });
     assert.equal(proposed.statusCode, 200, proposed.body);
     const proposal = proposed.json() as { id: string; status: string };
-    assert.equal(proposal.status, "PROPOSED");
+    assert.equal(proposal.status, "POSTED");
     const listed = await app.inject({ method: "GET", url: "/adjustments", headers: auth(checker) });
     assert.equal(listed.statusCode, 200, listed.body);
     const listedRows = listed.json() as Array<{ createdAt?: string; currencyCode?: string | null }>;

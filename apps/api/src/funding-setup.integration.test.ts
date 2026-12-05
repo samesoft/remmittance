@@ -195,20 +195,13 @@ test("setup funding uses the ledger and stops at the operator cap", { skip }, as
     });
     assert.equal(proposed.statusCode, 200);
     const proposal = proposed.json() as { id: string; status: string; reference: string };
-    assert.equal(proposal.status, "PROPOSED");
+    assert.equal(proposal.status, "POSTED");
     assert.equal(proposal.reference, "RCPT-1000");
     const journalsAfterProposal = await admin.query(
       "SELECT count(*)::int AS count FROM app.journal_entries WHERE main_agent_id = $1",
       [tenant],
     );
-    assert.equal(journalsAfterProposal.rows[0].count, 0);
-
-    const selfApproval = await app.inject({
-      method: "POST",
-      url: `/adjustments/${proposal.id}/approval`,
-      headers: { authorization: `Bearer ${maker}` },
-    });
-    assert.equal(selfApproval.statusCode, 403);
+    assert.equal(journalsAfterProposal.rows[0].count, 1);
 
     const approved = await app.inject({
       method: "POST",

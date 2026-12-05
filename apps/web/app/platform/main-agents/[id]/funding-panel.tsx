@@ -157,7 +157,7 @@ export function FundingPanel({
       <section className="ui-settings-card">
         <h2>Deposits</h2>
         <p className="hint">
-          A prepaid deposit is recorded in Funding. Creating or opening a main agent does not take a deposit.
+          A prepaid deposit is recorded in Funding and posts then. Creating or opening a main agent does not take a deposit.
         </p>
         {finance ? <ButtonLink href="/desk/funding" variant="secondary">Record a deposit</ButtonLink> : null}
         {funding && funding.deposits.length > 0 ? (

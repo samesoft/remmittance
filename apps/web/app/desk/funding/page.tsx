@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { apiRequest, dollarsToMinor, idempotencyKey } from "../../lib/api";
+import { apiRequest, dollarsToMinor, formatMinor, idempotencyKey } from "../../lib/api";
 import { useSession } from "../../lib/session";
 import { readMembershipId } from "../../lib/workspace";
 import { Button, InlineAlert, PageHeader } from "../../ui/components";
@@ -9,11 +9,20 @@ import { FormPage } from "../../ui/patterns";
 
 type NamedAgent = { id: string; name: string };
 
+type Figures = {
+  currencyCode: string;
+  approvedCreditMinor: string;
+  prepaidMinor: string;
+  mainAvailableMinor: string;
+};
+
 export default function FundingPage() {
   const session = useSession();
   const finance = session.principal?.platformRoles.includes("PLATFORM_FINANCE") === true;
   const [agents, setAgents] = useState<NamedAgent[]>([]);
   const [tenantId, setTenantId] = useState("");
+  const [figures, setFigures] = useState<Figures | null>(null);
+  const [credit, setCredit] = useState("");
   const [amount, setAmount] = useState("");
   const [reference, setReference] = useState("");
   const [error, setError] = useState("");
@@ -44,7 +53,51 @@ export default function FundingPage() {
     );
   }, [session.token, session.principal, finance]);
 
-  async function topUp(event: FormEvent) {
+  useEffect(() => {
+    if (!session.token || !finance || !tenantId) {
+      return;
+    }
+    let cancel = false;
+    void apiRequest<{ figures: Figures }>(`/main-agents/${tenantId}/funding`, session.token).then((result) => {
+      if (cancel) {
+        return;
+      }
+      setFigures(result.ok ? result.data.figures : null);
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [session.token, finance, tenantId, notice]);
+
+  function money(minor: string): string {
+    return formatMinor(Number(minor), figures?.currencyCode ?? "USD");
+  }
+
+  async function saveCredit(event: FormEvent) {
+    event.preventDefault();
+    if (!tenantId || !agents.some((agent) => agent.id === tenantId)) {
+      setError("Choose a main agent by name.");
+      return;
+    }
+    const amountMinor = dollarsToMinor(credit);
+    if (amountMinor === undefined) {
+      setError("Enter a credit limit in dollars and cents.");
+      return;
+    }
+    const result = await apiRequest(`/main-agents/${tenantId}/funding-facility`, session.token, {
+      method: "PUT",
+      body: JSON.stringify({ amountMinor, currencyCode: "USD" }),
+    });
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setNotice("Approved credit saved. This does not post a deposit.");
+    setError("");
+    setCredit("");
+  }
+
+  async function recordDeposit(event: FormEvent) {
     event.preventDefault();
     if (!tenantId || !agents.some((agent) => agent.id === tenantId)) {
       setError("Choose a main agent by name.");
@@ -70,7 +123,7 @@ export default function FundingPage() {
       setError(result.error);
       return;
     }
-    setNotice("Deposit proposed. Approve it on Controls before the ledger posts.");
+    setNotice("Deposit recorded. The prepaid balance includes this amount.");
     setError("");
     setAmount("");
     setReference("");
@@ -82,43 +135,63 @@ export default function FundingPage() {
       header={
         <PageHeader
           title="Funding"
-          description="Record a prepaid deposit for a main agent. The proposal does not move money until it is approved on Controls."
+          description="Set this main agent's approved credit and record a prepaid deposit. The deposit posts to the prepaid balance. It does not wait for Financial controls."
         />
       }
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
       {finance ? (
-        <form className="ui-form" onSubmit={(event) => void topUp(event)}>
-          <label>
-            Main agent
-            {agents.length > 0 ? (
-              <select value={tenantId} onChange={(event) => setTenantId(event.target.value)} required>
-                {agents.map((agent) => (
-                  <option key={agent.id} value={agent.id}>
-                    {agent.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input value="" placeholder="Name unavailable" readOnly />
-            )}
-          </label>
-          <label>
-            Amount in USD
-            <input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" required />
-          </label>
-          <label>
-            Receipt reference
-            <input value={reference} onChange={(event) => setReference(event.target.value)} required />
-          </label>
-          <p className="hint">A deposit increases prepaid only. It does not raise a branch cap or create a second pool of money.</p>
-          <Button type="submit" disabled={!tenantId}>
-            Propose deposit
-          </Button>
-        </form>
+        <>
+          <div className="ui-form">
+            <label>
+              Main agent
+              {agents.length > 0 ? (
+                <select value={tenantId} onChange={(event) => setTenantId(event.target.value)} required>
+                  {agents.map((agent) => (
+                    <option key={agent.id} value={agent.id}>
+                      {agent.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input value="" placeholder="Name unavailable" readOnly />
+              )}
+            </label>
+          </div>
+          {figures ? (
+            <p className="hint">
+              Approved credit {money(figures.approvedCreditMinor)}. Prepaid {money(figures.prepaidMinor)}. Available{" "}
+              {money(figures.mainAvailableMinor)}.
+            </p>
+          ) : null}
+          <form className="ui-form" onSubmit={(event) => void saveCredit(event)}>
+            <label>
+              Approved credit limit in USD
+              <input value={credit} onChange={(event) => setCredit(event.target.value)} inputMode="decimal" required />
+            </label>
+            <p className="hint">This ceiling does not post a deposit or add prepaid money.</p>
+            <Button type="submit" disabled={!tenantId}>
+              Save credit limit
+            </Button>
+          </form>
+          <form className="ui-form" onSubmit={(event) => void recordDeposit(event)}>
+            <label>
+              Amount in USD
+              <input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" required />
+            </label>
+            <label>
+              Receipt reference
+              <input value={reference} onChange={(event) => setReference(event.target.value)} required />
+            </label>
+            <p className="hint">A deposit increases prepaid only. It does not raise a branch cap or create a second pool of money.</p>
+            <Button type="submit" disabled={!tenantId}>
+              Record deposit
+            </Button>
+          </form>
+        </>
       ) : (
-        <p>Prepaid deposits stay with platform finance.</p>
+        <p>Approved credit and prepaid deposits stay with platform finance.</p>
       )}
     </FormPage>
   );
