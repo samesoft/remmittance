@@ -43,7 +43,7 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/platform/settings/local-issuer` | WorkspaceLayout | Form. Receipt setup, not a receipt layout | Migrated |
 | `/platform/settings/sending-rules` | WorkspaceLayout | Form | A platform administrator chooses a country, with agent countries first, and the monthly action. The basis shown is verified sender residence |
 | `/platform/settings/transfer-purposes` | WorkspaceLayout | List | Migrated |
-| `/platform/settings/fees` | WorkspaceLayout | Form | Platform finance drafts a fee and a commission plan. A different finance user publishes each one. Allocation preview stays on this page |
+| `/platform/settings/fees` | WorkspaceLayout | Form | Platform finance uses Rates, Promotions, Discounts, Test, and Commission tabs. A different finance user publishes each draft. Allocation preview stays on the Commission tab |
 | `/agent` | WorkspaceLayout | Dashboard | Main-agent overview of available funding, completed sends, pending compliance, and branch capacity. Aggregates only |
 | `/agent/sub-agents` | WorkspaceLayout | List | Migrated |
 | `/agent/users` | WorkspaceLayout | List | A main-agent administrator sees staff in that tenant, including the username from the sign-in email, edits a name and role, and emails a password reset |

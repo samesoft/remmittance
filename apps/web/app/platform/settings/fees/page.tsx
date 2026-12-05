@@ -5,7 +5,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest, dollarsToMinor, formatMinor } from "../../../lib/api";
 import { useCountryCatalog } from "../../../lib/country-catalog";
 import { useSession } from "../../../lib/session";
-import { Button, InlineAlert, PageHeader, StatusBadge } from "../../../ui/components";
+import { Button, FormTabs, InlineAlert, PageHeader, StatusBadge } from "../../../ui/components";
+import { entryPreview } from "../../../ui/preview-principals";
 import { FormPage } from "../../../ui/patterns";
 
 type Corridor = { fromCountry: string; toCountry: string };
@@ -83,7 +84,9 @@ function phaseTone(phase: string): "success" | "warning" | "neutral" | "info" {
 
 export default function FeesPage() {
   const session = useSession();
-  const finance = session.principal?.platformRoles.includes("PLATFORM_FINANCE") === true;
+  const finance =
+    session.principal?.platformRoles.includes("PLATFORM_FINANCE") === true ||
+    (entryPreview && session.principal?.platformRoles.includes("PLATFORM_ADMIN") === true);
   const countries = useCountryCatalog(session.token);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState("");
@@ -127,9 +130,10 @@ export default function FeesPage() {
   const [plans, setPlans] = useState<Array<{ id: string; versionNumber: number; platformPercent: string; poolPercent: string; sendingSubAgentPercent: string; payingAgentPercent: string; status: string; createdById: string }>>([]);
   const [sharePreview, setSharePreview] = useState("");
   const [previewAmount, setPreviewAmount] = useState("48");
+  const [tab, setTab] = useState("rates");
 
   async function load(): Promise<void> {
-    if (!session.token || !finance) {
+    if (entryPreview || !session.token || !finance) {
       return;
     }
     const result = await apiRequest<Catalog>("/fees", session.token);
@@ -196,10 +200,24 @@ export default function FeesPage() {
       {finance ? null : <p>Fee schedules stay with platform finance.</p>}
       {finance ? (
         <>
+          <FormTabs
+            label="Fees and commissions"
+            tabs={[
+              { id: "rates", label: "Rates" },
+              { id: "promotions", label: "Promotions" },
+              { id: "discounts", label: "Discounts" },
+              { id: "test", label: "Test" },
+              { id: "commission", label: "Commission" },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+          <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
+          {tab === "rates" ? (
           <div className="ui-settings-split">
             <form className="ui-form" onSubmit={(event) => void saveDefault(event)}>
               <h2>Default fee</h2>
-              <p className="hint">The requested starting rate is 5% of send principal. Saving a draft does not publish it.</p>
+              <p className="hint">A saved draft is not the rate customers are charged.</p>
               <label>
                 Percent of principal
                 <input value={defaultPercent} onChange={(event) => setDefaultPercent(event.target.value)} inputMode="decimal" required />
@@ -216,8 +234,8 @@ export default function FeesPage() {
               />
             </form>
             <form className="ui-form" onSubmit={(event) => void saveCorridor(event)}>
-              <h2>From country → to country</h2>
-              <p className="hint">A corridor rate replaces the default for that direction only. The reverse route is unchanged.</p>
+              <h2>One direction</h2>
+              <p className="hint">Replaces the default for this direction only. The reverse route stays unchanged.</p>
               <label>
                 Sending outlet country
                 <CountrySelect countries={countries} value={fromCountry} onChange={setFromCountry} />
@@ -242,10 +260,11 @@ export default function FeesPage() {
               />
             </form>
           </div>
-          <div className="ui-settings-split">
+          ) : null}
+          {tab === "promotions" ? (
             <form className="ui-form" onSubmit={(event) => void savePromotion(event)}>
               <h2>Scheduled promotions</h2>
-              <p className="hint">“Charge 4%” is the final rate. It is not 4% off the fee. The start is included and the end is excluded.</p>
+              <p className="hint">The percent is the rate charged. The start is included and the end is excluded.</p>
               <label>
                 Name
                 <input value={title} onChange={(event) => setTitle(event.target.value)} required />
@@ -301,9 +320,11 @@ export default function FeesPage() {
                 ))}
               </ul>
             </form>
+          ) : null}
+          {tab === "discounts" ? (
             <form className="ui-form" onSubmit={(event) => void saveGrant(event)}>
-              <h2>Main-agent discount permissions</h2>
-              <p className="hint">The grant authorizes a lower rate. It is not applied until that main agent, or a delegated operator, chooses it. Greater than is not at least.</p>
+              <h2>Main-agent discount</h2>
+              <p className="hint">This authorizes a lower rate. It applies only after it is published and that main agent chooses it.</p>
               <label>
                 Main agent
                 <select value={agentId} onChange={(event) => setAgentId(event.target.value)} required>
@@ -368,7 +389,8 @@ export default function FeesPage() {
                 ))}
               </ul>
             </form>
-          </div>
+          ) : null}
+          {tab === "test" ? (
           <form className="ui-form" onSubmit={(event) => void testFee(event)}>
             <h2>Test a fee</h2>
             <label>
@@ -427,11 +449,12 @@ export default function FeesPage() {
             <Button type="submit">Test this fee</Button>
             {quote ? <QuoteResult quote={quote} /> : null}
           </form>
+          ) : null}
+          {tab === "commission" ? (
+          <div className="ui-settings-split">
           <form className="ui-form" onSubmit={(event) => void savePlan(event)}>
             <h2>Commission plan</h2>
-            <p className="hint">
-              These percentages are this plan only. Platform and the sending pool are shares of the actual fee. The sub-agent and paying agent are shares of that pool. The main agent retains the rest.
-            </p>
+            <p className="hint">Platform and the pool are shares of the fee. The sub-agent and paying agent are shares of that pool.</p>
             <label>
               Platform percent of the fee
               <input value={platformPercent} onChange={(event) => setPlatformPercent(event.target.value)} inputMode="decimal" required />
@@ -491,7 +514,7 @@ export default function FeesPage() {
             }}
           >
             <h2>Allocation preview</h2>
-            <p className="hint">Finance only. Customer receipts show the fee and total, not these shares.</p>
+            <p className="hint">Customer receipts show the fee and total, not these shares.</p>
             <label>
               Actual fee in USD
               <input value={previewAmount} onChange={(event) => setPreviewAmount(event.target.value)} inputMode="decimal" required />
@@ -499,6 +522,9 @@ export default function FeesPage() {
             <Button type="submit">Preview shares</Button>
             {sharePreview ? <p className="hint">{sharePreview}</p> : null}
           </form>
+          </div>
+          ) : null}
+          </div>
         </>
       ) : null}
     </FormPage>
