@@ -194,6 +194,7 @@ export type CustomerFormRepository = {
   startIntake(input: {
     actorUserId: string;
     membershipId: string;
+    intakeRole?: "SENDER" | "RECEIVER";
     capture?: "device" | "whatsapp";
     whatsappE164?: string | null;
     consent?: boolean;
@@ -602,7 +603,11 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
       if (resolved.status !== "ok") {
         return { status: "conflict", reason: resolved.reason };
       }
+      const intakeRole = input.intakeRole === "RECEIVER" ? "RECEIVER" : "SENDER";
       const whatsapp = input.capture === "whatsapp";
+      if (intakeRole === "RECEIVER" && whatsapp) {
+        return { status: "invalid", reason: "invalid", field: "capture" };
+      }
       if (whatsapp && input.consent !== true) {
         return { status: "invalid", reason: "consent_required", field: "consent" };
       }
@@ -637,7 +642,7 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
           mainAgentId: serving.mainAgentId,
           subAgentId: serving.subAgentId,
           membershipId: serving.id,
-          intakeRole: "SENDER",
+          intakeRole,
           residenceCountry,
           residenceRegion,
           outletCountry: serving.outletCountry,
@@ -801,7 +806,9 @@ export async function writeIntake(
         if (missing) {
           return { status: "invalid", reason: "field_required", field: missing };
         }
-        const requiredDocuments = session.formVersion.documents.filter((document) => document.requirement === "REQUIRED");
+        const requiredDocuments = session.intakeRole === "RECEIVER"
+          ? []
+          : session.formVersion.documents.filter((document) => document.requirement === "REQUIRED");
         if (requiredDocuments.length > 0) {
           const captures = await tx.intakeDocumentCapture.findMany({ where: { intakeSessionId: session.id } });
           const acceptable = new Set(["ACCEPTED", "UNSUPPORTED", "FAILED"]);

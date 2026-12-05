@@ -208,6 +208,7 @@ export function registerCustomerFormRoutes(app: FastifyInstance, options: Custom
     const result = await options.forms.startIntake({
       actorUserId: caller.appUserId,
       membershipId,
+      intakeRole: body.data.intakeRole,
       capture: body.data.capture,
       whatsappE164: body.data.whatsappE164 ?? null,
       consent: body.data.consent,

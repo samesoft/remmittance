@@ -87,6 +87,7 @@ export default function DeskIntakePage() {
     return callingCountries().filter((country) => allowed.has(country.code));
   }, [countries]);
   const [slot, setSlot] = useState<"sender" | "receiver" | "">("");
+  const [slotReady, setSlotReady] = useState(false);
   const [receiverPlace, setReceiverPlace] = useState<{ country: string; city: string } | null>(null);
   const [membershipId, setMembershipId] = useState("");
   const [method, setMethod] = useState<"manual" | "scan" | "whatsapp">("manual");
@@ -177,6 +178,7 @@ export default function DeskIntakePage() {
       writeCounterTransfer({ ...stored, pendingSlot: requested });
     }
     setMembershipId(readMembershipId());
+    setSlotReady(true);
     return subscribeMembership(() => {
       resetEntry();
       setPreview(null);
@@ -255,6 +257,7 @@ export default function DeskIntakePage() {
         whatsappE164: phone,
         consent: capture === "whatsapp" ? consent : undefined,
         residenceCountry,
+        intakeRole: slot === "receiver" ? "RECEIVER" : "SENDER",
         ...(slot === "receiver" && receiverPlace
           ? { residenceRegion: receiverPlace.city || null }
           : {}),
@@ -563,12 +566,14 @@ export default function DeskIntakePage() {
               ))}
             </select>
           </label>
-          <div className="choice-row">
-            <button type="button" aria-pressed={method === "manual"} onClick={() => setMethod("manual")}>Enter manually</button>
-            <button type="button" className="secondary" aria-pressed={method === "scan"} onClick={() => setMethod("scan")}>Scan document</button>
-            <button type="button" className="secondary" aria-pressed={method === "whatsapp"} onClick={() => setMethod("whatsapp")}>Send WhatsApp link</button>
-          </div>
-          {method === "scan" && intakeId ? (
+          {slotReady && slot !== "receiver" ? (
+            <div className="choice-row">
+              <button type="button" aria-pressed={method === "manual"} onClick={() => setMethod("manual")}>Enter manually</button>
+              <button type="button" className="secondary" aria-pressed={method === "scan"} onClick={() => setMethod("scan")}>Scan document</button>
+              <button type="button" className="secondary" aria-pressed={method === "whatsapp"} onClick={() => setMethod("whatsapp")}>Send WhatsApp link</button>
+            </div>
+          ) : null}
+          {slot !== "receiver" && method === "scan" && intakeId ? (
             <DocumentCapture
               operatorToken={session.token}
               membershipId={readMembershipId()}
@@ -591,7 +596,7 @@ export default function DeskIntakePage() {
               }}
             />
           ) : null}
-          {method === "scan" && !intakeId ? (
+          {slot !== "receiver" && method === "scan" && !intakeId ? (
             <button type="button" onClick={() => void ensureSession("device")}>Prepare scan</button>
           ) : null}
           {suggestions.length > 0 ? (
@@ -605,7 +610,7 @@ export default function DeskIntakePage() {
               ))}
             </div>
           ) : null}
-          {method !== "whatsapp" ? (
+          {slot === "receiver" || method !== "whatsapp" ? (
             <form
               className="intake-form"
               onSubmit={(event) => {
@@ -638,7 +643,7 @@ export default function DeskIntakePage() {
                   onAnswer={(next) => setAnswers({ ...answers, [field.fieldKey]: next })}
                 />
               ))}
-              {requiredEvidence.length > 0 ? (
+              {slot !== "receiver" && requiredEvidence.length > 0 ? (
                 <p className="intake-span">
                   Outstanding evidence: {requiredEvidence.map((document) => documentLabels[document.documentType] ?? document.documentType).join(", ")}.
                   You can save progress. The customer is not verified until this evidence is captured.
