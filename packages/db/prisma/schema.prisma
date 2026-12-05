@@ -448,6 +448,7 @@ model Membership {
   verificationSessions CustomerVerificationSession[]
   intakeSessions       CustomerIntakeSession[]
   completedSendFacts CompletedSendFact[]
+  operatorCustomerAccess OperatorCustomerAccess[]
 
   @@unique([id, mainAgentId, subAgentId])
   @@unique([mainAgentId, subAgentId, appUserId, role])
@@ -530,10 +531,25 @@ model Customer {
   verificationSessions CustomerVerificationSession[]
   intakeSessions    CustomerIntakeSession[]
   sendingLimits     CustomerSendingLimit[]
+  operatorAccess    OperatorCustomerAccess[]
 
   @@unique([id, mainAgentId])
   @@unique([mainAgentId, customerReference])
   @@map("customers")
+  @@schema("app")
+}
+
+model OperatorCustomerAccess {
+  membershipId String   @map("membership_id") @db.Uuid
+  customerId   String   @map("customer_id") @db.Uuid
+  mainAgentId  String   @map("main_agent_id") @db.Uuid
+  openedAt     DateTime @default(now()) @map("opened_at") @db.Timestamptz(6)
+
+  membership Membership @relation(fields: [membershipId], references: [id])
+  customer   Customer   @relation(fields: [customerId, mainAgentId], references: [id, mainAgentId])
+
+  @@id([membershipId, customerId])
+  @@map("operator_customer_access")
   @@schema("app")
 }
 

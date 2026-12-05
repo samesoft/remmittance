@@ -60,16 +60,16 @@ Company setup and the main-agent registration wizard are `PLATFORM_ADMIN` only. 
 | Start a customer verification session | No | No | No | Yes, without listing the tenant directory | No |
 | Approve a session with the fake verifier | No | No | No | Only outside production, and only when `CUSTOMER_VERIFIER=fake` | No |
 | Add, verify, switch, end, or reassign a mobile number | No | No | No | Yes, for a customer this operator is serving | No |
-| Read a customer profile | No | No | No | Only after an approved session or a handled transfer for that person | No |
-| Upload a customer document | No | No | No | Yes, for a customer this operator is serving. The grant lasts two minutes and one object key | No |
-| Read masked document metadata | No | No | No | Yes, for a customer this operator is serving. The number is masked | Yes, for a customer in the reviewer's tenant. The response adds byte size and content type |
+| Read a customer profile | No | No | No | Yes, after an approved session, a handled transfer, or after this operator enters that customer's current mobile | No |
+| Upload a customer document | No | No | No | Only after an approved session or a handled transfer for that person. Entering the mobile does not open documents. The grant lasts two minutes and one object key | No |
+| Read masked document metadata | No | No | No | Only after an approved session or a handled transfer for that person. The number is masked | Yes, for a customer in the reviewer's tenant. The response adds byte size and content type |
 | Read a customer file | No | No | No | No | Yes, for a clean final file in the reviewer's tenant that has not been rejected. Each request is checked again |
 | Review a customer document | No | No | No | No | Yes, after the file is clean and in the final bucket |
-| Replace a customer document | No | No | No | Yes, for a customer this operator is serving. The previous version stays | No |
+| Replace a customer document | No | No | No | Only after an approved session or a handled transfer for that person. The previous version stays | No |
 | Draft, review, or read a transfer draft | No | No | No | Yes, for a sender this operator is serving. A draft is not transfer history | No |
 | Commit, submit, or dispatch a transfer | No | No | No | Yes, the operator who owns that draft and its hold | No |
-| Open a payout screen | No | No | No | Yes, for a receiver this operator is serving. Opening it does not record participation | No |
-| Perform the receiving payout | No | No | No | Yes, for a receiver this operator is serving. This records `PAYOUT` participation | No |
+| Open a payout screen | No | No | No | Only after an approved session or a handled transfer for that receiver. Opening it does not record participation | No |
+| Perform the receiving payout | No | No | No | Only after an approved session or a handled transfer for that receiver. This records `PAYOUT` participation | No |
 | Read the reconciliation queue | Yes, unresolved submissions only | No | No | Only transfers this operator sent that are still unresolved | No |
 | Read book reconciliation and monitoring signals | Yes. The result has no customer names or document numbers | No | No | No | No |
 | Read the adjustment list | Yes. Every adjustment, not one main agent | No | No | No | No |
@@ -77,7 +77,7 @@ Company setup and the main-agent registration wizard are `PLATFORM_ADMIN` only. 
 | Approve a manual adjustment | Yes, and only when a different platform-finance user proposed it | No | No | No | No |
 | Reject a manual adjustment | Yes | No | No | No | No |
 | Read that customer's transfer history, totals, search, export, or receipt | No | No | No | Only the transfers this operator handled for that person | No |
-| Look up a sender by the current mobile or customer reference and list that sender's receivers | No | No | No | Only a customer this operator is already serving. The receiver list is limited to people on transfers this operator sent for that sender, including when the list endpoint is called directly | No |
+| Look up a sender by the current mobile or customer reference and list that sender's receivers | No | No | No | Entering the current mobile opens that customer in this main agent. A customer reference opens only a customer this operator is already serving. The receiver list stays limited to people on transfers this operator sent for that sender, including when the list endpoint is called directly | No |
 | Claim a transfer by inserting a participation | No | No | No | No | No |
 | Read the main-agent dashboard report | No | Yes, `dashboard.main_agent_report` for the selected membership only | No | No | No |
 | Read the branch team dashboard report | No | No | Yes, `dashboard.branch_team_report` for the selected branch only | No | No |

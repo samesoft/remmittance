@@ -437,6 +437,9 @@ export function createCustomers(prisma: PrismaClient): CustomerRepository {
       if (!owner) {
         return { status: "not_found" };
       }
+      if (mobile) {
+        await rememberMobileAccess(prisma, input.membershipId, input.mainAgentId, owner.id);
+      }
       const served = await canServe(prisma, input.membershipId, input.mainAgentId, owner.id);
       if (!served) {
         return { status: "not_found" };
@@ -816,9 +819,28 @@ async function canServe(
           (p.side = 'SEND' AND r.sender_customer_id = ${customerId}::uuid)
           OR (p.side = 'PAYOUT' AND r.receiver_customer_id = ${customerId}::uuid)
         )
+      UNION ALL
+      SELECT 1
+      FROM app.operator_customer_access a
+      WHERE a.membership_id = ${membershipId}::uuid
+        AND a.main_agent_id = ${mainAgentId}::uuid
+        AND a.customer_id = ${customerId}::uuid
     ) AS served
   `;
   return rows[0]?.served === true;
+}
+
+async function rememberMobileAccess(
+  prisma: PrismaClient,
+  membershipId: string,
+  mainAgentId: string,
+  customerId: string,
+): Promise<void> {
+  await prisma.$executeRaw`
+    INSERT INTO app.operator_customer_access (membership_id, customer_id, main_agent_id)
+    VALUES (${membershipId}::uuid, ${customerId}::uuid, ${mainAgentId}::uuid)
+    ON CONFLICT (membership_id, customer_id) DO NOTHING
+  `;
 }
 
 async function lockOpenAssignment(
