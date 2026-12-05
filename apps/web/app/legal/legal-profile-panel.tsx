@@ -329,7 +329,16 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
               ))}
             </select>
           ) : (
-            <input aria-required="true" value={draft.countryCode ?? ""} maxLength={2} onChange={(event) => setSetup({ ...setup, draft: { ...draft, countryCode: event.target.value.toUpperCase() } })} />
+            <select
+              aria-required="true"
+              value={draft.countryCode ?? ""}
+              onChange={(event) => setSetup({ ...setup, draft: { ...draft, countryCode: event.target.value } })}
+            >
+              <option value="">Not set</option>
+              {countries.map((option) => (
+                <option key={option.code} value={option.code}>{option.name}</option>
+              ))}
+            </select>
           )}
         </label>
         {kind === "main" ? (

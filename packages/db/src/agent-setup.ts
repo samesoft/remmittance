@@ -161,22 +161,100 @@ function isoCountry(value: string | null | undefined): string | null {
   return /^[A-Z]{2}$/.test(code) ? code : null;
 }
 
-async function readOperatingCountry(prisma: PrismaClient, mainAgentId: string): Promise<string | null> {
-  const rows = await prisma.$queryRaw<Array<{ operating_country: string | null }>>(Prisma.sql`
-    SELECT btrim(operating_country) AS operating_country
-    FROM app.main_agents
-    WHERE id = ${mainAgentId}::uuid
-  `);
-  return isoCountry(rows[0]?.operating_country);
+type OverviewSeed = {
+  legalName: string | null;
+  tradingName: string | null;
+  outletName: string | null;
+  email: string | null;
+  phone: string | null;
+  addressLine1: string | null;
+  addressLine2: string | null;
+  locality: string | null;
+  region: string | null;
+  postalCode: string | null;
+  countryCode: string | null;
+  operatingCountry: string | null;
+};
+
+function prefer(saved: string | null | undefined, overview: string | null | undefined): string | null {
+  return blank(saved) ?? blank(overview);
 }
 
-async function readMainCountry(prisma: PrismaClient, mainAgentId: string): Promise<string | null> {
-  const rows = await prisma.$queryRaw<Array<{ country_code: string | null }>>(Prisma.sql`
-    SELECT btrim(country_code) AS country_code
+async function readMainOverview(prisma: PrismaClient, mainAgentId: string): Promise<OverviewSeed | null> {
+  const rows = await prisma.$queryRaw<Array<{
+    legal_name: string | null;
+    trading_name: string | null;
+    email: string | null;
+    phone: string | null;
+    address_line1: string | null;
+    address_line2: string | null;
+    locality: string | null;
+    region: string | null;
+    postal_code: string | null;
+    country_code: string | null;
+    operating_country: string | null;
+  }>>(Prisma.sql`
+    SELECT legal_name, trading_name, email, phone, address_line1, address_line2, locality, region, postal_code,
+           btrim(country_code) AS country_code, btrim(operating_country) AS operating_country
     FROM app.main_agents
     WHERE id = ${mainAgentId}::uuid
   `);
-  return isoCountry(rows[0]?.country_code);
+  const row = rows[0];
+  if (!row) {
+    return null;
+  }
+  return {
+    legalName: blank(row.legal_name),
+    tradingName: blank(row.trading_name),
+    outletName: null,
+    email: blank(row.email),
+    phone: blank(row.phone),
+    addressLine1: blank(row.address_line1),
+    addressLine2: blank(row.address_line2),
+    locality: blank(row.locality),
+    region: blank(row.region),
+    postalCode: blank(row.postal_code),
+    countryCode: isoCountry(row.country_code),
+    operatingCountry: isoCountry(row.operating_country),
+  };
+}
+
+async function readBranchOverview(prisma: PrismaClient, subAgentId: string): Promise<OverviewSeed | null> {
+  const rows = await prisma.$queryRaw<Array<{
+    name: string | null;
+    legal_name: string | null;
+    email: string | null;
+    phone: string | null;
+    address_line1: string | null;
+    address_line2: string | null;
+    locality: string | null;
+    region: string | null;
+    postal_code: string | null;
+    country_code: string | null;
+  }>>(Prisma.sql`
+    SELECT name, legal_name, email, phone, address_line1, address_line2, locality, region, postal_code,
+           btrim(country_code) AS country_code
+    FROM app.sub_agents
+    WHERE id = ${subAgentId}::uuid
+  `);
+  const row = rows[0];
+  if (!row) {
+    return null;
+  }
+  return {
+    legalName: blank(row.legal_name),
+    tradingName: null,
+    outletName: blank(row.name),
+    email: blank(row.email),
+    phone: blank(row.phone),
+    addressLine1: blank(row.address_line1),
+    addressLine2: blank(row.address_line2),
+    locality: blank(row.locality),
+    region: blank(row.region),
+    postalCode: blank(row.postal_code),
+    countryCode: isoCountry(row.country_code),
+    operatingCountry: null,
+  };
 }
 
 function blank(value: string | null | undefined): string | null {
@@ -333,30 +411,31 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
     subAgentId: string | null,
     rights: Access,
   ): Promise<AgentSetupView> {
-    const [legalCase, operatingCountry, mainCountry, registrationRows, documentRows, receiptRows] = await Promise.all([
+    const [legalCase, overview, registrationRows, documentRows, receiptRows] = await Promise.all([
       loadCase(mainAgentId, subAgentId),
-      readOperatingCountry(prisma, mainAgentId),
-      subAgentId ? readMainCountry(prisma, mainAgentId) : Promise.resolve(null),
+      readMainOverview(prisma, mainAgentId),
       registrations(mainAgentId, subAgentId),
       documents(mainAgentId, subAgentId),
       prisma.$queryRaw<Array<{ name: string | null }>>(Prisma.sql`
         SELECT app.agent_receipt_business_name(${mainAgentId}::uuid, ${subAgentId}::uuid) AS name
       `),
     ]);
+    const profile = subAgentId ? null : overview;
+    const inheritedCountry = subAgentId ? overview?.countryCode ?? null : null;
     const draft: SetupDraft = {
-      legalName: legalCase?.legalName ?? null,
-      tradingName: legalCase?.tradingName ?? null,
+      legalName: prefer(legalCase?.legalName, profile?.legalName),
+      tradingName: prefer(legalCase?.tradingName, profile?.tradingName),
       outletName: legalCase?.outletName ?? null,
       legalRelationship: legalCase?.legalRelationship ?? null,
-      email: legalCase?.email ?? null,
-      phone: legalCase?.phone ?? null,
-      addressLine1: legalCase?.addressLine1 ?? null,
-      addressLine2: legalCase?.addressLine2 ?? null,
-      locality: legalCase?.locality ?? null,
-      region: legalCase?.region ?? null,
-      postalCode: legalCase?.postalCode ?? null,
-      countryCode: (subAgentId ? mainCountry : null) ?? legalCase?.countryCode ?? null,
-      operatingCountry,
+      email: prefer(legalCase?.email, profile?.email),
+      phone: prefer(legalCase?.phone, profile?.phone),
+      addressLine1: prefer(legalCase?.addressLine1, profile?.addressLine1),
+      addressLine2: prefer(legalCase?.addressLine2, profile?.addressLine2),
+      locality: prefer(legalCase?.locality, profile?.locality),
+      region: prefer(legalCase?.region, profile?.region),
+      postalCode: prefer(legalCase?.postalCode, profile?.postalCode),
+      countryCode: inheritedCountry ?? prefer(legalCase?.countryCode, profile?.countryCode),
+      operatingCountry: overview?.operatingCountry ?? profile?.countryCode ?? null,
     };
     const stored = legalCase?.status ?? "SETUP_REQUIRED";
     const matched = await ruleFor(draft, subAgentId);
@@ -402,7 +481,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       canEdit: rights.editor && stored !== "PENDING_REVIEW",
       canReview: rights.reviewer && stored === "PENDING_REVIEW" && legalCase?.submitted_by !== actorUserId,
       ownSubmission: legalCase?.submitted_by === actorUserId,
-      countryFromMainAgent: Boolean(subAgentId && mainCountry),
+      countryFromMainAgent: Boolean(subAgentId && inheritedCountry),
       receiptName: receiptRows[0]?.name ?? null,
       approvedLegalName: legalCase?.approved_legal_name ?? null,
       draft,
@@ -499,20 +578,21 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       return { status: "not_found" };
     }
     const legalCase = legalRows[0] ?? null;
+    const branch = await readBranchOverview(prisma, subAgentId);
     const parentCountry = isoCountry(countryRows[0]?.country_code);
     const draft: SetupDraft = {
-      legalName: legalCase?.legalName ?? null,
+      legalName: prefer(legalCase?.legalName, branch?.legalName),
       tradingName: legalCase?.tradingName ?? null,
-      outletName: legalCase?.outletName ?? null,
+      outletName: prefer(legalCase?.outletName, branch?.outletName),
       legalRelationship: legalCase?.legalRelationship ?? null,
-      email: legalCase?.email ?? null,
-      phone: legalCase?.phone ?? null,
-      addressLine1: legalCase?.addressLine1 ?? null,
-      addressLine2: legalCase?.addressLine2 ?? null,
-      locality: legalCase?.locality ?? null,
-      region: legalCase?.region ?? null,
-      postalCode: legalCase?.postalCode ?? null,
-      countryCode: parentCountry ?? legalCase?.countryCode ?? null,
+      email: prefer(legalCase?.email, branch?.email),
+      phone: prefer(legalCase?.phone, branch?.phone),
+      addressLine1: prefer(legalCase?.addressLine1, branch?.addressLine1),
+      addressLine2: prefer(legalCase?.addressLine2, branch?.addressLine2),
+      locality: prefer(legalCase?.locality, branch?.locality),
+      region: prefer(legalCase?.region, branch?.region),
+      postalCode: prefer(legalCase?.postalCode, branch?.postalCode),
+      countryCode: parentCountry ?? prefer(legalCase?.countryCode, branch?.countryCode),
       operatingCountry: isoCountry(countryRows[0]?.operating_country),
     };
     const stored = legalCase?.status ?? "SETUP_REQUIRED";
@@ -616,7 +696,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       if (existing?.status === "PENDING_REVIEW") {
         return { status: "conflict", reason: "pending_review" };
       }
-      const inherited = subAgentId ? await readMainCountry(prisma, input.mainAgentId) : null;
+      const inherited = subAgentId ? (await readMainOverview(prisma, input.mainAgentId))?.countryCode ?? null : null;
       const country = inherited ?? blank(input.countryCode)?.toUpperCase() ?? null;
       const relationship = subAgentId ? input.legalRelationship : null;
       const legalName = relationship === "BRANCH_OF_MAIN_AGENT" ? null : blank(input.legalName);

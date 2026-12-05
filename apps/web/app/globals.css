@@ -1548,9 +1548,12 @@ form.ui-form.customer-edit select {
   font-size: 0.85rem;
 }
 
-.legal-profile form.ui-form input,
+.legal-profile form.ui-form input:not([type="file"]),
 .legal-profile form.ui-form select {
+  align-self: start;
+  height: 36px;
   min-height: 36px;
+  max-height: 36px;
   max-width: none;
 }
 
@@ -2577,6 +2580,7 @@ main.workspace-main:has(.agent-directory) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 20rem));
   gap: 8px 16px;
+  align-items: start;
 }
 
 .agent-edit .ui-field,
@@ -2606,7 +2610,10 @@ main.workspace-main:has(.agent-directory) {
 
 .agent-edit .ui-field input,
 .agent-edit .ui-field select {
+  align-self: start;
+  height: 36px;
   min-height: 36px;
+  max-height: 36px;
 }
 
 @media (max-width: 800px) {
