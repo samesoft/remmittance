@@ -38,7 +38,7 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
 
   function sendWrite(
     reply: { code: (status: number) => { send: (body: unknown) => unknown } },
-    result: { status: string; value?: unknown },
+    result: { status: string; value?: unknown; reason?: string },
     successCode: number,
   ): void {
     if (result.status === "ok") {
@@ -54,15 +54,17 @@ export function registerAccessRoutes(app: FastifyInstance, options: AccessRouteO
             ? 400
             : 403;
     const error =
-      result.status === "inactive"
-        ? "inactive"
-        : result.status === "not_found"
-          ? "not_found"
-          : result.status === "conflict"
-            ? "conflict"
-            : result.status === "invalid"
-              ? "invalid_request"
-              : "forbidden";
+      result.reason === "over_allocation"
+        ? "over_allocation"
+        : result.status === "inactive"
+          ? "inactive"
+          : result.status === "not_found"
+            ? "not_found"
+            : result.status === "conflict"
+              ? "conflict"
+              : result.status === "invalid"
+                ? "invalid_request"
+                : "forbidden";
     reply.code(status).send({ error });
   }
 

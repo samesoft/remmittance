@@ -97,7 +97,7 @@ type OperatorItem = {
 };
 
 const capacityNote =
-  "Available to send is shared spending capacity for the total debit, including fees. A branch cap is a ceiling on that shared funding and does not set money aside. Submission checks funding and compliance again.";
+  "Available to send is the room left in the credit the main agent gave this branch. The amount due includes the fee. Submission checks funding and compliance again.";
 
 const completedSendsDefinition =
   "Completed sends count the principal after payout. Fees are not included, and a reversal does not reduce this total.";

@@ -64,8 +64,11 @@ export function errorText(error: unknown): string {
   return parts.join("\n");
 }
 
-export function mapFinanceError(error: unknown): { status: FinanceStatus } | undefined {
+export function mapFinanceError(error: unknown): { status: FinanceStatus; reason?: string } | undefined {
   const text = errorText(error);
+  if (/over_allocation/.test(text)) {
+    return { status: "conflict", reason: "over_allocation" };
+  }
   if (/42501|insufficient_privilege|\bforbidden\b/.test(text)) {
     return { status: "forbidden" };
   }

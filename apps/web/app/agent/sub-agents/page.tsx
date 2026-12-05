@@ -189,7 +189,7 @@ export default function SubAgentsPage() {
         {phase === "ready" && branches.length === 0 ? (
           <EmptyState
             title="No branches yet"
-            description="A sub-agent is a branch under this main agent. Its cap does not create a separate balance."
+            description="A sub-agent is a branch under this main agent. Give each branch part of the credit this main agent was given. Those shares together cannot exceed that credit, and a share does not create a separate balance."
           />
         ) : null}
         {phase === "ready" && branches.length > 0 && filtered.length === 0 ? (

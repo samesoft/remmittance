@@ -21,7 +21,7 @@ These figures are computed. They are not stored as editable columns.
 | Operator usage | The same captured spend, limited to that operator's holds, minus allocations attributed to those holds |
 | Operator headroom | Operator cap − operator usage − that operator's active holds |
 
-A missing operator cap means the operator has no extra ceiling. The branch cap and the main-agent funding still apply. An operator cap of zero means that operator cannot spend. A missing branch cap means the branch is not configured and cannot spend. A branch cap of zero is an intentional ceiling of zero.
+A missing operator cap means the operator has no extra ceiling. The branch cap and the main-agent funding still apply. An operator cap of zero means that operator cannot spend. A missing branch cap means the branch is not configured and cannot spend. A branch cap of zero is an intentional ceiling of zero. The branch caps together cannot exceed prepaid plus approved credit. Sending 100 at 5% has an amount due of 105, and that total is what the branch limit and the main-agent funding must cover.
 
 The branch and the operator record one spend. Capture does not post a second debit for the branch or the operator.
 
@@ -33,7 +33,7 @@ Approved credit is a policy ceiling. A top-up increases prepaid only. It does no
 | --- | --- | --- |
 | Top up prepaid | Platform finance | The tenant is inactive, or the caller is anyone else |
 | Set approved credit | Platform finance | The tenant is inactive, the caller is anyone else, or the new ceiling is below drawn credit or would leave active holds uncovered |
-| Set a branch cap | Main admin of that tenant | The tenant or branch is inactive, the caller is anyone else, the new cap is below that branch's usage plus active holds, or it is below an operator cap already set in the branch |
+| Set a branch cap | Main admin of that tenant | The tenant or branch is inactive, the caller is anyone else, the new cap is below that branch's usage plus active holds, it is below an operator cap already set in the branch, or the branch caps together would exceed prepaid plus approved credit |
 | Set an operator cap | Branch admin of that branch | The tenant, branch, or operator membership is inactive, the membership is not an operator, the caller is anyone else, the cap exceeds the branch cap, or the new cap is below that operator's usage plus active holds |
 | Reserve | The active operator who is sending | Funding, branch headroom, or operator headroom cannot cover the full debit, including the fee |
 | Capture | The operator who reserved | The hold is not open, or prepaid plus remaining credit cannot cover it |

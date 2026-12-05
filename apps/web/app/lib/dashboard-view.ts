@@ -114,7 +114,7 @@ export function mainAgentNotices(input: {
   } else if (input.missingBranchCap) {
     notices.push({
       id: "dash-notice-caps",
-      message: "Branches without a spending cap show an em dash for available to send and assigned cap. A cap limits use of the shared funding and does not set money aside.",
+      message: "Branches without a spending limit show an em dash for available to send. The main agent gives each branch a share of its credit, and the shares together cannot exceed that credit.",
       href: "/agent/sub-agents",
       hrefLabel: "Sub-agents",
     });

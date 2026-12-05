@@ -687,7 +687,7 @@ export default function NewTransferPage() {
       <div className="send-capacity">
         <span>Available to send</span>
         <strong>{capacity ? capacityText(capacity, capacityCurrency, capacityExponent) : capacityNote || "Loading"}</strong>
-        {capacity ? <span className="send-note">{limitingReasonLabel(capacity.limitingReason)}. This is shared funding for the total debit, including fees. A branch cap does not set money aside.</span> : null}
+        {capacity ? <span className="send-note">{limitingReasonLabel(capacity.limitingReason)}. This is the room left in the credit the main agent gave this branch. The amount due is the send amount plus the fee.</span> : null}
       </div>
 
       {creditOpen ? (
@@ -1013,8 +1013,8 @@ export default function NewTransferPage() {
               {minor ? <p className="send-note">Send amount {formatMinorUnits(minor, exponent, currencyCode)}</p> : null}
               {quoteMatches && deskQuote?.available ? (
                 <p className="send-note">
-                  Fee {deskQuote.chargedPercent}% · {formatMinorUnits(deskQuote.feeMinor, exponent, currencyCode)} · Total to collect{" "}
-                  {formatMinorUnits(deskQuote.totalMinor, exponent, currencyCode)}
+                  Amount due {formatMinorUnits(deskQuote.totalMinor, exponent, currencyCode)}
+                  {" · "}Fee {deskQuote.chargedPercent}% ({formatMinorUnits(deskQuote.feeMinor, exponent, currencyCode)})
                 </p>
               ) : null}
               {deskQuote?.available && deskQuote.offer ? (

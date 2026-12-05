@@ -8,6 +8,8 @@ export type FundingFigures = {
   drawnMinor: string;
   openHoldsMinor: string;
   mainAvailableMinor: string;
+  givenMinor: string;
+  assignedCapsMinor: string;
   branchCapMinor: string | null;
   branchUsageMinor: string | null;
   branchHoldsMinor: string | null;
@@ -63,6 +65,8 @@ type SnapshotRow = {
   drawnMinor?: string;
   openHoldsMinor?: string;
   mainAvailableMinor?: string;
+  givenMinor?: string;
+  assignedCapsMinor?: string;
   branchCapMinor?: string | null;
   branchUsageMinor?: string | null;
   branchHoldsMinor?: string | null;
@@ -223,6 +227,8 @@ function figuresFrom(snapshot: SnapshotRow): FundingFigures {
     drawnMinor: snapshot.drawnMinor ?? "0",
     openHoldsMinor: snapshot.openHoldsMinor ?? "0",
     mainAvailableMinor: snapshot.mainAvailableMinor ?? "0",
+    givenMinor: snapshot.givenMinor ?? "0",
+    assignedCapsMinor: snapshot.assignedCapsMinor ?? "0",
     branchCapMinor,
     branchUsageMinor: textOrNull(snapshot.branchUsageMinor),
     branchHoldsMinor: textOrNull(snapshot.branchHoldsMinor),

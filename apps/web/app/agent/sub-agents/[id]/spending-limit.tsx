@@ -12,6 +12,10 @@ type Figures = {
   branchHeadroomMinor: string | null;
   branchCapConfigured: boolean;
   mainAvailableMinor: string;
+  approvedCreditMinor: string;
+  prepaidMinor: string;
+  givenMinor: string;
+  assignedCapsMinor: string;
 };
 
 export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId: string }) {
@@ -56,7 +60,11 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
       body: JSON.stringify({ amountMinor, currencyCode: "USD" }),
     });
     if (!result.ok) {
-      setError(result.error);
+      setError(
+        result.error === "over_allocation"
+          ? "That limit would assign more than the main agent's prepaid balance plus approved credit."
+          : result.error,
+      );
       return;
     }
     setAmount("");
@@ -67,7 +75,7 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
     <section>
       <h2>Spending limit</h2>
       <p>
-        This cap lets the branch use the main agent's pool. It does not add money to that pool.
+        Give this branch part of the main agent's credit. The branch limits together cannot exceed the prepaid balance plus the approved credit. This does not add money.
       </p>
       {error ? <p className="error">{error}</p> : null}
       {figures ? (
@@ -88,6 +96,22 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
             <tr>
               <th>Remaining headroom</th>
               <td>{figures.branchCapConfigured ? money(figures.branchHeadroomMinor) : "Not configured"}</td>
+            </tr>
+            <tr>
+              <th>Approved credit</th>
+              <td>{money(figures.approvedCreditMinor)}</td>
+            </tr>
+            <tr>
+              <th>Prepaid</th>
+              <td>{money(figures.prepaidMinor)}</td>
+            </tr>
+            <tr>
+              <th>Assigned to branches</th>
+              <td>{money(figures.assignedCapsMinor)}</td>
+            </tr>
+            <tr>
+              <th>Left to assign</th>
+              <td>{money(String(Number(figures.givenMinor) - Number(figures.assignedCapsMinor)))}</td>
             </tr>
             <tr>
               <th>Main-agent funding available</th>

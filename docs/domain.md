@@ -8,7 +8,7 @@ A main agent is the tenant. It owns a prepaid balance and an approved credit fac
 
 ## 2. Sub-agent
 
-A sub-agent is a branch under exactly one main agent. Its cap limits how much of the main agent's funding that branch may use. The cap does not create money, reserve a private balance, or raise the main agent's prepaid balance or credit facility.
+A sub-agent is a branch under exactly one main agent. The main agent gives that branch a spending limit from the prepaid balance plus the approved credit. The limits together cannot exceed that amount. A limit does not create money, reserve a private balance, or raise the prepaid balance or credit facility. The branch can send only up to the limit it was given. The amount due is the send amount plus the fee, and that total is what the limit covers.
 
 ## 3. Operator
 
@@ -35,11 +35,11 @@ Customer documents are private. Permission to see a customer profile does not gr
 The first product slice uses:
 
 - one configured currency
-- shared, non-guaranteed caps
+- branch limits that together cannot exceed the funding the main agent was given
 - prepaid-first spending
 - a fake payout provider
 
-A shared, non-guaranteed cap is a ceiling on the main agent's funding. Two branches may each be allowed up to that funding. Neither cap sets money aside. A spend succeeds only when the main agent's remaining funding can cover it.
+A branch limit is a share of the main agent's prepaid balance plus approved credit. The shares together cannot exceed that funding. A share does not set money aside. A spend succeeds only when that branch still has room in its share and the main agent's remaining funding can cover the amount due, including the fee.
 
 Prepaid-first spending consumes the prepaid balance before it draws on the approved credit facility.
 
