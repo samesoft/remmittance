@@ -2412,11 +2412,19 @@ main.workspace-main:has(.send-flow) {
   max-width: none;
 }
 
-.send-columns {
+.send-columns,
+.send-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
   align-items: start;
+}
+
+.send-grid .send-span,
+.send-grid .actions,
+.send-grid .send-note,
+.send-grid .ui-alert {
+  grid-column: 1 / -1;
 }
 
 .send-capacity {
@@ -2434,7 +2442,8 @@ main.workspace-main:has(.send-flow) {
 }
 
 @media (max-width: 800px) {
-  .send-columns {
+  .send-columns,
+  .send-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

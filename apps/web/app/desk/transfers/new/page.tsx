@@ -155,10 +155,9 @@ export default function NewTransferPage() {
   const [capacityExponent, setCapacityExponent] = useState<number | null>(null);
   const [capacityNote, setCapacityNote] = useState("");
   const [receiverFirst, setReceiverFirst] = useState("");
+  const [receiverMiddle, setReceiverMiddle] = useState("");
   const [receiverLast, setReceiverLast] = useState("");
   const [receiverDigits, setReceiverDigits] = useState("");
-  const [employment, setEmployment] = useState("");
-  const [employer, setEmployer] = useState("");
   const receiverIntakeId = useRef("");
   const listGeneration = useRef(0);
   const quoteGeneration = useRef(0);
@@ -512,6 +511,8 @@ export default function NewTransferPage() {
   const reviewAllowed = canReviewTransfer(setup);
   const canSetFees = session.principal?.platformRoles.includes("PLATFORM_FINANCE") === true;
   const receiverPhone = mobileEntry(destinationCountry);
+  const creditAmount = capacity?.amountMinor != null && /^-?\d+$/.test(capacity.amountMinor) ? BigInt(capacity.amountMinor) : null;
+  const creditOpen = entryPreview || (capacity?.state === "available" && creditAmount !== null && creditAmount > 0n);
 
   async function ensureReceiverCustomer(): Promise<CounterParty | null> {
     const existing = usable(readCounterTransfer().receiver);
@@ -528,14 +529,6 @@ export default function NewTransferPage() {
     const lastName = receiverLast.trim();
     if (!firstName || !lastName) {
       setAmountError("Enter the receiver's first and last name.");
-      return null;
-    }
-    if (!employment) {
-      setAmountError("Employment status is required.");
-      return null;
-    }
-    if (employment === "employed" && employer.trim().length === 0) {
-      setAmountError("Place of work is required.");
       return null;
     }
     const phone = receiverPhone && receiverDigits ? composeE164(receiverPhone.callingCode, receiverDigits) : null;
@@ -568,17 +561,14 @@ export default function NewTransferPage() {
       intakeId = created.data.id;
       receiverIntakeId.current = intakeId;
     }
-    const answers: Record<string, string> = { employment_status: employment };
-    if (employment === "employed") {
-      answers.employer_name = employer.trim();
-    }
     const body = {
       firstName,
+      middleName: receiverMiddle.trim() || null,
       lastName,
       mobile: phone,
       residenceCountry: destinationCountry,
       residenceRegion: destinationCity,
-      answers,
+      answers: {},
       confirmNames: true,
     };
     const saved = await apiRequest(`/customer-intakes/${intakeId}`, token, {
@@ -700,6 +690,7 @@ export default function NewTransferPage() {
         {capacity ? <span className="send-note">{limitingReasonLabel(capacity.limitingReason)}. This is shared funding for the total debit, including fees. A branch cap does not set money aside.</span> : null}
       </div>
 
+      {creditOpen ? (
       <div className="send-columns">
       <div>
       {sender ? (
@@ -848,7 +839,7 @@ export default function NewTransferPage() {
           )}
           {currencyCode && exponent !== null ? (
             <form
-              className="send-search"
+              className="send-grid"
               onSubmit={async (event) => {
                 event.preventDefault();
                 setAmountError("");
@@ -961,16 +952,17 @@ export default function NewTransferPage() {
                 })();
               }}
             >
+              <PayoutPlaceFields
+                countries={catalogCountries}
+                country={destinationCountry}
+                city={destinationCity}
+                cities={destinationCityNames}
+                citiesReady={destinationCityCatalog.ready}
+                onCountry={chooseCountry}
+                onCity={chooseCity}
+              />
               {!receiver ? (
                 <>
-                  <label>
-                    First name
-                    <input value={receiverFirst} onChange={(event) => { receiverIntakeId.current = ""; setReceiverFirst(event.target.value); }} />
-                  </label>
-                  <label>
-                    Last name
-                    <input value={receiverLast} onChange={(event) => { receiverIntakeId.current = ""; setReceiverLast(event.target.value); }} />
-                  </label>
                   <label>
                     Mobile number
                     {receiverPhone ? (
@@ -992,34 +984,19 @@ export default function NewTransferPage() {
                     )}
                   </label>
                   <label>
-                    Employment status
-                    <select value={employment} onChange={(event) => { receiverIntakeId.current = ""; setEmployment(event.target.value); }}>
-                      <option value="">Choose</option>
-                      <option value="employed">Employed</option>
-                      <option value="unemployed">Unemployed</option>
-                      <option value="self_employed">Self-employed</option>
-                      <option value="student">Student</option>
-                      <option value="retired">Retired</option>
-                      <option value="other">Other</option>
-                    </select>
+                    First name
+                    <input value={receiverFirst} onChange={(event) => { receiverIntakeId.current = ""; setReceiverFirst(event.target.value); }} />
                   </label>
-                  {employment === "employed" ? (
-                    <label>
-                      Place of work
-                      <input value={employer} onChange={(event) => { receiverIntakeId.current = ""; setEmployer(event.target.value); }} />
-                    </label>
-                  ) : null}
+                  <label>
+                    Middle name
+                    <input value={receiverMiddle} onChange={(event) => { receiverIntakeId.current = ""; setReceiverMiddle(event.target.value); }} />
+                  </label>
+                  <label>
+                    Last name
+                    <input value={receiverLast} onChange={(event) => { receiverIntakeId.current = ""; setReceiverLast(event.target.value); }} />
+                  </label>
                 </>
               ) : null}
-              <PayoutPlaceFields
-                countries={catalogCountries}
-                country={destinationCountry}
-                city={destinationCity}
-                cities={destinationCityNames}
-                citiesReady={destinationCityCatalog.ready}
-                onCountry={chooseCountry}
-                onCity={chooseCity}
-              />
               <label>
                 Send amount
                 <input
@@ -1114,6 +1091,15 @@ export default function NewTransferPage() {
       )}
       </div>
       </div>
+      ) : (
+        <p className="send-note">
+          {capacity
+            ? "This desk has no credit to send. The transfer form stays closed until available to send is above zero."
+            : capacityNote
+              ? "Available to send could not be loaded, so the transfer form stays closed."
+              : "Checking how much this desk can send."}
+        </p>
+      )}
     </section>
   );
 }

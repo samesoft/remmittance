@@ -836,7 +836,11 @@ export async function writeIntake(
         return { status: "invalid", reason: "field_required", field: "residenceCountry" };
       }
       if (submit) {
-        const missing = missingRequired(fields, names.value, prepared.value);
+        const employmentRecorded = prepared.value.some((answer) => answer.fieldKey === "employment_status" || answer.fieldKey === "employer_name");
+        const checkedFields = session.intakeRole === "RECEIVER" && !employmentRecorded
+          ? fields.filter((field) => field.fieldKey !== "employment_status" && field.fieldKey !== "employer_name")
+          : fields;
+        const missing = missingRequired(checkedFields, names.value, prepared.value);
         if (missing) {
           return { status: "invalid", reason: "field_required", field: missing };
         }
