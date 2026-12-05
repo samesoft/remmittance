@@ -11,11 +11,6 @@ type Figures = {
   branchHoldsMinor: string | null;
   branchHeadroomMinor: string | null;
   branchCapConfigured: boolean;
-  mainAvailableMinor: string;
-  approvedCreditMinor: string;
-  prepaidMinor: string;
-  givenMinor: string;
-  assignedCapsMinor: string;
 };
 
 function capInput(figures: Figures): string {
@@ -97,7 +92,7 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
     <section>
       <h2>Spending limit</h2>
       <p>
-        The cap is the most this branch can have outstanding. It is a share of this main agent's prepaid balance plus approved credit, and the shares together cannot exceed that amount. It does not add money or set any aside. The branch can send only while the amount due, the send amount plus the fee, still fits in the remaining headroom and in the main agent's available funding.
+        The cap is the most this branch can have outstanding. It does not add money or set any aside. This branch can send only while the amount due, the send amount plus the fee, still fits in the remaining headroom and the main agent can cover that amount.
       </p>
       {error ? <p className="error">{error}</p> : null}
       {figures ? (
@@ -118,26 +113,6 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
             <tr>
               <th>Remaining headroom</th>
               <td>{figures.branchCapConfigured ? money(figures.branchHeadroomMinor) : "Not configured"}</td>
-            </tr>
-            <tr>
-              <th>Approved credit</th>
-              <td>{money(figures.approvedCreditMinor)}</td>
-            </tr>
-            <tr>
-              <th>Prepaid</th>
-              <td>{money(figures.prepaidMinor)}</td>
-            </tr>
-            <tr>
-              <th>Assigned to branches</th>
-              <td>{money(figures.assignedCapsMinor)}</td>
-            </tr>
-            <tr>
-              <th>Left to assign</th>
-              <td>{money(String(Number(figures.givenMinor) - Number(figures.assignedCapsMinor)))}</td>
-            </tr>
-            <tr>
-              <th>Main-agent funding available</th>
-              <td>{money(figures.mainAvailableMinor)}</td>
             </tr>
           </tbody>
         </table>
