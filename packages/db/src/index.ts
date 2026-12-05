@@ -80,6 +80,7 @@ export { createCountryCatalog, knownCountryName } from "./country-catalog";
 export type { CatalogCountry, CountryCatalogRepository, CountryCatalogResult } from "./country-catalog";
 export { createCustomerReport } from "./customer-report";
 export type {
+  CustomerProfileEdit,
   CustomerReportPage,
   CustomerReportRepository,
   CustomerReportResult,

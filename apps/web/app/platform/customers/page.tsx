@@ -17,10 +17,20 @@ type CustomerRow = {
   id: string;
   reference: string;
   givenName: string;
+  middleName: string | null;
   familyName: string;
   country: string | null;
   mobile: string | null;
   agentName: string;
+};
+
+type Draft = {
+  id: string;
+  reference: string;
+  givenName: string;
+  middleName: string;
+  familyName: string;
+  country: string;
 };
 
 type Page = {
@@ -37,9 +47,9 @@ const previewSummary: Summary = {
 };
 
 const previewCustomers: CustomerRow[] = [
-  { id: "1", reference: "C-100", givenName: "Amina", familyName: "Hassan", country: "KE", mobile: "+254700000001", agentName: "Harbor Exchange" },
-  { id: "2", reference: "C-101", givenName: "Sahra", familyName: "Wahelie", country: "US", mobile: "+16122297630", agentName: "Karamel Mall" },
-  { id: "3", reference: "C-102", givenName: "Faarah", familyName: "Jaama", country: "US", mobile: "+16125550100", agentName: "Karamel Mall" },
+  { id: "1", reference: "C-100", givenName: "Amina", middleName: null, familyName: "Hassan", country: "KE", mobile: "+254700000001", agentName: "Harbor Exchange" },
+  { id: "2", reference: "C-101", givenName: "Sahra", middleName: null, familyName: "Wahelie", country: "US", mobile: "+16122297630", agentName: "Karamel Mall" },
+  { id: "3", reference: "C-102", givenName: "Faarah", middleName: null, familyName: "Jaama", country: "US", mobile: "+16125550100", agentName: "Karamel Mall" },
 ];
 
 export default function CustomerReportPage() {
@@ -51,7 +61,10 @@ export default function CustomerReportPage() {
   const [mobile, setMobile] = useState("");
   const [cursor, setCursor] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
+  const [catalog, setCatalog] = useState<CustomerRow[]>(entryPreview ? previewCustomers : []);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const names = new Map(countryOptions().map((item) => [item.code, item.name]));
 
   function loadSummary(): void {
@@ -71,7 +84,7 @@ export default function CustomerReportPage() {
     if (entryPreview) {
       const needle = next.name.trim().toLowerCase();
       const digits = next.mobile.replace(/\D/g, "");
-      const customers = previewCustomers.filter((customer) => {
+      const customers = catalog.filter((customer) => {
         if (next.country && customer.country !== next.country) {
           return false;
         }
@@ -129,6 +142,99 @@ export default function CustomerReportPage() {
     loadPage({ country, name, mobile, cursor: nextCursor });
   }
 
+  function openEdit(customer: CustomerRow): void {
+    setError("");
+    setNotice("");
+    setDraft({
+      id: customer.id,
+      reference: customer.reference,
+      givenName: customer.givenName,
+      middleName: customer.middleName ?? "",
+      familyName: customer.familyName,
+      country: customer.country ?? "",
+    });
+  }
+
+  async function saveEdit(event: { preventDefault: () => void }): Promise<void> {
+    event.preventDefault();
+    if (!draft) {
+      return;
+    }
+    const givenName = draft.givenName.trim();
+    const familyName = draft.familyName.trim();
+    const residenceCountry = draft.country.trim().toUpperCase();
+    if (!givenName || !familyName) {
+      setError("Given name and family name are required.");
+      return;
+    }
+    if (!/^[A-Z]{2}$/.test(residenceCountry)) {
+      setError("Country is required.");
+      return;
+    }
+    const body = {
+      givenName,
+      middleName: draft.middleName.trim() || null,
+      familyName,
+      residenceCountry,
+    };
+    if (entryPreview) {
+      const next = catalog.map((customer) => customer.id === draft.id
+        ? { ...customer, givenName, middleName: body.middleName, familyName, country: residenceCountry }
+        : customer);
+      setCatalog(next);
+      setSummary({
+        total: next.length,
+        countries: [...next.reduce((counts, customer) => {
+          const key = customer.country ?? "";
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+          return counts;
+        }, new Map<string, number>()).entries()]
+          .map(([code, count]) => ({ country: code || null, count }))
+          .sort((left, right) => right.count - left.count),
+      });
+      const needle = name.trim().toLowerCase();
+      const digits = mobile.replace(/\D/g, "");
+      setPage({
+        customers: next.filter((customer) => {
+          if (country && customer.country !== country) {
+            return false;
+          }
+          if (needle && !`${customer.givenName} ${customer.familyName}`.toLowerCase().includes(needle)) {
+            return false;
+          }
+          if (digits && !(customer.mobile ?? "").includes(digits)) {
+            return false;
+          }
+          return true;
+        }),
+        nextCursor: null,
+      });
+      setDraft(null);
+      setError("");
+      setNotice("Customer saved.");
+      return;
+    }
+    setPending(true);
+    const result = await apiRequest<CustomerRow>(`/platform/customer-report/${draft.id}`, session.token, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+    setPending(false);
+    if (!result.ok) {
+      setError(result.field === "residenceCountry"
+        ? "Country is required."
+        : result.field === "givenName" || result.field === "familyName" || result.field === "middleName"
+          ? "Enter the name as it should appear on the profile."
+          : "The customer could not be saved.");
+      return;
+    }
+    setDraft(null);
+    setError("");
+    setNotice("Customer saved.");
+    loadSummary();
+    loadPage({ country, name, mobile, cursor });
+  }
+
   function chooseCountry(code: string): void {
     setCountry(code);
     setCursor("");
@@ -178,6 +284,37 @@ export default function CustomerReportPage() {
       }
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+      {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
+      {draft ? (
+        <form className="ui-form customer-edit" onSubmit={(event) => void saveEdit(event)}>
+          <p className="customer-edit-title">Edit {draft.reference}</p>
+          <label>
+            Given name
+            <input value={draft.givenName} onChange={(event) => setDraft({ ...draft, givenName: event.target.value })} required />
+          </label>
+          <label>
+            Middle name
+            <input value={draft.middleName} onChange={(event) => setDraft({ ...draft, middleName: event.target.value })} />
+          </label>
+          <label>
+            Family name
+            <input value={draft.familyName} onChange={(event) => setDraft({ ...draft, familyName: event.target.value })} required />
+          </label>
+          <label>
+            Country
+            <select value={draft.country} onChange={(event) => setDraft({ ...draft, country: event.target.value })} required>
+              <option value="">Choose</option>
+              {countryOptions().map((item) => (
+                <option key={item.code} value={item.code}>{item.name}</option>
+              ))}
+            </select>
+          </label>
+          <div className="customer-edit-actions">
+            <Button type="submit" disabled={pending}>{pending ? "Saving..." : "Save"}</Button>
+            <Button type="button" variant="secondary" onClick={() => setDraft(null)}>Cancel</Button>
+          </div>
+        </form>
+      ) : null}
       <p>Customers: <strong>{summary ? summary.total.toLocaleString() : "…"}</strong></p>
       {summary && summary.countries.length > 0 ? (
         <ul className="customer-report-counts">
@@ -210,15 +347,18 @@ export default function CustomerReportPage() {
             { key: "country", header: "Country" },
             { key: "agent", header: "Main agent" },
             { key: "reference", header: "Reference" },
+            { key: "edit", header: "Edit" },
           ]}
           rows={rows.map((customer) => ({
             id: customer.id,
+            selected: draft?.id === customer.id,
             cells: {
-              name: `${customer.givenName} ${customer.familyName}`,
+              name: [customer.givenName, customer.middleName, customer.familyName].filter(Boolean).join(" "),
               mobile: customer.mobile ?? "—",
               country: customer.country ? names.get(customer.country) ?? customer.country : "—",
               agent: customer.agentName,
               reference: customer.reference,
+              edit: <Button variant="quiet" onClick={() => openEdit(customer)}>Edit</Button>,
             },
           }))}
         />

@@ -5,6 +5,7 @@ export {
   servedReceiverPageSchema,
   servedReceiverQuerySchema,
   transferQuerySchema,
+  updateCustomerProfileSchema,
   verificationSessionSchema,
 } from "./customers";
 export {

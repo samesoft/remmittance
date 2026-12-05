@@ -1,3 +1,4 @@
+import { isSelectableCountryCode } from "@remit/contracts";
 import { Prisma, type PrismaClient } from "./generated/prisma/client";
 
 const pageSize = 50;
@@ -12,10 +13,18 @@ export type CustomerReportRow = {
   id: string;
   reference: string;
   givenName: string;
+  middleName: string | null;
   familyName: string;
   country: string | null;
   mobile: string | null;
   agentName: string;
+};
+
+export type CustomerProfileEdit = {
+  givenName: string;
+  middleName: string | null;
+  familyName: string;
+  residenceCountry: string;
 };
 
 export type CustomerReportPage = {
@@ -26,6 +35,7 @@ export type CustomerReportPage = {
 export type CustomerReportResult<T> =
   | { status: "ok"; value: T }
   | { status: "forbidden" }
+  | { status: "not_found" }
   | { status: "invalid"; field: string };
 
 type NameCursor = { kind: "name"; family: string; given: string; id: string };
@@ -44,6 +54,7 @@ export type CustomerReportRepository = {
     actorUserId: string,
     input: { country?: string; name?: string; mobile?: string; cursor?: string },
   ): Promise<CustomerReportResult<CustomerReportPage>>;
+  update(actorUserId: string, customerId: string, input: CustomerProfileEdit): Promise<CustomerReportResult<CustomerReportRow>>;
 };
 
 export function prepareCustomerReport(input: {
@@ -111,6 +122,81 @@ export function createCustomerReport(prisma: PrismaClient): CustomerReportReposi
       };
     },
 
+    async update(actorUserId, customerId, input) {
+      if (!(await isPlatformAdmin(prisma, actorUserId))) {
+        return { status: "forbidden" };
+      }
+      const prepared = prepareCustomerEdit(input);
+      if (prepared.status !== "ok") {
+        return prepared;
+      }
+      const existing = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: {
+          id: true,
+          mainAgentId: true,
+          customerReference: true,
+          givenName: true,
+          middleName: true,
+          familyName: true,
+          residenceCountry: true,
+        },
+      });
+      if (!existing) {
+        return { status: "not_found" };
+      }
+      const saved = await prisma.$transaction(async (tx) => {
+        const row = await tx.customer.update({
+          where: { id: existing.id },
+          data: {
+            givenName: prepared.value.givenName,
+            middleName: prepared.value.middleName,
+            familyName: prepared.value.familyName,
+            residenceCountry: prepared.value.residenceCountry,
+          },
+          select: { id: true, customerReference: true, givenName: true, middleName: true, familyName: true, residenceCountry: true },
+        });
+        await tx.auditEvent.create({
+          data: {
+            mainAgentId: existing.mainAgentId,
+            actorUserId,
+            action: "customer_profile_edit",
+            entityType: "customer",
+            entityId: existing.id,
+            metadata: {
+              reference: existing.customerReference,
+              before: {
+                givenName: existing.givenName,
+                middleName: existing.middleName,
+                familyName: existing.familyName,
+                residenceCountry: existing.residenceCountry?.trim() || null,
+              },
+              after: prepared.value,
+            },
+          },
+        });
+        return row;
+      });
+      const contact = await prisma.customerMobileAssignment.findFirst({
+        where: { customerId: existing.id, mainAgentId: existing.mainAgentId, endedAt: null, isActiveContact: true },
+        select: { e164: true },
+      });
+      const agent = await prisma.mainAgent.findUnique({ where: { id: existing.mainAgentId }, select: { name: true } });
+      return {
+        status: "ok",
+        value: {
+          id: saved.id,
+          reference: saved.customerReference,
+          givenName: saved.givenName,
+          middleName: saved.middleName,
+          familyName: saved.familyName,
+          country: saved.residenceCountry?.trim() || null,
+          mobile: contact?.e164 ?? null,
+          agentName: agent?.name ?? "",
+        },
+      };
+    },
+
     async list(actorUserId, input) {
       if (!(await isPlatformAdmin(prisma, actorUserId))) {
         return { status: "forbidden" };
@@ -156,6 +242,7 @@ async function listByName(prisma: PrismaClient, query: PreparedCustomerReport): 
       c.id::text AS id,
       c.customer_reference AS reference,
       c.given_name AS given_name,
+      c.middle_name AS middle_name,
       c.family_name AS family_name,
       btrim(c.residence_country) AS country,
       m.e164 AS mobile,
@@ -202,6 +289,7 @@ async function listByMobile(prisma: PrismaClient, query: PreparedCustomerReport)
       c.id::text AS id,
       c.customer_reference AS reference,
       c.given_name AS given_name,
+      c.middle_name AS middle_name,
       c.family_name AS family_name,
       btrim(c.residence_country) AS country,
       m.e164 AS mobile,
@@ -219,6 +307,7 @@ type RawRow = {
   id: string;
   reference: string;
   given_name: string;
+  middle_name: string | null;
   family_name: string;
   country: string | null;
   mobile: string | null;
@@ -230,11 +319,43 @@ function presentRow(row: RawRow): CustomerReportRow {
     id: row.id,
     reference: row.reference,
     givenName: row.given_name,
+    middleName: row.middle_name?.trim() || null,
     familyName: row.family_name,
     country: row.country?.trim() || null,
     mobile: row.mobile,
     agentName: row.agent_name,
   };
+}
+
+const personName = /^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u;
+
+export function prepareCustomerEdit(input: CustomerProfileEdit): CustomerReportResult<CustomerProfileEdit> {
+  const givenName = cleanName(input.givenName);
+  const familyName = cleanName(input.familyName);
+  const middle = input.middleName?.trim() ?? "";
+  const middleName = middle ? cleanName(middle) : null;
+  if (!givenName) {
+    return { status: "invalid", field: "givenName" };
+  }
+  if (middle && !middleName) {
+    return { status: "invalid", field: "middleName" };
+  }
+  if (!familyName) {
+    return { status: "invalid", field: "familyName" };
+  }
+  const residenceCountry = input.residenceCountry.trim().toUpperCase();
+  if (!isSelectableCountryCode(residenceCountry)) {
+    return { status: "invalid", field: "residenceCountry" };
+  }
+  return { status: "ok", value: { givenName, middleName, familyName, residenceCountry } };
+}
+
+function cleanName(value: string): string | null {
+  const trimmed = value.normalize("NFC").trim();
+  if (!trimmed || trimmed.length > 80 || !personName.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
 }
 
 function encodeCursor(mobileSearch: string | null, row: RawRow): string {

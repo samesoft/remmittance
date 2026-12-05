@@ -1,3 +1,4 @@
+import { updateCustomerProfileSchema } from "@remit/contracts";
 import type { CustomerReportRepository, Principal } from "@remit/db";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
@@ -41,9 +42,43 @@ export function registerCustomerReportRoutes(app: FastifyInstance, options: Cust
       reply.code(400).send({ error: "invalid", field: result.field });
       return;
     }
+    if (result.status !== "ok") {
+      reply.code(404).send({ error: "not_found" });
+      return;
+    }
+    reply.code(200).send(result.value);
+  });
+
+  app.patch("/platform/customer-report/:customerId", async (request, reply) => {
+    const caller = await platformAdmin(options, request, reply);
+    if (!caller) {
+      return;
+    }
+    const customerId = (request.params as { customerId?: string }).customerId ?? "";
+    const body = updateCustomerProfileSchema.safeParse(request.body ?? {});
+    if (!uuidPattern.test(customerId) || !body.success) {
+      const field = body.success ? undefined : body.error.issues[0]?.path[0];
+      reply.code(400).send({ error: "invalid", ...(typeof field === "string" ? { field } : {}) });
+      return;
+    }
+    const result = await options.customerReport.update(caller.appUserId, customerId, body.data);
+    if (result.status === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    if (result.status === "not_found") {
+      reply.code(404).send({ error: "not_found" });
+      return;
+    }
+    if (result.status === "invalid") {
+      reply.code(400).send({ error: "invalid", field: result.field });
+      return;
+    }
     reply.code(200).send(result.value);
   });
 }
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function platformAdmin(
   options: CustomerReportRouteOptions,

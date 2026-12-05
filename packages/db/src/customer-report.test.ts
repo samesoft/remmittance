@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { prepareCustomerReport } from "./customer-report";
+import { prepareCustomerEdit, prepareCustomerReport } from "./customer-report";
 
 test("a name search uses the start of the first or last name", () => {
   const prepared = prepareCustomerReport({ name: "Hassan" });
@@ -43,4 +43,19 @@ test("a country filter is a two-letter code", () => {
     assert.equal(prepared.value.country, "KE");
   }
   assert.deepEqual(prepareCustomerReport({ country: "Kenya" }), { status: "invalid", field: "country" });
+});
+
+test("editing a customer requires a name and a country", () => {
+  assert.deepEqual(
+    prepareCustomerEdit({ givenName: "Sahra", middleName: "", familyName: "Wahelie", residenceCountry: "so" }),
+    { status: "ok", value: { givenName: "Sahra", middleName: null, familyName: "Wahelie", residenceCountry: "SO" } },
+  );
+  assert.deepEqual(
+    prepareCustomerEdit({ givenName: "Sahra", middleName: null, familyName: "Wahelie", residenceCountry: "" }),
+    { status: "invalid", field: "residenceCountry" },
+  );
+  assert.deepEqual(
+    prepareCustomerEdit({ givenName: " ", middleName: null, familyName: "Wahelie", residenceCountry: "SO" }),
+    { status: "invalid", field: "givenName" },
+  );
 });

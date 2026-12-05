@@ -1041,8 +1041,41 @@ form.ui-form.customer-report-filters select {
   color: var(--color-action);
 }
 
+form.ui-form.customer-edit {
+  max-width: none;
+  grid-template-columns: minmax(8rem, 12rem) minmax(8rem, 12rem) minmax(8rem, 12rem) minmax(10rem, 14rem) auto;
+  gap: 6px 10px;
+  align-items: end;
+  margin: 0;
+}
+
+form.ui-form.customer-edit .customer-edit-title {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+form.ui-form.customer-edit label {
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+}
+
+form.ui-form.customer-edit input,
+form.ui-form.customer-edit select {
+  min-height: 32px;
+  max-width: none;
+  padding: 0 0.5rem;
+}
+
+.customer-edit-actions {
+  display: flex;
+  gap: 8px;
+}
+
 @media (max-width: 560px) {
-  form.ui-form.customer-report-filters {
+  form.ui-form.customer-report-filters,
+  form.ui-form.customer-edit {
     grid-template-columns: 1fr;
   }
 }

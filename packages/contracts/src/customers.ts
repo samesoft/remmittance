@@ -1,4 +1,12 @@
 import { z } from "zod";
+import { isSelectableCountryCode } from "./countries";
+
+export const updateCustomerProfileSchema = z.object({
+  givenName: z.string().trim().min(1).max(80),
+  middleName: z.string().trim().max(80).nullable(),
+  familyName: z.string().trim().min(1).max(80),
+  residenceCountry: z.string().trim().toUpperCase().refine(isSelectableCountryCode),
+}).strict();
 
 export const verificationSessionSchema = z.object({
   purpose: z.enum(["SEND", "PAYOUT"]),
