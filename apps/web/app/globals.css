@@ -1936,6 +1936,14 @@ form.ui-form input[type="file"] {
   overflow-wrap: anywhere;
 }
 
+.ui-table tr.is-clickable {
+  cursor: pointer;
+}
+
+.ui-table tr.is-selected {
+  background: var(--color-surface-muted, #f4f1ea);
+}
+
 .ui-users-table .ui-table {
   width: 100%;
   table-layout: auto;

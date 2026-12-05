@@ -101,6 +101,7 @@ export function DeskShell({ children }: { children: ReactNode }) {
             ["Desk", "/desk"],
             ["Register sender", "/desk/intake"],
             ["Compliance", "/desk/compliance"],
+            ["Case report", "/desk/compliance/report"],
           ]
         : role === "BRANCH_ADMIN" || role === "SUB_AGENT_ADMIN"
           ? [["Branch users", "/branch/users"]]

@@ -129,6 +129,7 @@ export default function ComplianceQueuePage() {
     <main className="desk-main">
       <h1>Pending transfers</h1>
       <p>Compliance review for this company. Document files stay on the document reviewer permission.</p>
+      <p><a href="/desk/compliance/report">Case report</a></p>
       {error ? <p className="error">{error}</p> : null}
       {notice ? <p>{notice}</p> : null}
       {!error && cases.length === 0 ? <p>No transfers are waiting for review.</p> : null}

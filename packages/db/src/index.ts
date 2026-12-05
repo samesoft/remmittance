@@ -64,7 +64,18 @@ export type {
   RequirementView,
 } from "./agent-legal";
 export { createCompliance } from "./compliance";
-export type { ComplianceCase, ComplianceDecision, ComplianceRepository } from "./compliance";
+export type {
+  ComplianceCase,
+  ComplianceDecision,
+  ComplianceReportDetail,
+  ComplianceReportOptions,
+  ComplianceReportPage,
+  ComplianceReportQuery,
+  ComplianceReportRow,
+  ComplianceRepository,
+  ComplianceTimelineEntry,
+} from "./compliance";
+export { complianceCaseCsv, complianceElapsedLabel } from "./compliance-case-report";
 export { createCountryCatalog, knownCountryName } from "./country-catalog";
 export type { CatalogCountry, CountryCatalogRepository, CountryCatalogResult } from "./country-catalog";
 export { createCustomerReport } from "./customer-report";

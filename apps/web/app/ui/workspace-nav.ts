@@ -48,6 +48,7 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/desk", label: "Desk" },
     { href: "/desk/intake", label: "Customer intake" },
     { href: "/desk/compliance", label: "Compliance" },
+    { href: "/desk/compliance/report", label: "Case report" },
   ],
   funding: [
     { href: "/desk/funding", label: "Funding" },
@@ -85,6 +86,7 @@ export const menuCatalog: NavTask[] = [
   { href: "/desk/payout", label: "Payout" },
   { href: "/desk/customers", label: "Serve a customer" },
   { href: "/desk/compliance", label: "Compliance" },
+  { href: "/desk/compliance/report", label: "Case report" },
   { href: "/desk/funding", label: "Funding" },
   { href: "/desk/reconciliation", label: "Reconciliation" },
   { href: "/desk/controls", label: "Financial controls" },
