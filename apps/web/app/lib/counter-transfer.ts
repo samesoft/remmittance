@@ -51,3 +51,10 @@ export function readCounterTransfer(): CounterTransfer {
 export function writeCounterTransfer(value: CounterTransfer): void {
   window.sessionStorage.setItem(storageKey, JSON.stringify(value));
 }
+
+export function clearCounterTransfer(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.sessionStorage.removeItem(storageKey);
+}

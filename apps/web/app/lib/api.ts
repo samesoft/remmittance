@@ -1,3 +1,5 @@
+import { clearCounterTransfer } from "./counter-transfer";
+
 export type ApiFailure = {
   ok: false;
   status: number;
@@ -122,6 +124,7 @@ function parsePrincipal(raw: string): Principal | null {
 export function clearToken(): void {
   window.sessionStorage.removeItem(tokenKey);
   window.sessionStorage.removeItem(principalKey);
+  clearCounterTransfer();
   writePrincipalCookie(null);
   document.documentElement.setAttribute("data-remit-session", "signed-out");
 }
