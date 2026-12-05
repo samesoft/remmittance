@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { apiBaseUrl } from "../../lib/api";
+import { countryOptions, type CountryOption } from "../../lib/countries";
 import { entryPreview } from "../../ui/preview-principals";
 import { DocumentCapture } from "../document-capture";
 
@@ -21,6 +22,7 @@ type PublicIntake = {
   lastName: string | null;
   fields: Field[];
   answers: Record<string, string>;
+  residenceCountry?: string | null;
 };
 
 const storageKey = "remit.intakeBrowser";
@@ -29,6 +31,11 @@ export default function IntakeOpenPage() {
   const [intake, setIntake] = useState<PublicIntake | null>(null);
   const [token, setToken] = useState("");
   const [firstName, setFirstName] = useState("");
+  const [residenceCountry, setResidenceCountry] = useState("");
+  const [countries, setCountries] = useState<CountryOption[]>([]);
+  useEffect(() => {
+    setCountries(countryOptions());
+  }, []);
   const [lastName, setLastName] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -54,6 +61,7 @@ export default function IntakeOpenPage() {
     setFirstName(body.firstName ?? "");
     setLastName(body.lastName ?? "");
     setAnswers(body.answers ?? {});
+    setResidenceCountry(body.residenceCountry ?? "");
   }
 
   async function continueIntake(): Promise<void> {
@@ -90,6 +98,7 @@ export default function IntakeOpenPage() {
     setFirstName(body.intake.firstName ?? "");
     setLastName(body.intake.lastName ?? "");
     setAnswers(body.intake.answers ?? {});
+    setResidenceCountry(body.intake.residenceCountry ?? "");
     setPending(false);
   }
 
@@ -117,17 +126,28 @@ export default function IntakeOpenPage() {
   }
 
   async function save(path: string, method: string, given = firstName, family = lastName, nextAnswers = answers, done = ""): Promise<void> {
+    if (method === "POST" && !/^[A-Z]{2}$/.test(residenceCountry)) {
+      setError("Country is required.");
+      return;
+    }
     setPending(true);
     setError("");
     const response = await fetch(`${apiBaseUrl()}${path}`, {
       method,
       headers: { "content-type": "application/json", "x-intake-token": token },
-      body: JSON.stringify({ firstName: given, lastName: family, answers: nextAnswers, confirmNames }),
+      body: JSON.stringify({
+        firstName: given,
+        lastName: family,
+        answers: nextAnswers,
+        confirmNames,
+        residenceCountry: residenceCountry || null,
+      }),
       cache: "no-store",
     });
     setPending(false);
     if (!response.ok) {
-      setError("The intake could not be saved.");
+      const body = await response.json().catch(() => null) as { field?: string } | null;
+      setError(body?.field === "residenceCountry" ? "Country is required." : "The intake could not be saved.");
       return;
     }
     const body = (await response.json()) as PublicIntake;
@@ -166,6 +186,15 @@ export default function IntakeOpenPage() {
             onUploaded={(review) => applyPhoto(review, true)}
           />
           <p>Check the spelling against your document.</p>
+          <label>
+            Country · Required
+            <select required value={residenceCountry} onChange={(event) => setResidenceCountry(event.target.value)}>
+              <option value="">Choose</option>
+              {countries.map((item) => (
+                <option key={item.code} value={item.code}>{item.name}</option>
+              ))}
+            </select>
+          </label>
           {uncertain ? <p>Check the highlighted values before continuing.</p> : null}
           {visible.map((field) => (
             <PhotoField

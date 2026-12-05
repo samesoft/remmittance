@@ -57,6 +57,7 @@ type PublicWrite = {
   middleName?: string | null;
   lastName?: string | null;
   mobile?: string | null;
+  residenceCountry?: string | null;
   answers?: Record<string, string>;
 };
 

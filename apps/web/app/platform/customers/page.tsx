@@ -139,15 +139,16 @@ export default function CustomerReportPage() {
 
   return (
     <ListPage
+      className="ui-list-compact customer-report"
       header={
         <PageHeader
           title="Customer report"
-          description="Counts stay grouped by country. The list shows 50 customers at a time. Search the start of a name or mobile number."
+          description="50 customers at a time. Search the start of a name or mobile number."
         />
       }
       filters={
         <form
-          className="ui-form"
+          className="ui-form customer-report-filters"
           onSubmit={(event) => {
             event.preventDefault();
             search("");
@@ -179,29 +180,29 @@ export default function CustomerReportPage() {
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       <p>Customers: <strong>{summary ? summary.total.toLocaleString() : "…"}</strong></p>
       {summary && summary.countries.length > 0 ? (
-        <DataTable
-          caption="Customers by country"
-          columns={[
-            { key: "country", header: "Country" },
-            { key: "count", header: "Customers", align: "end" },
-          ]}
-          rows={summary.countries.map((item) => ({
-            id: item.country ?? "none",
-            cells: {
-              country: item.country ? (
-                <button type="button" onClick={() => chooseCountry(item.country ?? "")}>
-                  {names.get(item.country) ?? item.country}
+        <ul className="customer-report-counts">
+          {summary.countries.map((item) => {
+            const selected = (item.country ?? "") === country;
+            const label = item.country ? names.get(item.country) ?? item.country : "No country";
+            return (
+              <li key={item.country ?? "none"}>
+                <button
+                  type="button"
+                  className={selected ? "is-selected" : undefined}
+                  onClick={() => chooseCountry(selected ? "" : item.country ?? "")}
+                >
+                  {label} {item.count.toLocaleString()}
                 </button>
-              ) : "No country",
-              count: item.count.toLocaleString(),
-            },
-          }))}
-        />
+              </li>
+            );
+          })}
+        </ul>
       ) : null}
       {rows.length === 0 ? (
         <EmptyState title="No customers match" description="Try another name, mobile number, or country." />
       ) : (
         <DataTable
+          className="ui-users-table"
           caption="Customers"
           columns={[
             { key: "name", header: "Name" },

@@ -244,6 +244,19 @@ a.button-link {
   margin: 0.15rem 0;
 }
 
+.intake-country {
+  display: grid;
+  gap: 2px;
+  max-width: 18rem;
+  margin: 0.35rem 0;
+  font-size: 0.85rem;
+}
+
+.intake-country select {
+  min-height: 32px;
+  padding: 0.25rem 0.5rem;
+}
+
 .intake-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -979,6 +992,59 @@ main.ui-state {
 .ui-list-compact {
   display: grid;
   gap: var(--space-2);
+}
+
+.customer-report {
+  gap: 8px;
+}
+
+form.ui-form.customer-report-filters {
+  max-width: none;
+  grid-template-columns: minmax(9rem, 14rem) minmax(10rem, 16rem) minmax(9rem, 13rem) auto;
+  gap: 6px 10px;
+  align-items: end;
+}
+
+form.ui-form.customer-report-filters label {
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+}
+
+form.ui-form.customer-report-filters input,
+form.ui-form.customer-report-filters select {
+  min-height: 32px;
+  max-width: none;
+  padding: 0 0.5rem;
+}
+
+.customer-report-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.customer-report-counts button {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: 0.8rem;
+}
+
+.customer-report-counts button.is-selected {
+  border-color: var(--color-action);
+  color: var(--color-action);
+}
+
+@media (max-width: 560px) {
+  form.ui-form.customer-report-filters {
+    grid-template-columns: 1fr;
+  }
 }
 
 .ui-list-compact .ui-page-header,

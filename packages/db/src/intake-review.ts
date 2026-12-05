@@ -135,6 +135,9 @@ export function createIntakeReview(prisma: PrismaClient): IntakeReviewRepository
         if (text.includes("not_found")) {
           return { status: "not_found" };
         }
+        if (text.includes("residence_country_required")) {
+          return { status: "invalid", reason: "field_required", field: "residenceCountry" };
+        }
         throw error;
       }
     },

@@ -34,7 +34,7 @@ export function registerIntakeReviewRoutes(app: FastifyInstance, options: Intake
     return authenticated.principal;
   }
 
-  function send(reply: { code: (status: number) => { send: (body: unknown) => unknown } }, result: { status: string; reason?: string; value?: unknown }): void {
+  function send(reply: { code: (status: number) => { send: (body: unknown) => unknown } }, result: { status: string; reason?: string; field?: string; value?: unknown }): void {
     if (result.status === "ok") {
       reply.code(200).send(result.value);
       return;
@@ -51,7 +51,10 @@ export function registerIntakeReviewRoutes(app: FastifyInstance, options: Intake
       reply.code(409).send({ error: result.reason ?? "conflict" });
       return;
     }
-    reply.code(400).send({ error: result.reason ?? "invalid" });
+    reply.code(400).send({
+      error: result.reason ?? "invalid",
+      ...(result.field ? { field: result.field } : {}),
+    });
   }
 
   app.get("/customer-intakes/:intakeId/decision", async (request, reply) => {

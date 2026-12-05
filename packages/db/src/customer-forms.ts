@@ -220,6 +220,7 @@ export type IntakeWrite = {
   middleName?: string | null;
   lastName?: string | null;
   mobile?: string | null;
+  residenceCountry?: string | null;
   answers?: Record<string, string>;
   markInProgress?: boolean;
 };
@@ -748,6 +749,14 @@ const intakeInclude = {
 
 type IntakeRow = Prisma.CustomerIntakeSessionGetPayload<{ include: typeof intakeInclude }>;
 
+function normalizeCountry(value: string | null): { status: "ok"; value: string | null } | { status: "invalid" } {
+  const code = value?.trim().toUpperCase() ?? "";
+  if (!code) {
+    return { status: "ok", value: null };
+  }
+  return /^[A-Z]{2}$/.test(code) ? { status: "ok", value: code } : { status: "invalid" };
+}
+
 export async function writeIntake(
   prisma: PrismaClient,
   input: IntakeWrite,
@@ -776,6 +785,16 @@ export async function writeIntake(
       });
       if (names.status !== "ok") {
         return names;
+      }
+      const country = input.residenceCountry === undefined
+        ? { status: "keep" as const }
+        : normalizeCountry(input.residenceCountry);
+      if (country.status === "invalid") {
+        return { status: "invalid", reason: "invalid", field: "residenceCountry" };
+      }
+      const residenceCountry = country.status === "keep" ? session.residenceCountry : country.value;
+      if (submit && !residenceCountry) {
+        return { status: "invalid", reason: "field_required", field: "residenceCountry" };
       }
       if (submit) {
         const missing = missingRequired(fields, names.value, prepared.value);
@@ -812,6 +831,7 @@ export async function writeIntake(
           middleName: names.value.middleName,
           lastName: names.value.lastName,
           pendingE164: names.value.mobile,
+          residenceCountry,
           status: "DRAFT",
           operatorStatus: submit ? "SUBMITTED" : input.markInProgress ? "IN_PROGRESS" : undefined,
         },
@@ -854,6 +874,9 @@ export async function customerFromIntake(
       throw new Error("not_found");
     }
     return { customerId: existing.id, customerReference: existing.customerReference, created: false };
+  }
+  if (!existingCustomerId && !session.residenceCountry?.trim()) {
+    throw new Error("residence_country_required");
   }
   const customerId = existingCustomerId ?? await insertCustomer(tx, {
     mainAgentId: session.mainAgentId,
@@ -916,6 +939,9 @@ async function insertCustomer(
     employerName: string | null;
   },
 ): Promise<string> {
+  if (!input.residenceCountry || !/^[A-Z]{2}$/.test(input.residenceCountry)) {
+    throw new Error("residence_country_required");
+  }
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
       const created = await tx.customer.create({

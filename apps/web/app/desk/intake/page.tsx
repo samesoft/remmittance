@@ -102,6 +102,8 @@ export default function DeskIntakePage() {
   const [preferredCalling, setPreferredCalling] = useState("");
   const [nationalNumber, setNationalNumber] = useState("");
   const [mobileDigits, setMobileDigits] = useState("");
+  const [residenceCountry, setResidenceCountry] = useState("");
+  const [countryChosen, setCountryChosen] = useState(false);
   const [consent, setConsent] = useState(false);
   const [manualLink, setManualLink] = useState("");
   const [copyNote, setCopyNote] = useState("");
@@ -221,7 +223,21 @@ export default function DeskIntakePage() {
     };
   }, [session.token, membershipId, slot]);
 
+  useEffect(() => {
+    if (countryChosen) {
+      return;
+    }
+    const next = slot === "receiver" && receiverPlace ? receiverPlace.country : (preview?.outletCountry ?? "");
+    if (/^[A-Z]{2}$/.test(next) && next !== residenceCountry) {
+      setResidenceCountry(next);
+    }
+  }, [countryChosen, preview?.outletCountry, receiverPlace, residenceCountry, slot]);
+
   async function ensureSession(capture: "device" | "whatsapp", phone?: string): Promise<StartedIntake | null> {
+    if (!/^[A-Z]{2}$/.test(residenceCountry)) {
+      setError("Country is required.");
+      return null;
+    }
     if (intakeId && capture === "device") {
       return {
         id: intakeId,
@@ -238,8 +254,9 @@ export default function DeskIntakePage() {
         capture,
         whatsappE164: phone,
         consent: capture === "whatsapp" ? consent : undefined,
+        residenceCountry,
         ...(slot === "receiver" && receiverPlace
-          ? { residenceCountry: receiverPlace.country, residenceRegion: receiverPlace.city || null }
+          ? { residenceRegion: receiverPlace.city || null }
           : {}),
       }),
     });
@@ -268,6 +285,10 @@ export default function DeskIntakePage() {
   async function saveSender(): Promise<void> {
     setError("");
     setNotice("");
+    if (!/^[A-Z]{2}$/.test(residenceCountry)) {
+      setError("Country is required.");
+      return;
+    }
     if (!firstName.trim() || !lastName.trim()) {
       setError("First name and last name are required.");
       return;
@@ -301,6 +322,7 @@ export default function DeskIntakePage() {
       middleName: middleName.trim() || null,
       lastName: lastName.trim(),
       mobile: phone,
+      residenceCountry,
       answers: nextAnswers,
       confirmNames: true,
     };
@@ -343,6 +365,10 @@ export default function DeskIntakePage() {
     if (!approved.ok) {
       if (approved.error === "possible_match") {
         setNotice("These details match an existing customer. Confirm that match before continuing. Nothing was merged.");
+        return;
+      }
+      if (approved.field === "residenceCountry") {
+        setError("Country is required.");
         return;
       }
       setNotice("Progress is saved. The customer is not ready to send until the remaining checks are complete.");
@@ -521,6 +547,22 @@ export default function DeskIntakePage() {
       {preview && !preview.available ? <p className="error">{preview.message}</p> : null}
       {preview?.available ? (
         <>
+          <label className="intake-country">
+            Country · Required
+            <select
+              required
+              value={residenceCountry}
+              onChange={(event) => {
+                setCountryChosen(true);
+                setResidenceCountry(event.target.value);
+              }}
+            >
+              <option value="">Choose</option>
+              {countries.map((item) => (
+                <option key={item.code} value={item.code}>{item.name}</option>
+              ))}
+            </select>
+          </label>
           <div className="choice-row">
             <button type="button" aria-pressed={method === "manual"} onClick={() => setMethod("manual")}>Enter manually</button>
             <button type="button" className="secondary" aria-pressed={method === "scan"} onClick={() => setMethod("scan")}>Scan document</button>
@@ -872,6 +914,7 @@ const saveFieldNames: Record<string, string> = {
   date_of_birth: "Date of birth",
   residential_address: "Residential address",
   nationality: "Nationality",
+  residenceCountry: "Country",
   occupation: "Occupation",
   employment_status: "Employment status",
   employer_name: "Place of work",

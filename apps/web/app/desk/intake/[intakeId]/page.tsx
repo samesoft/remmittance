@@ -156,6 +156,7 @@ export default function IntakeDecisionPage() {
               </li>
             ))}
           </ul>
+          {!decision.residenceCountry ? <p className="error">Country is required before this customer can be saved.</p> : null}
           {decision.possibleMatches.length > 0 ? (
             <>
               <h2>Possible existing customer</h2>
@@ -169,10 +170,10 @@ export default function IntakeDecisionPage() {
                   </li>
                 ))}
               </ul>
-              <button type="button" onClick={() => void approve({ resolution: "different_person" })}>Create a separate customer</button>
+              <button type="button" disabled={!decision.residenceCountry} onClick={() => void approve({ resolution: "different_person" })}>Create a separate customer</button>
             </>
           ) : (
-            <button type="button" onClick={() => void approve()}>Approve</button>
+            <button type="button" disabled={!decision.residenceCountry} onClick={() => void approve()}>Approve</button>
           )}
           <label>
             Reason

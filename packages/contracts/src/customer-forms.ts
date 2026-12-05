@@ -60,6 +60,7 @@ export const intakeDraftSchema = z.object({
   middleName: z.string().max(80).nullable().optional(),
   lastName: z.string().max(80).nullable().optional(),
   mobile: z.string().max(16).nullable().optional(),
+  residenceCountry: countryCode.nullable().optional(),
   answers: z.record(z.string(), z.string().max(500)).optional(),
   confirmNames: z.boolean().optional(),
 }).strict();

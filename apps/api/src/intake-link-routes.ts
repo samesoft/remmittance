@@ -223,6 +223,13 @@ export function registerIntakeLinkRoutes(app: FastifyInstance, options: IntakeLi
     const result = submit
       ? await options.links.submitPublic(token, body.data)
       : await options.links.savePublic(token, body.data);
+    if (result.status === "invalid") {
+      reply.code(400).send({
+        error: result.reason ?? "invalid",
+        ...(result.field ? { field: result.field } : {}),
+      });
+      return;
+    }
     if (result.status !== "ok") {
       recordFailure(request.ip);
       reply.code(result.status === "conflict" ? 409 : 403).send({ error: result.status === "conflict" ? "immutable" : "invalid_invitation" });
