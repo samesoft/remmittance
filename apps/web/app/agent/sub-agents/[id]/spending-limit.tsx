@@ -18,6 +18,30 @@ type Figures = {
   assignedCapsMinor: string;
 };
 
+function capInput(figures: Figures): string {
+  if (!figures.branchCapConfigured || figures.branchCapMinor === null || !/^\d+$/.test(figures.branchCapMinor)) {
+    return "";
+  }
+  const padded = figures.branchCapMinor.padStart(3, "0");
+  return `${padded.slice(0, -2)}.${padded.slice(-2)}`;
+}
+
+function saveError(error: string): string {
+  if (error === "over_allocation") {
+    return "That limit would assign more than the main agent's prepaid balance plus approved credit.";
+  }
+  if (error === "conflict") {
+    return "That cap is below this branch's outstanding usage and holds, or below an operator cap in the branch.";
+  }
+  if (error === "inactive") {
+    return "This branch or the main agent is not active, so the cap cannot be changed.";
+  }
+  if (error === "forbidden") {
+    return "Only a main-agent administrator for this agent can change the cap.";
+  }
+  return "The spending limit could not be saved.";
+}
+
 export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId: string }) {
   const [figures, setFigures] = useState<Figures | null>(null);
   const [amount, setAmount] = useState("");
@@ -31,7 +55,9 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
       setError(result.error);
       return;
     }
-    setFigures(result.data.figures);
+    const next = result.data.figures;
+    setFigures(next);
+    setAmount((current) => (current.trim().length > 0 ? current : capInput(next)));
     setError("");
   }
 
@@ -57,17 +83,13 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
     }
     const result = await apiRequest(`/sub-agents/${subAgentId}/limit`, token, {
       method: "PUT",
+      headers: { "x-membership-id": readMembershipId() },
       body: JSON.stringify({ amountMinor, currencyCode: "USD" }),
     });
     if (!result.ok) {
-      setError(
-        result.error === "over_allocation"
-          ? "That limit would assign more than the main agent's prepaid balance plus approved credit."
-          : result.error,
-      );
+      setError(saveError(result.error));
       return;
     }
-    setAmount("");
     await load();
   }
 
@@ -75,7 +97,7 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
     <section>
       <h2>Spending limit</h2>
       <p>
-        Give this branch part of the main agent's credit. The branch limits together cannot exceed the prepaid balance plus the approved credit. This does not add money.
+        The cap is the most this branch can have outstanding. It is a share of this main agent's prepaid balance plus approved credit, and the shares together cannot exceed that amount. It does not add money or set any aside. The branch can send only while the amount due, the send amount plus the fee, still fits in the remaining headroom and in the main agent's available funding.
       </p>
       {error ? <p className="error">{error}</p> : null}
       {figures ? (
@@ -120,11 +142,11 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
           </tbody>
         </table>
       ) : null}
-      <p className="hint">A new branch cannot spend until this cap is configured. Zero means the branch cannot spend.</p>
+      <p className="hint">A main-agent administrator changes this cap and saves it. Until a cap is saved, the branch cannot spend. Zero means the branch cannot spend. Enter dollars and cents, such as 2000.00.</p>
       <form onSubmit={save}>
         <label>
           Cap in USD
-          <input value={amount} onChange={(event) => setAmount(event.target.value)} required />
+          <input value={amount} inputMode="decimal" onChange={(event) => setAmount(event.target.value)} required />
         </label>
         <button type="submit">Save spending limit</button>
       </form>

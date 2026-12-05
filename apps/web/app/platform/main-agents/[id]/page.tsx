@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest, formatMinor } from "../../../lib/api";
+import { useCityCatalog } from "../../../lib/city-catalog";
 import { useCountryCatalog, withSelectedCountry } from "../../../lib/country-catalog";
 import { useSession } from "../../../lib/session";
 import { Button, EmptyState, FormField, FormTabs, InlineAlert, PageHeader, Select, StatusBadge } from "../../../ui/components";
@@ -65,8 +66,10 @@ export default function MainAgentDetailPage() {
   const [pending, setPending] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
+  const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
   const [access, setAccess] = useState({ name: "", username: "", password: "", confirm: "" });
   const countries = withSelectedCountry(useCountryCatalog(session.token), draft?.countryCode);
+  const cityCatalog = useCityCatalog(session.token, draft?.countryCode ?? "");
 
   async function load(): Promise<void> {
     if (!session.token) {
@@ -148,7 +151,21 @@ export default function MainAgentDetailPage() {
       countryCode: agent.countryCode,
     });
     setError("");
+    setInvalid(new Set());
     setEditing(true);
+  }
+
+  function clearInvalid(keys: string[]): void {
+    setInvalid((current) => {
+      if (keys.every((key) => !current.has(key))) {
+        return current;
+      }
+      const next = new Set(current);
+      for (const key of keys) {
+        next.delete(key);
+      }
+      return next;
+    });
   }
 
   async function saveProfile(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -156,11 +173,38 @@ export default function MainAgentDetailPage() {
     if (!agent || !draft) {
       return;
     }
+    const selected = cityCatalog.cities.find((city) => sameCity(city.name, draft.locality));
+    const gaps = new Set<string>();
+    if (draft.legalName.trim().length === 0) {
+      gaps.add("legalName");
+    }
+    if (draft.email.trim().length === 0) {
+      gaps.add("email");
+    }
+    if (draft.phone.trim().length === 0) {
+      gaps.add("phone");
+    }
+    if (draft.addressLine1.trim().length === 0) {
+      gaps.add("addressLine1");
+    }
+    if (draft.countryCode.trim().length === 0) {
+      gaps.add("countryCode");
+    }
+    if (!selected) {
+      gaps.add("locality");
+      gaps.add("timezone");
+    }
+    if (gaps.size > 0 || !selected) {
+      setInvalid(gaps);
+      setError("Check the required details. Legal name, address, city, email, phone, timezone, and country are required.");
+      return;
+    }
     setPending(true);
     setError("");
+    setInvalid(new Set());
     const result = await apiRequest<AgentDetail>(`/platform/main-agents/${agent.id}`, session.token, {
       method: "PATCH",
-      body: JSON.stringify(draft),
+      body: JSON.stringify({ ...draft, locality: selected.name, timezone: selected.timezone }),
     });
     setPending(false);
     if (!result.ok) {
@@ -244,41 +288,63 @@ export default function MainAgentDetailPage() {
       {agent && tab === "Overview" && editing && draft ? (
         <form className="agent-edit" onSubmit={(event) => void saveProfile(event)}>
           <p className="agent-edit-code">Agent code {agent.code}</p>
-          <FormField id="agent-legal-name" label="Legal name">
-            <input id="agent-legal-name" value={draft.legalName} required onChange={(event) => setDraft({ ...draft, legalName: event.target.value })} />
+          <p className="agent-edit-note">Fields marked * are required. Trading name, registration number, address line 2, region, and postal code are optional.</p>
+          <FormField id="agent-legal-name" label="Legal name" required error={invalid.has("legalName") ? "Required." : undefined}>
+            <input
+              id="agent-legal-name"
+              value={draft.legalName}
+              onChange={(event) => {
+                setDraft({ ...draft, legalName: event.target.value });
+                clearInvalid(["legalName"]);
+              }}
+            />
           </FormField>
-          <FormField id="agent-trading-name" label="Trading name">
+          <FormField id="agent-trading-name" label="Trading name" optional>
             <input id="agent-trading-name" value={draft.tradingName} onChange={(event) => setDraft({ ...draft, tradingName: event.target.value })} />
           </FormField>
-          <FormField id="agent-registration" label="Registration number">
+          <FormField id="agent-registration" label="Registration number" optional>
             <input id="agent-registration" value={draft.registrationNumber} onChange={(event) => setDraft({ ...draft, registrationNumber: event.target.value })} />
           </FormField>
-          <FormField id="agent-email" label="Email">
-            <input id="agent-email" type="email" value={draft.email} required onChange={(event) => setDraft({ ...draft, email: event.target.value })} />
+          <FormField id="agent-email" label="Email" required error={invalid.has("email") ? "Required." : undefined}>
+            <input
+              id="agent-email"
+              type="email"
+              value={draft.email}
+              onChange={(event) => {
+                setDraft({ ...draft, email: event.target.value });
+                clearInvalid(["email"]);
+              }}
+            />
           </FormField>
-          <FormField id="agent-phone" label="Phone">
-            <input id="agent-phone" value={draft.phone} required onChange={(event) => setDraft({ ...draft, phone: event.target.value })} />
+          <FormField id="agent-phone" label="Phone" required error={invalid.has("phone") ? "Required." : undefined}>
+            <input
+              id="agent-phone"
+              value={draft.phone}
+              onChange={(event) => {
+                setDraft({ ...draft, phone: event.target.value });
+                clearInvalid(["phone"]);
+              }}
+            />
           </FormField>
-          <FormField id="agent-timezone" label="Timezone">
-            <input id="agent-timezone" value={draft.timezone} required onChange={(event) => setDraft({ ...draft, timezone: event.target.value })} />
+          <FormField id="agent-address" label="Address" required error={invalid.has("addressLine1") ? "Required." : undefined}>
+            <input
+              id="agent-address"
+              value={draft.addressLine1}
+              onChange={(event) => {
+                setDraft({ ...draft, addressLine1: event.target.value });
+                clearInvalid(["addressLine1"]);
+              }}
+            />
           </FormField>
-          <FormField id="agent-address" label="Address">
-            <input id="agent-address" value={draft.addressLine1} required onChange={(event) => setDraft({ ...draft, addressLine1: event.target.value })} />
-          </FormField>
-          <FormField id="agent-address-2" label="Address line 2">
-            <input id="agent-address-2" value={draft.addressLine2} onChange={(event) => setDraft({ ...draft, addressLine2: event.target.value })} />
-          </FormField>
-          <FormField id="agent-city" label="City">
-            <input id="agent-city" value={draft.locality} required onChange={(event) => setDraft({ ...draft, locality: event.target.value })} />
-          </FormField>
-          <FormField id="agent-region" label="Region">
-            <input id="agent-region" value={draft.region} onChange={(event) => setDraft({ ...draft, region: event.target.value })} />
-          </FormField>
-          <FormField id="agent-postal" label="Postal code">
-            <input id="agent-postal" value={draft.postalCode} onChange={(event) => setDraft({ ...draft, postalCode: event.target.value })} />
-          </FormField>
-          <FormField id="agent-country" label="Country">
-            <Select id="agent-country" value={draft.countryCode} required onChange={(event) => setDraft({ ...draft, countryCode: event.target.value })}>
+          <FormField id="agent-country" label="Country" required error={invalid.has("countryCode") ? "Required." : undefined}>
+            <Select
+              id="agent-country"
+              value={draft.countryCode}
+              onChange={(event) => {
+                setDraft({ ...draft, countryCode: event.target.value, locality: "", timezone: "" });
+                clearInvalid(["countryCode", "locality", "timezone"]);
+              }}
+            >
               <option value="">Choose a country</option>
               {countries.map((country) => (
                 <option key={country.code} value={country.code}>
@@ -286,6 +352,49 @@ export default function MainAgentDetailPage() {
                 </option>
               ))}
             </Select>
+          </FormField>
+          <FormField
+            id="agent-city"
+            label="City"
+            required
+            hint={cityHint(draft.countryCode, cityCatalog.ready, cityCatalog.cities.length)}
+            error={invalid.has("locality") ? "Required." : undefined}
+          >
+            <Select
+              id="agent-city"
+              value={selectedCity(cityCatalog.cities, draft.locality)?.name ?? ""}
+              disabled={!draft.countryCode || !cityCatalog.ready}
+              onChange={(event) => {
+                const city = cityCatalog.cities.find((item) => item.name === event.target.value);
+                setDraft({ ...draft, locality: city?.name ?? "", timezone: city?.timezone ?? "" });
+                clearInvalid(["locality", "timezone"]);
+              }}
+            >
+              <option value="">{draft.countryCode ? (cityCatalog.ready ? "Choose a city" : "Loading cities") : "Choose a country first"}</option>
+              {cityCatalog.cities.map((city) => (
+                <option key={city.id} value={city.name}>
+                  {city.name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField
+            id="agent-timezone"
+            label="Timezone"
+            required
+            hint="Filled from the selected city."
+            error={invalid.has("timezone") ? "Required. Choose a city." : undefined}
+          >
+            <input id="agent-timezone" value={selectedCity(cityCatalog.cities, draft.locality)?.timezone ?? ""} readOnly placeholder="Choose a city" />
+          </FormField>
+          <FormField id="agent-region" label="Region" optional>
+            <input id="agent-region" value={draft.region} onChange={(event) => setDraft({ ...draft, region: event.target.value })} />
+          </FormField>
+          <FormField id="agent-address-2" label="Address line 2" optional>
+            <input id="agent-address-2" value={draft.addressLine2} onChange={(event) => setDraft({ ...draft, addressLine2: event.target.value })} />
+          </FormField>
+          <FormField id="agent-postal" label="Postal code" optional>
+            <input id="agent-postal" value={draft.postalCode} onChange={(event) => setDraft({ ...draft, postalCode: event.target.value })} />
           </FormField>
           <div className="actions">
             <Button type="submit" disabled={pending}>
@@ -297,6 +406,7 @@ export default function MainAgentDetailPage() {
               onClick={() => {
                 setEditing(false);
                 setError("");
+                setInvalid(new Set());
               }}
             >
               Cancel
@@ -446,6 +556,27 @@ function RetainedActivity({ agent }: { agent: AgentDetail }) {
       </ul>
     </div>
   );
+}
+
+function sameCity(left: string, right: string): boolean {
+  return left.trim().replace(/\s+/g, " ").toLowerCase() === right.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function selectedCity(cities: Array<{ name: string; timezone: string }>, locality: string): { name: string; timezone: string } | undefined {
+  return cities.find((city) => sameCity(city.name, locality));
+}
+
+function cityHint(countryCode: string, ready: boolean, count: number): string {
+  if (!countryCode) {
+    return "Choose a country first. The list is the cities saved for that country.";
+  }
+  if (!ready) {
+    return "Loading the cities saved for this country.";
+  }
+  if (count === 0) {
+    return "No city is listed for this country.";
+  }
+  return "Cities saved for this country. Choosing one fills the timezone.";
 }
 
 type ProfileDraft = {

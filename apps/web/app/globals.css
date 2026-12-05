@@ -2590,9 +2590,18 @@ main.workspace-main:has(.agent-directory) {
   grid-column: 1 / -1;
 }
 
-.agent-edit-code {
+.agent-edit-code,
+.agent-edit-note {
   margin: 0;
   color: var(--color-text-muted);
+}
+
+.agent-edit-note {
+  grid-column: 1 / -1;
+}
+
+.agent-edit input[readonly] {
+  background: #f4f7f8;
 }
 
 .agent-edit .ui-field input,

@@ -87,7 +87,7 @@ export type {
   CustomerReportRow,
   CustomerReportSummary,
 } from "./customer-report";
-export { cityName, createCityCatalog, knownTimezone } from "./city-catalog";
+export { catalogCity, cityName, createCityCatalog, knownTimezone } from "./city-catalog";
 export type { CatalogCity, CityCatalogRepository, CityCatalogResult } from "./city-catalog";
 export { createExchangeRates } from "./exchange-rate";
 export { formatExchangeRate, parseExchangeRate, quoteFromRateTable } from "./exchange-rate";

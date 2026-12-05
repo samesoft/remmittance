@@ -134,6 +134,36 @@ export function createCityCatalog(prisma: PrismaClient): CityCatalogRepository {
   };
 }
 
+/** The city row for a country and city name, including the timezone stored on that city. */
+export async function catalogCity(
+  prisma: PrismaClient,
+  countryCode: string,
+  locality: string,
+): Promise<{ name: string; timezone: string } | null> {
+  const country = countryCode.trim().toUpperCase();
+  const storedName = cityName(locality);
+  if (!isSelectableCountryCode(country) || !storedName) {
+    return null;
+  }
+  try {
+    const rows = await prisma.$queryRaw<Array<{ name: string; timezone: string }>>(Prisma.sql`
+      SELECT btrim(name) AS name, timezone
+      FROM app.city_catalog
+      WHERE country_code = ${country} AND lower(btrim(name)) = lower(${storedName})
+    `);
+    const row = rows[0];
+    if (!row?.timezone) {
+      return null;
+    }
+    return { name: row.name, timezone: row.timezone };
+  } catch (error) {
+    if (missingTable(error)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 function present(row: CatalogCity): CatalogCity {
   return {
     id: row.id,

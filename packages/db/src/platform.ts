@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
-import { Prisma, PrismaClient } from "./generated/prisma/client";
 import type { WriteResult } from "./authorization";
+import { catalogCity } from "./city-catalog";
+import { Prisma, PrismaClient } from "./generated/prisma/client";
 
 export type PlatformCompanyInput = {
   legalName: string;
@@ -356,6 +357,10 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
       if (!existing) {
         return { status: "not_found" };
       }
+      const city = await catalogCity(prisma, input.countryCode, input.locality);
+      if (!city) {
+        return { status: "invalid" };
+      }
       await prisma.mainAgent.update({
         where: { id: mainAgentId },
         data: {
@@ -365,10 +370,10 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
           registrationNumber: blank(input.registrationNumber),
           email: input.email,
           phone: input.phone,
-          timezone: input.timezone,
+          timezone: city.timezone,
           addressLine1: input.addressLine1,
           addressLine2: blank(input.addressLine2),
-          locality: input.locality,
+          locality: city.name,
           region: blank(input.region),
           postalCode: blank(input.postalCode),
           countryCode: input.countryCode,
