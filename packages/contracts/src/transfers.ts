@@ -6,6 +6,8 @@ export const transferDraftSchema = z.object({
   sourceAmountMinor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   feeMinor: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   quoteId: z.uuid().optional(),
+  destinationCountry: z.string().trim().regex(/^[A-Za-z]{2}$/).optional(),
+  destinationCity: z.string().trim().min(1).max(80).optional(),
 });
 
 export const transferQuoteRequestSchema = z.object({

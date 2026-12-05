@@ -9,6 +9,7 @@ import {
 import { errorText, mapFinanceError, type FinanceResult } from "./finance";
 import { formatMajor, quoteFee, type FeeRule, type GrantRule, type PromotionRule, type Rate } from "./fees";
 import { payoutPlaces, type PayoutCountry } from "./payout-places";
+import { receiverPlaceIsListed, recordReceiverPlace } from "./receiver-place";
 import type { TransferDraft } from "./transfers";
 
 type PlanRow = {
@@ -83,6 +84,8 @@ export type TransferPricingRepository = {
     sourceAmountMinor: number;
     feeMinor?: number;
     idempotencyKey: string;
+    destinationCountry?: string;
+    destinationCity?: string;
   }): Promise<FinanceResult<TransferDraft>>;
 };
 
@@ -320,8 +323,20 @@ export function createTransferPricing(prisma: PrismaClient): TransferPricingRepo
       if (quote.principalMinor !== BigInt(input.sourceAmountMinor)) {
         return { status: "conflict", reason: "quote_mismatch" };
       }
+      if (
+        input.destinationCountry &&
+        input.destinationCountry.trim().toUpperCase() !== quote.toCountry.trim().toUpperCase()
+      ) {
+        return { status: "conflict", reason: "quote_mismatch" };
+      }
       if (input.feeMinor !== undefined && BigInt(input.feeMinor) !== quote.feeMinor) {
         return { status: "conflict", reason: "fee_changed" };
+      }
+      if (
+        (input.destinationCountry || input.destinationCity) &&
+        !(await receiverPlaceIsListed(prisma, input.destinationCountry ?? "", input.destinationCity ?? ""))
+      ) {
+        return { status: "invalid" };
       }
       const draft = await callDraft(prisma, {
         actorUserId: input.actorUserId,
@@ -333,6 +348,17 @@ export function createTransferPricing(prisma: PrismaClient): TransferPricingRepo
       });
       if (draft.status !== "ok") {
         return draft;
+      }
+      if (input.destinationCountry && input.destinationCity) {
+        const recorded = await recordReceiverPlace(prisma, {
+          actorUserId: input.actorUserId,
+          remittanceId: draft.value.id,
+          country: input.destinationCountry,
+          city: input.destinationCity,
+        });
+        if (!recorded) {
+          return { status: "invalid" };
+        }
       }
       if (quote.remittanceId && quote.remittanceId !== draft.value.id) {
         return { status: "conflict", reason: "quote_used" };

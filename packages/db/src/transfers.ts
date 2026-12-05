@@ -1,5 +1,6 @@
 import { PrismaClient } from "./generated/prisma/client";
 import { errorText, mapFinanceError, type FinanceResult } from "./finance";
+import { receiverPlaceIsListed, recordReceiverPlace } from "./receiver-place";
 
 export type TransferDraft = {
   id: string;
@@ -16,6 +17,8 @@ export type TransferRepository = {
     sourceAmountMinor: number;
     feeMinor: number;
     idempotencyKey: string;
+    destinationCountry?: string;
+    destinationCity?: string;
   }): Promise<FinanceResult<TransferDraft>>;
   readDraft(input: { actorUserId: string; remittanceId: string }): Promise<FinanceResult<Record<string, unknown>>>;
   review(input: { actorUserId: string; remittanceId: string }): Promise<FinanceResult<Record<string, unknown>>>;
@@ -93,8 +96,11 @@ async function call<T>(run: () => Promise<T | undefined>): Promise<FinanceResult
 
 export function createTransfers(prisma: PrismaClient): TransferRepository {
   return {
-    draft(input) {
-      return call(async () => {
+    async draft(input) {
+      if ((input.destinationCountry || input.destinationCity) && !(await receiverPlaceIsListed(prisma, input.destinationCountry ?? "", input.destinationCity ?? ""))) {
+        return { status: "invalid" };
+      }
+      const result = await call(async () => {
         const rows = await prisma.$queryRaw<Array<{ result: TransferDraft | string }>>`
           SELECT app.transfer_draft(
             ${input.actorUserId}::uuid,
@@ -107,6 +113,16 @@ export function createTransfers(prisma: PrismaClient): TransferRepository {
         `;
         return jsonValue(rows[0]?.result);
       });
+      if (result.status !== "ok" || !input.destinationCountry || !input.destinationCity) {
+        return result;
+      }
+      const recorded = await recordReceiverPlace(prisma, {
+        actorUserId: input.actorUserId,
+        remittanceId: result.value.id,
+        country: input.destinationCountry,
+        city: input.destinationCity,
+      });
+      return recorded ? result : { status: "invalid" };
     },
     readDraft(input) {
       return call(async () => {

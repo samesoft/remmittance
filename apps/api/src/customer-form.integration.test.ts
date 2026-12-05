@@ -240,6 +240,18 @@ test("customer form setup pins a version and enforces required fields", { skip }
     assert.equal(stillRequired.statusCode, 400);
     assert.equal(stillRequired.json().field, "employer_name");
 
+    await admin.query(`
+      INSERT INTO app.country_catalog (code, name)
+      SELECT 'KE', 'Kenya'
+      WHERE NOT EXISTS (SELECT 1 FROM app.country_catalog WHERE btrim(code) = 'KE')
+    `);
+    await admin.query(`
+      INSERT INTO app.city_catalog (country_code, name, timezone)
+      SELECT 'KE', 'Nairobi', 'Africa/Nairobi'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM app.city_catalog WHERE btrim(country_code) = 'KE' AND lower(btrim(name)) = 'nairobi'
+      )
+    `);
     const completed = await app.inject({
       method: "POST",
       url: `/customer-intakes/${intake.id}/submission`,
@@ -249,6 +261,7 @@ test("customer form setup pins a version and enforces required fields", { skip }
         middleName: "María",
         lastName: "Álvarez López",
         mobile: "+15551230001",
+        residenceRegion: "Nairobi",
         answers: { employment_status: "employed", employer_name: "Same Soft", nationality: "KE" },
       },
     });

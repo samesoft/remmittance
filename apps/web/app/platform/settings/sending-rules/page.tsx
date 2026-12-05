@@ -80,7 +80,7 @@ export default function SendingRulesPage() {
   const [cityId, setCityId] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [savedTimezone, setSavedTimezone] = useState("");
-  const cities = useCityCatalog(session.token, country);
+  const cities = useCityCatalog(session.token, country).cities;
   const [singleMode, setSingleMode] = useState<(typeof modes)[number]>("SET_AMOUNT");
   const [singleAmount, setSingleAmount] = useState("");
   const [monthlyMode, setMonthlyMode] = useState<(typeof modes)[number]>("SET_AMOUNT");

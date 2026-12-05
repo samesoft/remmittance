@@ -19,26 +19,36 @@ const previewCities: CatalogCity[] = [
 ];
 
 /** Cities saved for one country. Preview uses a small sample so the form can be tried. */
-export function useCityCatalog(token: string, countryCode: string): CatalogCity[] {
-  const [cities, setCities] = useState<CatalogCity[]>([]);
+export function useCityCatalog(token: string, countryCode: string): { cities: CatalogCity[]; ready: boolean } {
+  const [loaded, setLoaded] = useState<{ country: string; cities: CatalogCity[]; ready: boolean }>({
+    country: "",
+    cities: [],
+    ready: false,
+  });
 
   useEffect(() => {
     const country = countryCode.trim().toUpperCase();
     if (!/^[A-Z]{2}$/.test(country)) {
-      setCities([]);
+      setLoaded({ country: "", cities: [], ready: false });
       return;
     }
     if (entryPreview) {
-      setCities(previewCities.filter((city) => city.countryCode === country));
+      setLoaded({
+        country,
+        cities: previewCities.filter((city) => city.countryCode === country),
+        ready: true,
+      });
       return;
     }
     if (!token) {
+      setLoaded({ country, cities: [], ready: false });
       return;
     }
     let cancel = false;
+    setLoaded({ country, cities: [], ready: false });
     void apiRequest<CatalogCity[]>(`/cities?country=${country}`, token).then((result) => {
       if (!cancel) {
-        setCities(result.ok ? result.data : []);
+        setLoaded({ country, cities: result.ok ? result.data : [], ready: true });
       }
     });
     return () => {
@@ -46,5 +56,9 @@ export function useCityCatalog(token: string, countryCode: string): CatalogCity[
     };
   }, [token, countryCode]);
 
-  return cities;
+  const current = countryCode.trim().toUpperCase();
+  if (loaded.country !== current) {
+    return { cities: [], ready: false };
+  }
+  return { cities: loaded.cities, ready: loaded.ready };
 }

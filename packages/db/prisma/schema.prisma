@@ -1154,6 +1154,8 @@ model Remittance {
   purposeCode       String?          @map("purpose_code")
   purposeLabel      String?          @map("purpose_label")
   purposeExplanation String?         @map("purpose_explanation")
+  destinationCountry String?         @map("destination_country") @db.Char(2)
+  destinationCity   String?          @map("destination_city")
   limitRevision     Int              @default(0) @map("limit_revision")
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { DocumentCapture } from "../../intake/document-capture";
 import { apiRequest } from "../../lib/api";
+import { useCityCatalog } from "../../lib/city-catalog";
 import { useCountryCatalog } from "../../lib/country-catalog";
 import { callingCountries, digitPlaceholder, maskNationalDigits, mobileEntry } from "@remit/contracts";
 import { composeE164 } from "../../lib/countries";
@@ -105,6 +106,10 @@ export default function DeskIntakePage() {
   const [mobileDigits, setMobileDigits] = useState("");
   const [residenceCountry, setResidenceCountry] = useState("");
   const [countryChosen, setCountryChosen] = useState(false);
+  const [receiverCity, setReceiverCity] = useState("");
+  const [cityChosen, setCityChosen] = useState(false);
+  const receiverCityCatalog = useCityCatalog(session.token, slot === "receiver" ? residenceCountry : "");
+  const receiverCities = receiverCityCatalog.cities;
   const [consent, setConsent] = useState(false);
   const [manualLink, setManualLink] = useState("");
   const [copyNote, setCopyNote] = useState("");
@@ -235,6 +240,16 @@ export default function DeskIntakePage() {
     }
   }, [countryChosen, preview?.outletCountry, receiverPlace, residenceCountry, slot]);
 
+  useEffect(() => {
+    if (slot !== "receiver" || cityChosen) {
+      return;
+    }
+    const named = receiverPlace?.city ?? "";
+    if (named && receiverCities.some((city) => city.name === named)) {
+      setReceiverCity(named);
+    }
+  }, [cityChosen, receiverCities, receiverPlace, slot]);
+
   async function ensureSession(capture: "device" | "whatsapp", phone?: string): Promise<StartedIntake | null> {
     if (!/^[A-Z]{2}$/.test(residenceCountry)) {
       setError("Country is required.");
@@ -292,6 +307,10 @@ export default function DeskIntakePage() {
       setError("Country is required.");
       return;
     }
+    if (slot === "receiver" && (!receiverCityCatalog.ready || !receiverCities.some((city) => city.name === receiverCity))) {
+      setError(receiverCityCatalog.ready && receiverCities.length === 0 ? "No city is listed for this country." : "City is required.");
+      return;
+    }
     if (!firstName.trim() || !lastName.trim()) {
       setError("First name and last name are required.");
       return;
@@ -326,6 +345,7 @@ export default function DeskIntakePage() {
       lastName: lastName.trim(),
       mobile: phone,
       residenceCountry,
+      ...(slot === "receiver" ? { residenceRegion: receiverCity } : {}),
       answers: nextAnswers,
       confirmNames: true,
     };
@@ -558,6 +578,8 @@ export default function DeskIntakePage() {
               onChange={(event) => {
                 setCountryChosen(true);
                 setResidenceCountry(event.target.value);
+                setCityChosen(false);
+                setReceiverCity("");
               }}
             >
               <option value="">Choose</option>
@@ -566,6 +588,27 @@ export default function DeskIntakePage() {
               ))}
             </select>
           </label>
+          {slot === "receiver" ? (
+            <label className="intake-country">
+              City · Required
+              <select
+                required
+                value={receiverCity}
+                onChange={(event) => {
+                  setCityChosen(true);
+                  setReceiverCity(event.target.value);
+                }}
+              >
+                <option value="">Choose</option>
+                {receiverCities.map((city) => (
+                  <option key={city.id} value={city.name}>{city.name}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {slot === "receiver" && receiverCityCatalog.ready && receiverCities.length === 0 ? (
+            <p className="error">No city is listed for this country.</p>
+          ) : null}
           {slotReady && slot !== "receiver" ? (
             <div className="choice-row">
               <button type="button" aria-pressed={method === "manual"} onClick={() => setMethod("manual")}>Enter manually</button>
@@ -920,6 +963,7 @@ const saveFieldNames: Record<string, string> = {
   residential_address: "Residential address",
   nationality: "Nationality",
   residenceCountry: "Country",
+  residenceRegion: "City",
   occupation: "Occupation",
   employment_status: "Employment status",
   employer_name: "Place of work",
@@ -940,6 +984,12 @@ function saveFailure(result: { error: string; field?: string }): string {
   }
   if (result.field === "nationality") {
     return "Choose a nationality from the list.";
+  }
+  if (result.field === "residenceRegion") {
+    return "Choose a city listed for this country.";
+  }
+  if (result.field === "residenceCountry" && result.error === "invalid") {
+    return "Choose a country from the list.";
   }
   if (result.error === "field_required") {
     return requiredFieldMessage(result.field);

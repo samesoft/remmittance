@@ -423,12 +423,30 @@ test("intake approval creates one customer and returns that person to the origin
     assert.equal(file.statusCode, 200);
     assert.equal(file.headers["cache-control"], "no-store");
 
+    await admin.query(`
+      INSERT INTO app.country_catalog (code, name)
+      SELECT 'US', 'United States'
+      WHERE NOT EXISTS (SELECT 1 FROM app.country_catalog WHERE btrim(code) = 'US')
+    `);
+    await admin.query(`
+      INSERT INTO app.city_catalog (country_code, name, timezone)
+      SELECT 'US', 'New York', 'America/New_York'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM app.city_catalog WHERE btrim(country_code) = 'US' AND lower(btrim(name)) = 'new york'
+      )
+    `);
     const receiver = await openIntake("US", "RECEIVER");
     assert.equal((await app.inject({
       method: "POST",
       url: `/customer-intakes/${receiver}/submission`,
       headers,
-      payload: { firstName: "Maria", lastName: "Alvarez", answers: { employment_status: "unemployed" } },
+      payload: {
+        firstName: "Maria",
+        lastName: "Alvarez",
+        residenceCountry: "US",
+        residenceRegion: "New York",
+        answers: { employment_status: "unemployed" },
+      },
     })).statusCode, 200);
     const matched = await app.inject({
       method: "POST",

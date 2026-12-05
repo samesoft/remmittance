@@ -222,6 +222,7 @@ export type IntakeWrite = {
   lastName?: string | null;
   mobile?: string | null;
   residenceCountry?: string | null;
+  residenceRegion?: string | null;
   answers?: Record<string, string>;
   markInProgress?: boolean;
 };
@@ -754,6 +755,33 @@ const intakeInclude = {
 
 type IntakeRow = Prisma.CustomerIntakeSessionGetPayload<{ include: typeof intakeInclude }>;
 
+async function receiverPlaceListed(
+  tx: Prisma.TransactionClient,
+  country: string | null,
+  city: string | null,
+): Promise<"ok" | "country" | "city"> {
+  const code = country?.trim().toUpperCase() ?? "";
+  const name = city?.trim() ?? "";
+  if (!/^[A-Z]{2}$/.test(code)) {
+    return "country";
+  }
+  const countries = await tx.$queryRaw<Array<{ code: string }>>`
+    SELECT code FROM app.country_catalog WHERE btrim(code) = ${code} LIMIT 1
+  `;
+  if (!countries[0]) {
+    return "country";
+  }
+  if (!name) {
+    return "city";
+  }
+  const cities = await tx.$queryRaw<Array<{ name: string }>>`
+    SELECT name FROM app.city_catalog
+    WHERE btrim(country_code) = ${code} AND btrim(name) = ${name}
+    LIMIT 1
+  `;
+  return cities[0] ? "ok" : "city";
+}
+
 function normalizeCountry(value: string | null): { status: "ok"; value: string | null } | { status: "invalid" } {
   const code = value?.trim().toUpperCase() ?? "";
   if (!code) {
@@ -798,6 +826,12 @@ export async function writeIntake(
         return { status: "invalid", reason: "invalid", field: "residenceCountry" };
       }
       const residenceCountry = country.status === "keep" ? session.residenceCountry : country.value;
+      const residenceRegion = input.residenceRegion === undefined
+        ? session.residenceRegion
+        : input.residenceRegion?.trim() || null;
+      if (residenceRegion && residenceRegion.length > 80) {
+        return { status: "invalid", reason: "invalid", field: "residenceRegion" };
+      }
       if (submit && !residenceCountry) {
         return { status: "invalid", reason: "field_required", field: "residenceCountry" };
       }
@@ -820,6 +854,16 @@ export async function writeIntake(
             }
           }
         }
+        if (session.intakeRole === "RECEIVER") {
+          const place = await receiverPlaceListed(tx, residenceCountry, residenceRegion);
+          if (place !== "ok") {
+            return {
+              status: "invalid",
+              reason: place === "country" ? "invalid" : "field_required",
+              field: place === "country" ? "residenceCountry" : "residenceRegion",
+            };
+          }
+        }
       }
       await tx.customerIntakeAnswer.deleteMany({ where: { intakeSessionId: session.id } });
       if (prepared.value.length > 0) {
@@ -839,6 +883,7 @@ export async function writeIntake(
           lastName: names.value.lastName,
           pendingE164: names.value.mobile,
           residenceCountry,
+          residenceRegion,
           status: "DRAFT",
           operatorStatus: submit ? "SUBMITTED" : input.markInProgress ? "IN_PROGRESS" : undefined,
         },

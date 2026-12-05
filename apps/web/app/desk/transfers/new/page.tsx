@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiRequest, idempotencyKey } from "../../../lib/api";
+import { useCityCatalog } from "../../../lib/city-catalog";
 import { useCountryCatalog } from "../../../lib/country-catalog";
 import {
   readCounterTransfer,
@@ -69,26 +70,20 @@ function receiverRegistrationHref(country: string, city: string): string {
   return `/desk/intake?${params.toString()}`;
 }
 
-function payoutCountryName(code: string): string {
-  try {
-    return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
 function PayoutPlaceFields({
-  places,
+  countries,
   country,
   city,
   cities,
+  citiesReady,
   onCountry,
   onCity,
 }: {
-  places: Array<{ code: string; cities: string[] }>;
+  countries: Array<{ code: string; name: string }>;
   country: string;
   city: string;
   cities: string[];
+  citiesReady: boolean;
   onCountry: (code: string) => void;
   onCity: (city: string) => void;
 }) {
@@ -98,27 +93,26 @@ function PayoutPlaceFields({
         Receiver country
         <select value={country} onChange={(event) => onCountry(event.target.value)}>
           <option value="">Choose a country</option>
-          {places.map((place) => (
-            <option key={place.code} value={place.code}>
-              {payoutCountryName(place.code)}
+          {countries.map((item) => (
+            <option key={item.code} value={item.code}>
+              {item.name}
             </option>
           ))}
         </select>
       </label>
-      {cities.length > 1 ? (
-        <label>
-          City
-          <select value={city} onChange={(event) => onCity(event.target.value)}>
-            <option value="">Choose a city</option>
-            {cities.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      {places.length === 0 ? <p className="send-note">No payout country is available until an agent is created there.</p> : null}
+      <label>
+        City
+        <select value={city} onChange={(event) => onCity(event.target.value)}>
+          <option value="">Choose a city</option>
+          {cities.map((item) => (
+            <option key={item} value={item}>
+              {item}
+            </option>
+          ))}
+        </select>
+      </label>
+      {countries.length === 0 ? <p className="send-note">No country is listed yet.</p> : null}
+      {citiesReady && cities.length === 0 ? <p className="send-note">No city is listed for this country.</p> : null}
     </>
   );
 }
@@ -133,7 +127,8 @@ function countryLabel(code: string | null, names: Map<string, string>): string {
 export default function NewTransferPage() {
   const session = useSession();
   const token = session.token;
-  const countryNames = new Map(useCountryCatalog(token).map((country) => [country.code, country.name]));
+  const catalogCountries = useCountryCatalog(token);
+  const countryNames = new Map(catalogCountries.map((country) => [country.code, country.name]));
   const platformAdmin = session.principal?.platformRoles.includes("PLATFORM_ADMIN") === true;
   const [membershipId, setMembershipId] = useState("");
   const [draft, setDraft] = useState<CounterTransfer>(readCounterTransfer());
@@ -158,7 +153,9 @@ export default function NewTransferPage() {
   const [eligibility, setEligibility] = useState<{ decision: string; notice: string; amount: string } | null>(null);
   const [destinationCountry, setDestinationCountry] = useState(() => readCounterTransfer().destinationCountry ?? "");
   const [destinationCity, setDestinationCity] = useState(() => readCounterTransfer().destinationCity ?? "");
-  const [places, setPlaces] = useState<Array<{ code: string; cities: string[] }>>([]);
+  const destinationCityCatalog = useCityCatalog(token, destinationCountry);
+  const destinationCityNames = destinationCityCatalog.cities.map((city) => city.name);
+  const destinationCityKey = destinationCityNames.join("\n");
   const [chosenGrantId, setChosenGrantId] = useState<string | null>(null);
   const [deskQuote, setDeskQuote] = useState<DeskQuote | null>(null);
   const listGeneration = useRef(0);
@@ -171,12 +168,10 @@ export default function NewTransferPage() {
   }
 
   function chooseCountry(code: string): void {
-    const cities = places.find((place) => place.code === code)?.cities ?? [];
-    const city = cities.length === 1 ? cities[0] ?? "" : "";
     setChosenGrantId(null);
     setDestinationCountry(code);
-    setDestinationCity(city);
-    writeCounterTransfer({ ...readCounterTransfer(), destinationCountry: code, destinationCity: city });
+    setDestinationCity("");
+    writeCounterTransfer({ ...readCounterTransfer(), destinationCountry: code, destinationCity: "" });
   }
 
   function chooseCity(city: string): void {
@@ -222,22 +217,20 @@ export default function NewTransferPage() {
   }
 
   useEffect(() => {
-    if (!token || !membershipId) {
-      setPlaces([]);
+    if (!destinationCityCatalog.ready) {
       return;
     }
-    void apiRequest<Array<{ code: string; cities: string[] }>>("/payout-places", token, { headers: headers() }).then((result) => {
-      const listed = result.ok ? result.data : [];
-      setPlaces(listed);
-      const stored = readCounterTransfer();
-      const match = listed.find((place) => place.code === (stored.destinationCountry ?? ""));
-      if (match?.cities.length === 1) {
-        const onlyCity = match.cities[0] ?? "";
-        setDestinationCity(onlyCity);
-        writeCounterTransfer({ ...stored, destinationCity: onlyCity });
-      }
-    });
-  }, [token, membershipId]);
+    const names = destinationCityKey ? destinationCityKey.split("\n") : [];
+    if (names.length !== 1) {
+      return;
+    }
+    const onlyCity = names[0] ?? "";
+    if (!onlyCity || destinationCity === onlyCity) {
+      return;
+    }
+    setDestinationCity(onlyCity);
+    writeCounterTransfer({ ...readCounterTransfer(), destinationCountry, destinationCity: onlyCity });
+  }, [destinationCity, destinationCityCatalog.ready, destinationCityKey, destinationCountry]);
 
   useEffect(() => {
     setMembershipId(readMembershipId());
@@ -307,6 +300,8 @@ export default function NewTransferPage() {
       mobile: string | null;
       customerId: string | null;
       captureMode: string;
+      residenceCountry: string | null;
+      residenceRegion: string | null;
     }>(`/customer-intakes/${stored.pendingIntakeId}`, token, { headers: headers() }).then((result) => {
       if (!result.ok) {
         return;
@@ -323,11 +318,21 @@ export default function NewTransferPage() {
         awaiting: false,
       };
       const current = readCounterTransfer();
+      const receiverPlace = current.pendingSlot === "receiver" && /^[A-Z]{2}$/.test(result.data.residenceCountry ?? "")
+        ? {
+            destinationCountry: (result.data.residenceCountry ?? "").trim(),
+            destinationCity: result.data.residenceRegion?.trim() ?? "",
+          }
+        : {};
       const next =
         current.pendingSlot === "receiver"
           ? applyReceiver({ ...current, sender: usable(current.sender) }, party)
           : applySender(current, party);
-      remember({ ...next, pendingSlot: null, pendingIntakeId: "" });
+      if (receiverPlace.destinationCountry) {
+        setDestinationCountry(receiverPlace.destinationCountry);
+        setDestinationCity(receiverPlace.destinationCity);
+      }
+      remember({ ...next, ...receiverPlace, pendingSlot: null, pendingIntakeId: "" });
       setPendingNote("");
       setSenderMiss(false);
       if (next.sender?.customerId) {
@@ -476,9 +481,7 @@ export default function NewTransferPage() {
   const selectedPurpose = purposes.find((purpose) => purpose.code === draft.purposeCode);
   const minor = exponent === null ? null : toMinorUnits(draft.amount, exponent);
   const reviewAllowed = canReviewTransfer(setup);
-  const destinationCities = places.find((place) => place.code === destinationCountry)?.cities ?? [];
-  const cityRequired = destinationCities.length > 1;
-  const placeReady = destinationCountry.length > 0 && (!cityRequired || destinationCity.length > 0);
+  const placeReady = /^[A-Z]{2}$/.test(destinationCountry) && destinationCityNames.includes(destinationCity);
   const quoteMatches =
     deskQuote?.available === true &&
     minor !== null &&
@@ -633,10 +636,11 @@ export default function NewTransferPage() {
                 </form>
               ) : null}
               <PayoutPlaceFields
-                places={places}
+                countries={catalogCountries}
                 country={destinationCountry}
                 city={destinationCity}
-                cities={destinationCities}
+                cities={destinationCityNames}
+                citiesReady={destinationCityCatalog.ready}
                 onCountry={chooseCountry}
                 onCity={chooseCity}
               />
@@ -645,7 +649,7 @@ export default function NewTransferPage() {
                   Register new receiver
                 </ButtonLink>
               ) : (
-                <p className="send-note">Choose the receiver country before registering. Only countries with an agent are listed.</p>
+                <p className="send-note">Choose the receiver country and city before registering.</p>
               )}
             </div>
           ) : null}
@@ -774,6 +778,8 @@ export default function NewTransferPage() {
                       sourceAmountMinor: Number(minor),
                       feeMinor: Number(deskQuote.feeMinor),
                       quoteId: deskQuote.id,
+                      destinationCountry,
+                      destinationCity,
                     }),
                   });
                   if (!result.ok) {
@@ -831,10 +837,11 @@ export default function NewTransferPage() {
               }}
             >
               <PayoutPlaceFields
-                places={places}
+                countries={catalogCountries}
                 country={destinationCountry}
                 city={destinationCity}
-                cities={destinationCities}
+                cities={destinationCityNames}
+                citiesReady={destinationCityCatalog.ready}
                 onCountry={chooseCountry}
                 onCity={chooseCity}
               />

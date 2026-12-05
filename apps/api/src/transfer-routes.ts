@@ -111,6 +111,8 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
           sourceAmountMinor: parsed.data.sourceAmountMinor,
           feeMinor: parsed.data.feeMinor,
           idempotencyKey: key,
+          destinationCountry: parsed.data.destinationCountry,
+          destinationCity: parsed.data.destinationCity,
         }),
       );
       return;
@@ -124,6 +126,8 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
         receiverCustomerId: parsed.data.receiverCustomerId,
         sourceAmountMinor: parsed.data.sourceAmountMinor,
         feeMinor: parsed.data.feeMinor,
+        destinationCountry: parsed.data.destinationCountry,
+        destinationCity: parsed.data.destinationCity,
       }),
     );
   });
