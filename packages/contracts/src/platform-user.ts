@@ -27,7 +27,6 @@ export const updatePlatformSignInSchema = z
       .trim()
       .toLowerCase()
       .regex(/^[a-z0-9][a-z0-9._-]{1,31}$/),
-    currentPassword: z.string().min(1).max(72),
     newPassword: z.string().min(8).max(72),
     confirmPassword: z.string().min(8).max(72),
   })

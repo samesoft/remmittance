@@ -16,10 +16,9 @@ test("a platform user is a username, a password, and a platform role", () => {
   }
 });
 
-test("a profile edit requires the current password and the same new password twice", () => {
+test("a platform admin reset uses the new password twice and not the current password", () => {
   const parsed = updatePlatformSignInSchema.safeParse({
     username: "Platform.Admin",
-    currentPassword: "current-secret",
     newPassword: "a-new-secret",
     confirmPassword: "a-new-secret",
   });
@@ -30,7 +29,6 @@ test("a profile edit requires the current password and the same new password twi
   assert.equal(
     updatePlatformSignInSchema.safeParse({
       username: "platform.admin",
-      currentPassword: "current-secret",
       newPassword: "a-new-secret",
       confirmPassword: "a-different-secret",
     }).success,

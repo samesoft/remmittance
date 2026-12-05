@@ -31,7 +31,6 @@ const usersCacheKey = "remit.platformUsers";
 
 const emptyProfile = {
   username: "",
-  currentPassword: "",
   newPassword: "",
   confirmPassword: "",
 };
@@ -78,14 +77,11 @@ function profileError(code: string): string {
   if (code === "confirm_password") {
     return "Enter the new password the same way in both fields.";
   }
-  if (code === "current_password") {
-    return "The current password is incorrect.";
-  }
   if (code === "conflict") {
     return "That username is already in use.";
   }
   if (code === "invalid_request") {
-    return "Enter a username, the current password, and the same new password twice.";
+    return "Enter a username and the same new password twice.";
   }
   return "The profile could not be saved.";
 }
@@ -180,7 +176,7 @@ export default function PlatformUsersPage() {
       body: JSON.stringify(profile),
     });
     setPending("");
-    setProfile({ ...profile, currentPassword: "", newPassword: "", confirmPassword: "" });
+    setProfile({ ...profile, newPassword: "", confirmPassword: "" });
     if (!result.ok) {
       setError(profileError(result.error));
       return;
@@ -316,17 +312,6 @@ export default function PlatformUsersPage() {
               required
               minLength={2}
               maxLength={32}
-            />
-          </FormField>
-          <FormField id="profile-current-password" label="Current password">
-            <input
-              id="profile-current-password"
-              type="password"
-              value={profile.currentPassword}
-              onChange={(event) => setProfile({ ...profile, currentPassword: event.target.value })}
-              autoComplete="current-password"
-              required
-              maxLength={72}
             />
           </FormField>
           <FormField id="profile-new-password" label="New password">

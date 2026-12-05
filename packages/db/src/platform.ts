@@ -166,7 +166,7 @@ export type PlatformRepository = {
   updatePlatformSignIn(
     actorUserId: string,
     appUserId: string,
-    input: { username: string; currentPassword: string; newPassword: string },
+    input: { username: string; newPassword: string },
   ): Promise<WriteResult<{ username: string; email: string }> | { status: "current_password" }>;
   readRoleMenus(role: string): Promise<string[]>;
   replaceRoleMenus(actorUserId: string, role: string, hrefs: string[]): Promise<WriteResult<{ role: string; hrefs: string[] }>>;
@@ -674,7 +674,7 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
             ${actorUserId}::uuid,
             ${appUserId}::uuid,
             ${input.username},
-            ${input.currentPassword},
+            ${""},
             ${input.newPassword}
           )
         `;
