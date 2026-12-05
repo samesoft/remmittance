@@ -14,6 +14,7 @@ export const menuHrefSchema = z.enum([
   "/platform/users",
   "/platform/role-menus",
   "/platform/main-agents",
+  "/platform/customers",
   "/platform/settings/customer-forms",
   "/platform/settings/agent-requirements",
   "/platform/settings/local-issuer",

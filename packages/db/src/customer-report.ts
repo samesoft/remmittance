@@ -1,0 +1,311 @@
+import { Prisma, type PrismaClient } from "./generated/prisma/client";
+
+const pageSize = 50;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type CustomerReportSummary = {
+  total: number;
+  countries: Array<{ country: string | null; count: number }>;
+};
+
+export type CustomerReportRow = {
+  id: string;
+  reference: string;
+  givenName: string;
+  familyName: string;
+  country: string | null;
+  mobile: string | null;
+  agentName: string;
+};
+
+export type CustomerReportPage = {
+  customers: CustomerReportRow[];
+  nextCursor: string | null;
+};
+
+export type CustomerReportResult<T> =
+  | { status: "ok"; value: T }
+  | { status: "forbidden" }
+  | { status: "invalid"; field: string };
+
+type NameCursor = { kind: "name"; family: string; given: string; id: string };
+type MobileCursor = { kind: "mobile"; mobile: string; id: string };
+
+export type PreparedCustomerReport = {
+  country: string | null;
+  name: { kind: "none" } | { kind: "either"; prefix: string } | { kind: "both"; given: string; family: string };
+  mobilePrefix: string | null;
+  cursor: NameCursor | MobileCursor | null;
+};
+
+export type CustomerReportRepository = {
+  summary(actorUserId: string): Promise<CustomerReportResult<CustomerReportSummary>>;
+  list(
+    actorUserId: string,
+    input: { country?: string; name?: string; mobile?: string; cursor?: string },
+  ): Promise<CustomerReportResult<CustomerReportPage>>;
+};
+
+export function prepareCustomerReport(input: {
+  country?: string;
+  name?: string;
+  mobile?: string;
+  cursor?: string;
+}): CustomerReportResult<PreparedCustomerReport> {
+  const country = input.country?.trim().toUpperCase() ?? "";
+  if (country && !/^[A-Z]{2}$/.test(country)) {
+    return { status: "invalid", field: "country" };
+  }
+  const name = prepareName(input.name ?? "");
+  if (name.status !== "ok") {
+    return name;
+  }
+  const mobile = prepareMobile(input.mobile ?? "");
+  if (mobile.status !== "ok") {
+    return mobile;
+  }
+  const cursor = decodeCursor(input.cursor ?? "");
+  if (cursor.status !== "ok") {
+    return cursor;
+  }
+  if (cursor.value && mobile.value && cursor.value.kind !== "mobile") {
+    return { status: "invalid", field: "cursor" };
+  }
+  if (cursor.value && !mobile.value && cursor.value.kind !== "name") {
+    return { status: "invalid", field: "cursor" };
+  }
+  return {
+    status: "ok",
+    value: {
+      country: country || null,
+      name: name.value,
+      mobilePrefix: mobile.value,
+      cursor: cursor.value,
+    },
+  };
+}
+
+export function createCustomerReport(prisma: PrismaClient): CustomerReportRepository {
+  return {
+    async summary(actorUserId) {
+      if (!(await isPlatformAdmin(prisma, actorUserId))) {
+        return { status: "forbidden" };
+      }
+      const rows = await prisma.$queryRaw<Array<{ country: string | null; total: string }>>`
+        SELECT residence_country AS country, count(*)::text AS total
+        FROM app.customers
+        GROUP BY residence_country
+      `;
+      const countries = rows
+        .map((row) => ({
+          country: row.country?.trim() || null,
+          count: Number(row.total),
+        }))
+        .sort((left, right) => right.count - left.count || (left.country ?? "").localeCompare(right.country ?? ""));
+      return {
+        status: "ok",
+        value: {
+          total: countries.reduce((sum, row) => sum + row.count, 0),
+          countries,
+        },
+      };
+    },
+
+    async list(actorUserId, input) {
+      if (!(await isPlatformAdmin(prisma, actorUserId))) {
+        return { status: "forbidden" };
+      }
+      const prepared = prepareCustomerReport(input);
+      if (prepared.status !== "ok") {
+        return prepared;
+      }
+      const rows = prepared.value.mobilePrefix
+        ? await listByMobile(prisma, prepared.value)
+        : await listByName(prisma, prepared.value);
+      const page = rows.slice(0, pageSize);
+      const last = page[page.length - 1];
+      return {
+        status: "ok",
+        value: {
+          customers: page.map(presentRow),
+          nextCursor: rows.length > pageSize && last ? encodeCursor(prepared.value.mobilePrefix, last) : null,
+        },
+      };
+    },
+  };
+}
+
+async function listByName(prisma: PrismaClient, query: PreparedCustomerReport): Promise<RawRow[]> {
+  const filters = [Prisma.sql`TRUE`];
+  if (query.country) {
+    filters.push(Prisma.sql`c.residence_country = ${query.country}`);
+  }
+  if (query.name.kind === "either") {
+    const prefix = likePrefix(query.name.prefix);
+    filters.push(Prisma.sql`(lower(c.family_name) LIKE ${prefix} ESCAPE '\\' OR lower(c.given_name) LIKE ${prefix} ESCAPE '\\')`);
+  }
+  if (query.name.kind === "both") {
+    filters.push(Prisma.sql`lower(c.given_name) LIKE ${likePrefix(query.name.given)} ESCAPE '\\'`);
+    filters.push(Prisma.sql`lower(c.family_name) LIKE ${likePrefix(query.name.family)} ESCAPE '\\'`);
+  }
+  if (query.cursor?.kind === "name") {
+    filters.push(Prisma.sql`(lower(c.family_name), lower(c.given_name), c.id) > (${query.cursor.family}, ${query.cursor.given}, ${query.cursor.id}::uuid)`);
+  }
+  return prisma.$queryRaw<RawRow[]>(Prisma.sql`
+    SELECT
+      c.id::text AS id,
+      c.customer_reference AS reference,
+      c.given_name AS given_name,
+      c.family_name AS family_name,
+      btrim(c.residence_country) AS country,
+      m.e164 AS mobile,
+      a.name AS agent_name
+    FROM app.customers c
+    JOIN app.main_agents a ON a.id = c.main_agent_id
+    LEFT JOIN LATERAL (
+      SELECT e164
+      FROM app.customer_mobile_assignments
+      WHERE customer_id = c.id
+        AND main_agent_id = c.main_agent_id
+        AND ended_at IS NULL
+        AND is_active_contact
+      LIMIT 1
+    ) m ON TRUE
+    WHERE ${Prisma.join(filters, " AND ")}
+    ORDER BY lower(c.family_name), lower(c.given_name), c.id
+    LIMIT ${pageSize + 1}
+  `);
+}
+
+async function listByMobile(prisma: PrismaClient, query: PreparedCustomerReport): Promise<RawRow[]> {
+  const filters = [
+    Prisma.sql`m.ended_at IS NULL`,
+    Prisma.sql`m.is_active_contact`,
+    Prisma.sql`m.e164 LIKE ${query.mobilePrefix} ESCAPE '\\'`,
+  ];
+  if (query.country) {
+    filters.push(Prisma.sql`c.residence_country = ${query.country}`);
+  }
+  if (query.name.kind === "either") {
+    const prefix = likePrefix(query.name.prefix);
+    filters.push(Prisma.sql`(lower(c.family_name) LIKE ${prefix} ESCAPE '\\' OR lower(c.given_name) LIKE ${prefix} ESCAPE '\\')`);
+  }
+  if (query.name.kind === "both") {
+    filters.push(Prisma.sql`lower(c.given_name) LIKE ${likePrefix(query.name.given)} ESCAPE '\\'`);
+    filters.push(Prisma.sql`lower(c.family_name) LIKE ${likePrefix(query.name.family)} ESCAPE '\\'`);
+  }
+  if (query.cursor?.kind === "mobile") {
+    filters.push(Prisma.sql`(m.e164, c.id) > (${query.cursor.mobile}, ${query.cursor.id}::uuid)`);
+  }
+  return prisma.$queryRaw<RawRow[]>(Prisma.sql`
+    SELECT
+      c.id::text AS id,
+      c.customer_reference AS reference,
+      c.given_name AS given_name,
+      c.family_name AS family_name,
+      btrim(c.residence_country) AS country,
+      m.e164 AS mobile,
+      a.name AS agent_name
+    FROM app.customer_mobile_assignments m
+    JOIN app.customers c ON c.id = m.customer_id AND c.main_agent_id = m.main_agent_id
+    JOIN app.main_agents a ON a.id = c.main_agent_id
+    WHERE ${Prisma.join(filters, " AND ")}
+    ORDER BY m.e164, c.id
+    LIMIT ${pageSize + 1}
+  `);
+}
+
+type RawRow = {
+  id: string;
+  reference: string;
+  given_name: string;
+  family_name: string;
+  country: string | null;
+  mobile: string | null;
+  agent_name: string;
+};
+
+function presentRow(row: RawRow): CustomerReportRow {
+  return {
+    id: row.id,
+    reference: row.reference,
+    givenName: row.given_name,
+    familyName: row.family_name,
+    country: row.country?.trim() || null,
+    mobile: row.mobile,
+    agentName: row.agent_name,
+  };
+}
+
+function encodeCursor(mobileSearch: string | null, row: RawRow): string {
+  const payload = mobileSearch
+    ? `m\n${row.mobile ?? ""}\n${row.id}`
+    : `n\n${row.family_name.toLowerCase()}\n${row.given_name.toLowerCase()}\n${row.id}`;
+  return Buffer.from(payload, "utf8").toString("base64url");
+}
+
+function prepareName(raw: string): CustomerReportResult<PreparedCustomerReport["name"]> {
+  const cleaned = raw.trim().replace(/\s+/g, " ");
+  if (!cleaned) {
+    return { status: "ok", value: { kind: "none" } };
+  }
+  if (cleaned.length > 80 || !/^[\p{L}][\p{L} '-]*$/u.test(cleaned)) {
+    return { status: "invalid", field: "name" };
+  }
+  const words = cleaned.toLowerCase().split(" ");
+  if (words.some((word) => word.length < 2)) {
+    return { status: "invalid", field: "name" };
+  }
+  if (words.length === 1) {
+    return { status: "ok", value: { kind: "either", prefix: words[0] ?? "" } };
+  }
+  return {
+    status: "ok",
+    value: { kind: "both", given: words[0] ?? "", family: words[words.length - 1] ?? "" },
+  };
+}
+
+function prepareMobile(raw: string): CustomerReportResult<string | null> {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { status: "ok", value: null };
+  }
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length < 4 || digits.length > 15) {
+    return { status: "invalid", field: "mobile" };
+  }
+  return { status: "ok", value: likePrefix(`+${digits}`) };
+}
+
+function decodeCursor(raw: string): CustomerReportResult<NameCursor | MobileCursor | null> {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { status: "ok", value: null };
+  }
+  let text = "";
+  try {
+    text = Buffer.from(trimmed, "base64url").toString("utf8");
+  } catch {
+    return { status: "invalid", field: "cursor" };
+  }
+  const parts = text.split("\n");
+  if (parts[0] === "n" && parts.length === 4 && parts[1] && parts[2] && uuidPattern.test(parts[3] ?? "")) {
+    return { status: "ok", value: { kind: "name", family: parts[1], given: parts[2], id: parts[3] ?? "" } };
+  }
+  if (parts[0] === "m" && parts.length === 3 && parts[1]?.startsWith("+") && uuidPattern.test(parts[2] ?? "")) {
+    return { status: "ok", value: { kind: "mobile", mobile: parts[1], id: parts[2] ?? "" } };
+  }
+  return { status: "invalid", field: "cursor" };
+}
+
+function likePrefix(value: string): string {
+  return `${value.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+async function isPlatformAdmin(prisma: PrismaClient, actorUserId: string): Promise<boolean> {
+  const admin = await prisma.platformGrant.findFirst({
+    where: { appUserId: actorUserId, role: "PLATFORM_ADMIN", appUser: { disabledAt: null } },
+    select: { id: true },
+  });
+  return admin !== null;
+}

@@ -34,6 +34,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
       <nav>
         <Link href="/platform/company">Company</Link>
         <Link href="/platform/main-agents">Main agents</Link>
+        <Link href="/platform/customers">Customer report</Link>
         <Link href="/platform/settings/customer-forms">Customer forms</Link>
         <Link href="/platform/settings/agent-requirements">Agent requirements</Link>
         <Link href="/platform/settings/local-issuer">Local issuer & printing</Link>

@@ -37,6 +37,7 @@ test("platform pages use the organization menu even when the person also operate
   assert.equal(workspaceDisplayName(active), "Northwind Remittance Ltd");
   const hrefs = tasksForWorkspace(active).map((task) => task.href);
   assert.ok(hrefs.includes("/platform/main-agents"));
+  assert.ok(hrefs.includes("/platform/customers"));
   assert.ok(hrefs.includes("/platform/users"));
   assert.ok(hrefs.includes("/platform/role-menus"));
   assert.equal(hrefs.includes("/desk"), false);

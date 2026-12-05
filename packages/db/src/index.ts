@@ -67,6 +67,14 @@ export { createCompliance } from "./compliance";
 export type { ComplianceCase, ComplianceDecision, ComplianceRepository } from "./compliance";
 export { createCountryCatalog, knownCountryName } from "./country-catalog";
 export type { CatalogCountry, CountryCatalogRepository, CountryCatalogResult } from "./country-catalog";
+export { createCustomerReport } from "./customer-report";
+export type {
+  CustomerReportPage,
+  CustomerReportRepository,
+  CustomerReportResult,
+  CustomerReportRow,
+  CustomerReportSummary,
+} from "./customer-report";
 export { cityName, createCityCatalog, knownTimezone } from "./city-catalog";
 export type { CatalogCity, CityCatalogRepository, CityCatalogResult } from "./city-catalog";
 export { createExchangeRates } from "./exchange-rate";

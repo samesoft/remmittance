@@ -16,6 +16,7 @@ import { createAgentImport, type AgentImportRepository } from "./agent-import";
 import { createReceiptIssuers, type ReceiptIssuerRepository } from "./receipt-issuers";
 import { createCompliance, type ComplianceRepository } from "./compliance";
 import { createCountryCatalog, type CountryCatalogRepository } from "./country-catalog";
+import { createCustomerReport, type CustomerReportRepository } from "./customer-report";
 import { createCityCatalog, type CityCatalogRepository } from "./city-catalog";
 import { createExchangeRates, type ExchangeRepository } from "./exchange-rate";
 import { createSendingRules, type SendingRulesRepository } from "./sending-rules";
@@ -51,6 +52,7 @@ export type Database = {
   sendingRules: SendingRulesRepository;
   exchange: ExchangeRepository;
   countryCatalog: CountryCatalogRepository;
+  customerReport: CustomerReportRepository;
   cityCatalog: CityCatalogRepository;
   compliance: ComplianceRepository;
   agentLegal: AgentLegalRepository;
@@ -156,6 +158,7 @@ export function createDatabase(
     sendingRules: createSendingRules(prisma),
     exchange: createExchangeRates(prisma),
     countryCatalog: createCountryCatalog(prisma),
+    customerReport: createCustomerReport(prisma),
     cityCatalog: createCityCatalog(prisma),
     compliance: createCompliance(prisma),
     agentLegal: createAgentLegal(prisma),
