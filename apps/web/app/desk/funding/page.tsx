@@ -70,7 +70,7 @@ export default function FundingPage() {
       setError(result.error);
       return;
     }
-    setNotice("Deposit proposed. A different platform finance user approves it on Controls before the ledger posts.");
+    setNotice("Deposit proposed. Approve it on Controls before the ledger posts.");
     setError("");
     setAmount("");
     setReference("");
@@ -82,7 +82,7 @@ export default function FundingPage() {
       header={
         <PageHeader
           title="Funding"
-          description="Record a prepaid deposit for a main agent. The proposal does not move money until a different platform finance user approves it on Controls."
+          description="Record a prepaid deposit for a main agent. The proposal does not move money until it is approved on Controls."
         />
       }
     >

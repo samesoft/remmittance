@@ -18,8 +18,6 @@ import {
   branchAdminAuth,
   callbackSecret,
   caraAuth,
-  checkerAuth,
-  checkerUser,
   danaAuth,
   danielAuth,
   disabledAuth,
@@ -848,12 +846,11 @@ test("duplicate payout commands and a timeout followed by success capture once",
   }
 });
 
-test("a disabled membership cannot act, and the proposer cannot approve an adjustment", async () => {
+test("a disabled membership cannot act, and the proposer can approve an adjustment", async () => {
   const world = await openWorld();
   try {
     const disabled = await sign(disabledAuth);
     const maker = await sign(makerAuth);
-    const checker = await sign(checkerAuth);
     const amina = await sign(aminaAuth);
     const denied = await world.app.inject({ method: "GET", url: `/customers/${maria}`, headers: auth(disabled) });
     assert.equal(denied.statusCode, 403, denied.body);
@@ -879,18 +876,22 @@ test("a disabled membership cannot act, and the proposer cannot approve an adjus
       url: `/adjustments/${adjustmentId}/approval`,
       headers: auth(maker),
     });
-    assert.equal(self.statusCode, 403, self.body);
+    assert.equal(self.statusCode, 200, self.body);
+    assert.equal((self.json() as { decidedBy: string }).decidedBy, makerUser);
     assert.equal(
       await count(world.admin, `SELECT count(*)::int AS count FROM app.journal_entries WHERE kind = 'PREPAID_TOPUP'`),
-      journals,
+      journals + 1,
     );
-    const approved = await world.app.inject({
+    const replay = await world.app.inject({
       method: "POST",
       url: `/adjustments/${adjustmentId}/approval`,
-      headers: auth(checker),
+      headers: auth(maker),
     });
-    assert.equal(approved.statusCode, 200, approved.body);
-    assert.equal((approved.json() as { decidedBy: string }).decidedBy, checkerUser);
+    assert.equal(replay.statusCode, 200, replay.body);
+    assert.equal(
+      await count(world.admin, `SELECT count(*)::int AS count FROM app.journal_entries WHERE kind = 'PREPAID_TOPUP'`),
+      journals + 1,
+    );
   } finally {
     await world.close();
   }

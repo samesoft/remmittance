@@ -63,7 +63,7 @@ Complete every item below before any real customer, real document, or real insti
 These are present on purpose and are not production-ready:
 
 - Live payouts are disabled. The only provider values are `off` and `fake`.
-- Direct `POST /main-agents/:id/top-ups`, repayment, and reversal still post without a second approver. The maker-checker path is `POST /adjustments` plus a different platform-finance approval. The desk funding screen uses the proposal path. The direct routes remain for the automated posting tests.
+- Direct `POST /main-agents/:id/top-ups`, repayment, and reversal still post without opening Financial controls. The desk funding screen uses `POST /adjustments`, and a platform finance user who can open that page approves it, including the proposer. The direct routes remain for the automated posting tests.
 - Reconciliation reports breaks. It does not repair them.
 - Monitoring returns rows. It does not page a person.
 - Customer verification and document scanning have test doubles only.

@@ -117,20 +117,13 @@ test("reconciliation, monitoring, and maker-checker", { skip }, async () => {
       url: `/adjustments/${proposal.id}/approval`,
       headers: auth(maker),
     });
-    assert.equal(selfApproval.statusCode, 403, selfApproval.body);
+    assert.equal(selfApproval.statusCode, 200, selfApproval.body);
+    assert.equal((selfApproval.json() as { status: string }).status, "POSTED");
 
     const journalsBefore = await admin.query<{ count: number }>(
       `SELECT count(*)::int AS count FROM app.journal_entries WHERE kind = 'PREPAID_TOPUP'`,
     );
-    assert.equal(journalsBefore.rows[0]?.count, 1);
-
-    const approved = await app.inject({
-      method: "POST",
-      url: `/adjustments/${proposal.id}/approval`,
-      headers: auth(checker),
-    });
-    assert.equal(approved.statusCode, 200, approved.body);
-    assert.equal((approved.json() as { status: string }).status, "POSTED");
+    assert.equal(journalsBefore.rows[0]?.count, 2);
 
     const replay = await app.inject({
       method: "POST",

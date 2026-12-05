@@ -64,7 +64,7 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/desk/compliance` | WorkspaceLayout | List | Old desk shell |
 | `/desk/funding` | WorkspaceLayout | Detail | Old desk shell |
 | `/desk/reconciliation` | WorkspaceLayout | List | Old desk shell |
-| `/desk/controls` | WorkspaceLayout | List | Financial controls for the funding workspace. Records come from the adjustment list: date, reference, type, amount and currency, and status. A main-agent workspace cannot read that list, so its menu omits this route and a direct visit shows an access message |
+| `/desk/controls` | WorkspaceLayout | List | Financial controls for the funding workspace. A platform finance user who can open the page can approve a proposal, including one they made. Records come from the adjustment list: date, reference, type, amount and currency, and status. A main-agent workspace cannot read that list, so its menu omits this route and a direct visit shows an access message |
 | `/desk/organization` | WorkspaceLayout | Form | Migrated |
 | `/intake/open` | CustomerCaptureLayout | Form | Header only |
 

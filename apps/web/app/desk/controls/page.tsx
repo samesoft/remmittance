@@ -84,7 +84,7 @@ export default function ControlsPage() {
     if (!result.ok) {
       setActionError(
         result.status === 403
-          ? "A different finance user has to review this adjustment."
+          ? "Only a platform finance user can approve this adjustment."
           : "The adjustment could not be updated.",
       );
       return;
@@ -135,7 +135,7 @@ export default function ControlsPage() {
     <section className="agent-overview financial-controls">
       <PageHeader
         title="Financial controls"
-        description="A different finance user approves a proposal before it posts."
+        description="A proposal stays unposted until a platform finance user approves it."
       />
       <section className="dash-panel" aria-labelledby="adjustment-records" aria-busy={load.phase === "loading" || load.phase === "idle"}>
         <div className="dash-panel-bar">

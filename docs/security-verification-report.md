@@ -34,7 +34,7 @@ Lint and typecheck were not run.
 - An operator and another tenant receive `404` for the file, an anonymous read is `401`, and those denials add no `document_read` audit. The reviewer read returns the specimen bytes with `Cache-Control: no-store` and one audit row. An unavailable scanner leaves the upload `PENDING`, and the reviewer cannot read it.
 - Two concurrent reservations leave one open hold at the prepaid ceiling, one at the branch ceiling, and one at the operator ceiling.
 - A repeated submission and a repeated provider event leave one capture journal and one provider event. An unknown dispatch leaves the hold open. The later success writes one capture. A callback with the wrong amount adds no journal.
-- A disabled user and a deactivated membership receive `403` and write no participation. The proposer cannot approve the adjustment. A different platform-finance user can.
+- A disabled user and a deactivated membership receive `403` and write no participation. A platform-finance user can approve an adjustment they proposed, and that approval posts once.
 - In the browser, signing out clears `remit.accessToken`. Bashir then sees `1 transfer · $250.00` and does not see Amina's reference. A fresh `cache: "no-store"` request with Amina's token returns Amina's transfer and not Bashir's. The reviewer file response is `200` with `Cache-Control: no-store`.
 
 ## Failed

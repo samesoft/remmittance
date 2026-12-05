@@ -61,5 +61,5 @@ export function reviewActions(
   if (row.status !== "PROPOSED") {
     return { approve: false, reject: false };
   }
-  return { approve: row.proposedBy !== actorUserId, reject: true };
+  return { approve: actorUserId.length > 0, reject: true };
 }

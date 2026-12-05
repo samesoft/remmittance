@@ -80,7 +80,7 @@ Private history, export, and receipt responses are also expected to send `Cache-
 | --- | --- | --- | --- | --- |
 | `GET /reconciliation/books`, `GET /monitoring/signals` | Platform finance | All tenants the platform can read | None | Operator `403`. No customer names or document numbers |
 | `POST /adjustments` | Platform finance | The body tenant | None | Operator `403`. The proposal does not post |
-| `POST /adjustments/:id/approval` | A different platform-finance user | The adjustment tenant | None | The proposer receives `403` and the journal count stays the same |
+| `POST /adjustments/:id/approval` | A platform-finance user, including the proposer | The adjustment tenant | None | Approval posts once. A second approval does not post again |
 | `POST /adjustments/:id/rejection` | Platform finance, including the proposer | The adjustment tenant | None | A posted adjustment is not rejected into a second posting |
 
 Book repair, paging, sanctions screening, a retention job, and a second currency are **NOT IMPLEMENTED**.

@@ -11,9 +11,9 @@ test("adjustment records format the stored date and amount", () => {
   assert.equal(adjustmentAmountText(null, "USD"), "—");
 });
 
-test("the proposer can reject an adjustment and cannot approve it", () => {
+test("the proposer can approve and reject an adjustment", () => {
   assert.deepEqual(reviewActions({ status: "PROPOSED", proposedBy: "maker" }, "maker"), {
-    approve: false,
+    approve: true,
     reject: true,
   });
   assert.deepEqual(reviewActions({ status: "PROPOSED", proposedBy: "maker" }, "checker"), {

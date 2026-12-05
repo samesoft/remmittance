@@ -60,7 +60,7 @@ A reservation inserts an `OPEN` hold for the remittance's `total_debit_minor` an
 
 `app.reconcile_books` reads the ledger, holds, branch and operator exposure, receipts, and provider outcomes. It returns findings. It does not post, release, or submit. A balanced book has `findingCount` 0. An unresolved payout stays a finding only when money moved or the hold is no longer open; a timeout by itself stays on the monitoring queue.
 
-A manual adjustment is a row in `app.financial_adjustments`. Platform finance proposes a prepaid top-up, a repayment, or a reversal. The proposer cannot approve it. A different platform-finance user approves, and that approval calls the existing posting command once. Rejecting posts nothing. The direct top-up, repayment, and reversal routes still post immediately. That bypass is unfinished for a live-money release and is listed in `docs/go-live-checklist.md`.
+A manual adjustment is a row in `app.financial_adjustments`. Platform finance proposes a prepaid top-up, a repayment, or a reversal. Any platform finance user who can open Financial controls, including the proposer, approves it, and that approval calls the existing posting command once. Rejecting posts nothing. The direct top-up, repayment, and reversal routes still post immediately. That bypass is unfinished for a live-money release and is listed in `docs/go-live-checklist.md`.
 
 ## Worked examples
 
