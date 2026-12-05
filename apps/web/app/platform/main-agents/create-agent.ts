@@ -34,7 +34,7 @@ export type ChecklistPreview = {
 
 export type RequirementVersion = {
   status: string;
-  jurisdictionCountry: string;
+  jurisdictionCountry: string | null;
   jurisdictionRegion: string | null;
   jurisdictionBasis: string;
   entityType: string;

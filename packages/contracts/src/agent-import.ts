@@ -128,23 +128,33 @@ export function matchPublishedRequirement(
   scope: RequirementScope,
 ): { publishedRegions: string[]; rule: PublishedRequirementVersion | null } {
   const basis = onboardingBasis(scope.entityType, scope.legalRelationship);
-  const sameScope = versions.filter(
+  const sameShape = versions.filter(
     (version) =>
-      version.countryCode === scope.countryCode &&
       version.basis === basis &&
       version.entityType === scope.entityType &&
       (version.legalRelationship ?? null) === (scope.legalRelationship ?? null),
   );
-  const publishedRegions = [...new Set(sameScope.flatMap((version) => (version.region ? [version.region] : [])))].sort((left, right) =>
+  const countryRules = sameShape.filter((version) => version.countryCode === scope.countryCode);
+  const defaults = sameShape.filter((version) => version.countryCode.trim().length === 0 && version.region === null);
+  const publishedRegions = [...new Set(countryRules.flatMap((version) => (version.region ? [version.region] : [])))].sort((left, right) =>
     left.localeCompare(right),
   );
-  const matched = sameScope
+  const rank = (version: PublishedRequirementVersion): number => {
+    if (version.countryCode === scope.countryCode && version.region !== null && version.region === scope.region) {
+      return 0;
+    }
+    if (version.countryCode === scope.countryCode && version.region === null) {
+      return 1;
+    }
+    return 2;
+  };
+  const matched = [...countryRules, ...defaults]
     .filter((version) => version.region === null || (scope.region !== null && version.region === scope.region))
     .sort((left, right) => {
-      const leftExact = left.region !== null && left.region === scope.region ? 0 : 1;
-      const rightExact = right.region !== null && right.region === scope.region ? 0 : 1;
-      if (leftExact !== rightExact) {
-        return leftExact - rightExact;
+      const leftRank = rank(left);
+      const rightRank = rank(right);
+      if (leftRank !== rightRank) {
+        return leftRank - rightRank;
       }
       return right.versionNumber - left.versionNumber;
     });

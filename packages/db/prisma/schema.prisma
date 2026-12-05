@@ -1355,7 +1355,7 @@ model AgentRequirementVersion {
   versionNumber        Int       @map("version_number")
   title                String
   status               String    @default("DRAFT")
-  jurisdictionCountry  String    @map("jurisdiction_country") @db.Char(2)
+  jurisdictionCountry  String?   @map("jurisdiction_country") @db.Char(2)
   jurisdictionRegion   String?   @map("jurisdiction_region")
   jurisdictionBasis    String    @map("jurisdiction_basis")
   entityType           String    @map("entity_type")

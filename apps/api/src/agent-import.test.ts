@@ -111,6 +111,23 @@ const validMain = {
   phone: "+254700000001",
 };
 
+test("a default covers a country that has no rule of its own", () => {
+  const fallback = matchPublishedRequirement([{ ...keRule, id: "44444444-4444-4444-8444-444444444444", countryCode: "" }], {
+    countryCode: "TZ",
+    region: null,
+    entityType: "MAIN_AGENT",
+    legalRelationship: null,
+  });
+  assert.equal(fallback.rule?.countryCode, "");
+  const specific = matchPublishedRequirement([keRule, { ...keRule, id: "44444444-4444-4444-8444-444444444444", countryCode: "" }], {
+    countryCode: "KE",
+    region: null,
+    entityType: "MAIN_AGENT",
+    legalRelationship: null,
+  });
+  assert.equal(specific.rule?.id, keRule.id);
+});
+
 test("published region rules win over the country rule", () => {
   const matched = matchPublishedRequirement([keRule, coastRule], {
     countryCode: "KE",

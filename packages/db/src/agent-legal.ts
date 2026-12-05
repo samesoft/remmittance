@@ -64,7 +64,7 @@ export type RequirementView = {
   versionNumber: number;
   title: string;
   status: "DRAFT" | "PUBLISHED" | "RETIRED";
-  jurisdictionCountry: string;
+  jurisdictionCountry: string | null;
   jurisdictionRegion: string | null;
   jurisdictionBasis: JurisdictionBasis;
   entityType: AgentEntity;
@@ -144,8 +144,9 @@ export type RequirementScope = {
   legalRelationship?: LegalRelationship | null;
 };
 
-export type RequirementInput = RequirementScope & {
+export type RequirementInput = Omit<RequirementScope, "jurisdictionCountry"> & {
   title: string;
+  jurisdictionCountry?: string | null;
   noDocumentsRequired: boolean;
   expiryRestriction?: "NONE" | "BLOCK_NEW_TRANSFERS";
   demonstration: boolean;
@@ -157,7 +158,7 @@ type VersionRow = {
   version_number: number;
   title: string;
   status: "DRAFT" | "PUBLISHED" | "RETIRED";
-  jurisdiction_country: string;
+  jurisdiction_country: string | null;
   jurisdiction_region: string | null;
   jurisdiction_basis: JurisdictionBasis;
   entity_type: AgentEntity;
@@ -372,7 +373,7 @@ export function createAgentLegal(prisma: PrismaClient): AgentLegalRepository {
       versionNumber: row.version_number,
       title: row.title,
       status: row.status,
-      jurisdictionCountry: row.jurisdiction_country,
+      jurisdictionCountry: isoCountry(row.jurisdiction_country),
       jurisdictionRegion: row.jurisdiction_region,
       jurisdictionBasis: row.jurisdiction_basis,
       entityType: row.entity_type,
@@ -405,12 +406,24 @@ export function createAgentLegal(prisma: PrismaClient): AgentLegalRepository {
              demonstration, created_by, published_by
       FROM app.agent_requirement_versions
       WHERE status = 'PUBLISHED'
-        AND jurisdiction_country = ${scope.jurisdictionCountry}
         AND jurisdiction_basis = ${scope.jurisdictionBasis}
         AND entity_type = ${scope.entityType}
         AND legal_relationship IS NOT DISTINCT FROM ${relationship}::text
-        AND (jurisdiction_region IS NULL OR jurisdiction_region = ${region}::text)
-      ORDER BY CASE WHEN jurisdiction_region IS NOT DISTINCT FROM ${region}::text AND ${region}::text IS NOT NULL THEN 0 ELSE 1 END,
+        AND (
+          (
+            btrim(jurisdiction_country) = ${scope.jurisdictionCountry}
+            AND (jurisdiction_region IS NULL OR jurisdiction_region = ${region}::text)
+          )
+          OR (jurisdiction_country IS NULL AND jurisdiction_region IS NULL)
+        )
+      ORDER BY CASE
+                 WHEN btrim(jurisdiction_country) = ${scope.jurisdictionCountry}
+                  AND jurisdiction_region IS NOT DISTINCT FROM ${region}::text
+                  AND ${region}::text IS NOT NULL THEN 0
+                 WHEN btrim(jurisdiction_country) = ${scope.jurisdictionCountry}
+                  AND jurisdiction_region IS NULL THEN 1
+                 ELSE 2
+               END,
                version_number DESC
       LIMIT 1
     `);
@@ -618,7 +631,11 @@ export function createAgentLegal(prisma: PrismaClient): AgentLegalRepository {
       if (input.entityType === "SUB_AGENT" && !input.legalRelationship) {
         return { status: "invalid", reason: "relationship_required" };
       }
-      const region = blank(input.jurisdictionRegion);
+      const country = isoCountry(input.jurisdictionCountry);
+      const region = country ? blank(input.jurisdictionRegion) : null;
+      if (!country && blank(input.jurisdictionRegion)) {
+        return { status: "invalid", reason: "default_has_no_region" };
+      }
       const relationship = input.entityType === "MAIN_AGENT" ? null : input.legalRelationship ?? null;
       try {
         const created = await prisma.$transaction(async (tx) => {
@@ -629,7 +646,7 @@ export function createAgentLegal(prisma: PrismaClient): AgentLegalRepository {
             )
             SELECT COALESCE(MAX(version_number), 0) + 1,
                    ${input.title},
-                   ${input.jurisdictionCountry},
+                   ${country},
                    ${region},
                    ${input.jurisdictionBasis},
                    ${input.entityType},
@@ -639,7 +656,7 @@ export function createAgentLegal(prisma: PrismaClient): AgentLegalRepository {
                    ${input.demonstration},
                    ${actorUserId}::uuid
             FROM app.agent_requirement_versions
-            WHERE jurisdiction_country = ${input.jurisdictionCountry}
+            WHERE btrim(jurisdiction_country) IS NOT DISTINCT FROM ${country}::text
               AND jurisdiction_region IS NOT DISTINCT FROM ${region}::text
               AND jurisdiction_basis = ${input.jurisdictionBasis}
               AND entity_type = ${input.entityType}
@@ -714,7 +731,7 @@ export function createAgentLegal(prisma: PrismaClient): AgentLegalRepository {
             SET status = 'RETIRED'
             WHERE status = 'PUBLISHED'
               AND id <> ${draft.id}::uuid
-              AND jurisdiction_country = ${draft.jurisdiction_country}
+              AND btrim(jurisdiction_country) IS NOT DISTINCT FROM btrim(${draft.jurisdiction_country})
               AND jurisdiction_region IS NOT DISTINCT FROM ${draft.jurisdiction_region}::text
               AND jurisdiction_basis = ${draft.jurisdiction_basis}
               AND entity_type = ${draft.entity_type}

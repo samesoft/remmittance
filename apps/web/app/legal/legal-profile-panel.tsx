@@ -487,18 +487,11 @@ function configurationText(kind: "main" | "sub", setup: Setup, countries: Array<
   const separate = draft.legalRelationship === "SEPARATELY_REGISTERED_SUB_AGENT";
   const entity = outlet ? "Sub-agent" : "Main agent";
   const basis = outlet && !separate ? "Outlet operation" : "Business registration";
-  const relationship = !outlet ? null : separate ? "Separately registered" : "Branch of the main agent";
-  const region = draft.region?.trim() ?? "";
+  const relationship = !outlet ? "" : separate ? ", Legal relationship Separately registered" : ", Legal relationship Branch of the main agent";
   const code = draft.countryCode ?? "";
   const countryName = countries.find((option) => option.code === code)?.name;
   const place = countryName && code ? `${countryName} (${code})` : code || "the registration country";
-  const parts = [`Country ${code || "not set"}`, `Entity ${entity}`, `Basis ${basis}`];
-  if (relationship) {
-    parts.push(`Legal relationship ${relationship}`);
-  }
-  parts.push(region ? `Region ${region}` : "Region left blank");
-  const expected = `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
-  return `This profile cannot be submitted. No published agent requirement matches ${place}. In Agent requirements, publish a rule with ${expected}. A draft does not count until you publish it. City and operating country are not part of this match.`;
+  return `This profile cannot be submitted. No published agent requirement matches ${place}. In Agent requirements, publish one default with Country left blank, Entity ${entity}, Basis ${basis}${relationship}, and Region left blank. That default covers every country. A country rule replaces it only where that country differs. A draft does not count until you publish it. City and operating country are not part of this match.`;
 }
 
 const profileFailureText: Record<string, string> = {

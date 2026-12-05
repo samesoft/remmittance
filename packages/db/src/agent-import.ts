@@ -560,7 +560,7 @@ async function publishedVersions(prisma: QueryClient): Promise<PublishedRequirem
   const rows = await prisma.$queryRaw<Array<{
     id: string;
     version_number: number;
-    country: string;
+    country: string | null;
     region: string | null;
     basis: PublishedRequirementVersion["basis"];
     entity: PublishedRequirementVersion["entityType"];
@@ -582,7 +582,7 @@ async function publishedVersions(prisma: QueryClient): Promise<PublishedRequirem
     const current = grouped.get(row.id) ?? {
       id: row.id,
       versionNumber: row.version_number,
-      countryCode: row.country,
+      countryCode: row.country ?? "",
       region: row.region,
       basis: row.basis,
       entityType: row.entity,

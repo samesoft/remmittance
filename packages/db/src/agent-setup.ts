@@ -336,6 +336,14 @@ export function requirementGapMessage(input: {
   }
   parts.push(input.region ? `Region ${input.region}` : "Region left blank");
   const expected = parts.length <= 1 ? parts[0] ?? "" : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+  const relationshipPart =
+    input.entity === "SUB_AGENT"
+      ? `, Legal relationship ${named(relationshipLabel, input.relationship ?? "") || "not set"}`
+      : "";
+  const instruction =
+    input.saved.length === 0
+      ? `one default with Country left blank, Entity ${named(entityLabel, input.entity)}, Basis ${named(basisLabel, input.basis)}${relationshipPart}, and Region left blank. That default covers every country. A country rule replaces it only where that country differs`
+      : `a rule with ${expected}`;
   const notes = input.saved
     .slice(0, 3)
     .map((row) => describeSavedRequirement(row, input))
@@ -347,7 +355,7 @@ export function requirementGapMessage(input: {
         ? ` ${notes.join(" ")}`
         : ` A saved rule for ${place} already has those values.`;
   const more = input.saved.length > 3 ? ` ${input.saved.length - 3} more saved rules for this country are not listed here.` : "";
-  return `This profile cannot be submitted. No published agent requirement matches ${place}. In Agent requirements, publish a rule with ${expected}.${saved}${more} A draft does not count until you publish it. City and operating country are not part of this match.`;
+  return `This profile cannot be submitted. No published agent requirement matches ${place}. In Agent requirements, publish ${instruction}.${saved}${more} A draft does not count until you publish it. City and operating country are not part of this match.`;
 }
 
 function describeSavedRequirement(
@@ -417,6 +425,7 @@ async function neededConfiguration(prisma: PrismaClient, draft: SetupDraft, subA
                legal_relationship AS relationship
         FROM app.agent_requirement_versions
         WHERE btrim(jurisdiction_country) = ${country}
+           OR jurisdiction_country IS NULL
         ORDER BY CASE status WHEN 'PUBLISHED' THEN 0 WHEN 'DRAFT' THEN 1 ELSE 2 END, title
       `)
     : [];
@@ -515,14 +524,23 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       SELECT id, no_documents_required, expiry_restriction, jurisdiction_basis
       FROM app.agent_requirement_versions
       WHERE status = 'PUBLISHED'
-        AND jurisdiction_country = ${draft.countryCode}
         AND jurisdiction_basis = ${basis}
         AND entity_type = ${entity}
         AND legal_relationship IS NOT DISTINCT FROM ${relationship}::text
-        AND (jurisdiction_region IS NULL OR jurisdiction_region = ${region}::text)
+        AND (
+          (
+            btrim(jurisdiction_country) = ${draft.countryCode}
+            AND (jurisdiction_region IS NULL OR jurisdiction_region = ${region}::text)
+          )
+          OR (jurisdiction_country IS NULL AND jurisdiction_region IS NULL)
+        )
       ORDER BY CASE
-                 WHEN jurisdiction_region IS NOT DISTINCT FROM ${region}::text AND ${region}::text IS NOT NULL THEN 0
-                 ELSE 1
+                 WHEN btrim(jurisdiction_country) = ${draft.countryCode}
+                  AND jurisdiction_region IS NOT DISTINCT FROM ${region}::text
+                  AND ${region}::text IS NOT NULL THEN 0
+                 WHEN btrim(jurisdiction_country) = ${draft.countryCode}
+                  AND jurisdiction_region IS NULL THEN 1
+                 ELSE 2
                END,
                version_number DESC
       LIMIT 1

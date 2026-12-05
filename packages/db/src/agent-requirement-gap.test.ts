@@ -15,7 +15,8 @@ test("a missing country rule names the fields Agent requirements must publish", 
   const message = requirementGapMessage({ ...kenyaMain, saved: [] });
   assert.match(message, /cannot be submitted/);
   assert.match(message, /Kenya \(KE\)/);
-  assert.match(message, /Country KE, Entity Main agent, Basis Business registration, and Region left blank/);
+  assert.match(message, /one default with Country left blank, Entity Main agent, Basis Business registration, and Region left blank/);
+  assert.match(message, /That default covers every country/);
   assert.match(message, /Nothing is saved for Kenya \(KE\)/);
   assert.match(message, /City and operating country are not part of this match/);
   assert.equal(message.includes("configuration_needed"), false);

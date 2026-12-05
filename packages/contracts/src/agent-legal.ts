@@ -53,7 +53,7 @@ export const registrationDocumentSchema = z.object({
 
 export const agentRequirementSchema = z.object({
   title: text(120),
-  jurisdictionCountry: countryCode,
+  jurisdictionCountry: countryCode.nullable().optional(),
   jurisdictionRegion: optionalText(80),
   jurisdictionBasis: z.enum(["BUSINESS_REGISTRATION", "OUTLET_OPERATION"]),
   entityType: z.enum(["MAIN_AGENT", "SUB_AGENT"]),
