@@ -17,7 +17,7 @@ const envSchema = z
     WHATSAPP_TOKEN: z.string().optional(),
     WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
     WEB_ORIGIN: z.string().optional(),
-    DOCUMENT_EXTRACTION: z.enum(["off", "fake"]).optional(),
+    DOCUMENT_EXTRACTION: z.enum(["off", "fake", "tesseract"]).optional(),
   })
   .superRefine((value, context) => {
     if (value.NODE_ENV === "production" && value.CUSTOMER_VERIFIER === "fake") {
@@ -41,7 +41,7 @@ const envSchema = z
         message: "disabled",
       });
     }
-    const documentExtraction = value.DOCUMENT_EXTRACTION ?? (value.NODE_ENV === "production" ? "off" : "fake");
+    const documentExtraction = value.DOCUMENT_EXTRACTION ?? (value.NODE_ENV === "production" ? "tesseract" : "fake");
     if (value.NODE_ENV === "production" && documentExtraction === "fake") {
       context.addIssue({
         code: "custom",
@@ -105,7 +105,7 @@ const envSchema = z
 
 export type ApiEnv = z.infer<typeof envSchema> & {
   whatsappProvider: "off" | "fake" | "whatsapp";
-  documentExtraction: "off" | "fake";
+  documentExtraction: "off" | "fake" | "tesseract";
 };
 
 export function readEnv(source: Record<string, string | undefined>): ApiEnv {
@@ -141,6 +141,6 @@ export function readEnv(source: Record<string, string | undefined>): ApiEnv {
   }
 
   const whatsappProvider = parsed.data.WHATSAPP_PROVIDER ?? (parsed.data.NODE_ENV === "production" ? "off" : "fake");
-  const documentExtraction = parsed.data.DOCUMENT_EXTRACTION ?? (parsed.data.NODE_ENV === "production" ? "off" : "fake");
+  const documentExtraction = parsed.data.DOCUMENT_EXTRACTION ?? (parsed.data.NODE_ENV === "production" ? "tesseract" : "fake");
   return { ...parsed.data, whatsappProvider, documentExtraction };
 }

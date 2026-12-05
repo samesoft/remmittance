@@ -154,7 +154,7 @@ export function createDocumentCapture(prisma: PrismaClient): DocumentCaptureRepo
       let quality = "FAILED";
       if (!typeMatches || input.scan === "rejected") {
         quality = "FAILED";
-      } else if (input.scan === "unavailable") {
+      } else if (input.scan === "unavailable" && input.extraction?.status !== "extracted") {
         quality = "PENDING";
       } else if (input.extraction?.status === "blurry") {
         quality = "BLURRY";

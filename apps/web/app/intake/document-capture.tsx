@@ -116,6 +116,7 @@ export function DocumentCapture(props: CaptureProps) {
   return (
     <section data-capture={props.cameraOnly ? "camera" : "desk"}>
       <h2>{props.cameraOnly ? "Take a picture" : "Document"}</h2>
+      {props.cameraOnly ? <p>A readable picture fills the name and date of birth. Check the spelling before you send.</p> : null}
       {previewCamera ? (
         <label className="camera-capture">
           Take a picture

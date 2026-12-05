@@ -9,7 +9,7 @@ import { createFixedScanner, createUnavailableScanner } from "./scanner";
 import { buildApp } from "./server";
 import { storageFromEnv } from "./storage";
 import { createFakeWhatsAppSender, createUnavailableWhatsAppSender, createWhatsAppBusinessSender } from "./whatsapp";
-import { createFakeExtractionProvider, createUnavailableExtractionProvider } from "./extraction";
+import { createFakeExtractionProvider, createTesseractExtractionProvider, createUnavailableExtractionProvider } from "./extraction";
 
 const env = readEnv(process.env);
 const database = createDatabase(env.DATABASE_URL_RUNTIME, {
@@ -58,7 +58,11 @@ const app = buildApp({
   agentSetup: database.agentSetup,
   agentImports: database.agentImports,
   receiptIssuers: database.receiptIssuers,
-  extraction: env.documentExtraction === "fake" ? createFakeExtractionProvider() : createUnavailableExtractionProvider(),
+  extraction: env.documentExtraction === "tesseract"
+    ? createTesseractExtractionProvider()
+    : env.documentExtraction === "fake"
+      ? createFakeExtractionProvider()
+      : createUnavailableExtractionProvider(),
   whatsapp:
     env.whatsappProvider === "whatsapp"
       ? createWhatsAppBusinessSender({

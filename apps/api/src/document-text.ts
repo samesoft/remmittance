@@ -1,0 +1,269 @@
+import type { CaptureExtraction, CaptureField } from "@remit/db";
+
+const months: Record<string, number> = {
+  JAN: 1,
+  JANUARY: 1,
+  FEB: 2,
+  FEBRUARY: 2,
+  MAR: 3,
+  MARCH: 3,
+  APR: 4,
+  APRIL: 4,
+  MAY: 5,
+  JUN: 6,
+  JUNE: 6,
+  JUL: 7,
+  JULY: 7,
+  AUG: 8,
+  AUGUST: 8,
+  SEP: 9,
+  SEPT: 9,
+  SEPTEMBER: 9,
+  OCT: 10,
+  OCTOBER: 10,
+  NOV: 11,
+  NOVEMBER: 11,
+  DEC: 12,
+  DECEMBER: 12,
+};
+
+const surnameLabel = /^(?:surname|last name|family name)\b[:/\s-]*(.*)$/i;
+const givenLabel = /^(?:given names|given name|first name|forenames?)\b[:/\s-]*(.*)$/i;
+const birthLabel = /^(?:date of birth|birth date|dob)\b[:/\s-]*(.*)$/i;
+const labelLine = /^(?:surname|last name|family name|given names|given name|first name|forenames?|date of birth|birth date|dob)\b/i;
+const namePattern = /^[\p{L}][\p{L} '-]*$/u;
+
+/** Read a name and date of birth from Tesseract text. A match fills the form; anything unclear is left blank. */
+export function readDocumentText(text: string): CaptureExtraction {
+  const fields = readMachineZone(text) ?? readLabels(text);
+  if (!fields.some((field) => field.confidence === "high" && field.value)) {
+    return { status: "failed", fields: [] };
+  }
+  return { status: "extracted", fields };
+}
+
+function readMachineZone(text: string): CaptureField[] | null {
+  const lines = text
+    .toUpperCase()
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[^A-Z0-9<]/g, ""))
+    .filter((line) => line.length === 30 || line.length === 44);
+  for (let index = 0; index < lines.length - 1; index += 1) {
+    const first = lines[index] ?? "";
+    const second = lines[index + 1] ?? "";
+    if (first.length === 44 && second.length === 44 && first.startsWith("P<")) {
+      const parsed = readPassport(first, second);
+      if (parsed) {
+        return parsed;
+      }
+    }
+  }
+  for (let index = 0; index < lines.length - 2; index += 1) {
+    const first = lines[index] ?? "";
+    const second = lines[index + 1] ?? "";
+    const third = lines[index + 2] ?? "";
+    if (first.length === 30 && second.length === 30 && third.length === 30 && /^[IAC]</.test(first)) {
+      const parsed = readIdentityCard(second, third);
+      if (parsed) {
+        return parsed;
+      }
+    }
+  }
+  return null;
+}
+
+function readPassport(line1: string, line2: string): CaptureField[] | null {
+  if (!checkMatches(line2.slice(13, 19), line2[19])) {
+    return null;
+  }
+  const names = splitMachineName(line1.slice(5));
+  const born = expandDate(line2.slice(13, 19), "birth");
+  if (!names || !born) {
+    return null;
+  }
+  const fields: CaptureField[] = [
+    field("surname", names.surname),
+    field("given_names", names.given),
+    field("date_of_birth", born),
+  ];
+  const number = line2.slice(0, 9).replace(/<+$/g, "");
+  if (checkMatches(line2.slice(0, 9), line2[9]) && /^[A-Z0-9]{5,9}$/.test(number)) {
+    fields.push(field("document_number", number));
+  }
+  if (checkMatches(line2.slice(21, 27), line2[27])) {
+    const expiry = expandDate(line2.slice(21, 27), "expiry");
+    if (expiry) {
+      fields.push(field("expiry", expiry));
+    }
+  }
+  return fields;
+}
+
+function readIdentityCard(dates: string, nameLine: string): CaptureField[] | null {
+  if (!checkMatches(dates.slice(0, 6), dates[6])) {
+    return null;
+  }
+  const names = splitMachineName(nameLine);
+  const born = expandDate(dates.slice(0, 6), "birth");
+  if (!names || !born) {
+    return null;
+  }
+  const fields: CaptureField[] = [
+    field("surname", names.surname),
+    field("given_names", names.given),
+    field("date_of_birth", born),
+  ];
+  if (checkMatches(dates.slice(8, 14), dates[14])) {
+    const expiry = expandDate(dates.slice(8, 14), "expiry");
+    if (expiry) {
+      fields.push(field("expiry", expiry));
+    }
+  }
+  return fields;
+}
+
+function readLabels(text: string): CaptureField[] {
+  const rows = text.split(/\r?\n/).map((row) => row.trim()).filter((row) => row.length > 0);
+  const fields: CaptureField[] = [];
+  const surname = labeledValue(rows, surnameLabel);
+  const given = labeledValue(rows, givenLabel);
+  const born = labeledValue(rows, birthLabel);
+  const surnameName = surname ? cleanName(surname) : null;
+  const givenName = given ? cleanName(given) : null;
+  if (surnameName) {
+    fields.push(field("surname", surnameName));
+  }
+  if (givenName) {
+    fields.push(field("given_names", givenName));
+  }
+  if (born) {
+    const parsed = parseDate(born);
+    if (parsed?.confidence === "high") {
+      fields.push(field("date_of_birth", parsed.value));
+    }
+  }
+  return fields;
+}
+
+function labeledValue(rows: string[], pattern: RegExp): string | null {
+  for (let index = 0; index < rows.length; index += 1) {
+    const match = rows[index]?.match(pattern);
+    if (!match) {
+      continue;
+    }
+    const inline = match[1]?.trim() ?? "";
+    if (inline && !labelLine.test(inline)) {
+      return inline;
+    }
+    const next = rows[index + 1]?.trim() ?? "";
+    if (next && !labelLine.test(next)) {
+      return next;
+    }
+  }
+  return null;
+}
+
+function splitMachineName(raw: string): { surname: string; given: string } | null {
+  const [surnameRaw, givenRaw = ""] = raw.split("<<", 2);
+  const surname = cleanName((surnameRaw ?? "").replace(/</g, " "));
+  const given = cleanName(givenRaw.replace(/</g, " "));
+  if (!surname || !given) {
+    return null;
+  }
+  return { surname, given };
+}
+
+function cleanName(raw: string): string | null {
+  const value = raw.replace(/\s+/g, " ").trim();
+  if (!value || value.length > 80 || !namePattern.test(value)) {
+    return null;
+  }
+  return value;
+}
+
+function parseDate(raw: string): { value: string; confidence: "high" } | null {
+  const text = raw.trim().toUpperCase();
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) {
+    const value = calendarDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+    return value ? { value, confidence: "high" } : null;
+  }
+  const named = text.match(/^(\d{1,2})[ ./ -]([A-Z]{3,9})[ ./ -](\d{4})$/);
+  if (named) {
+    const month = months[named[2] ?? ""];
+    const value = month ? calendarDate(Number(named[3]), month, Number(named[1])) : null;
+    return value ? { value, confidence: "high" } : null;
+  }
+  const numeric = text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  if (!numeric) {
+    return null;
+  }
+  const first = Number(numeric[1]);
+  const second = Number(numeric[2]);
+  const year = Number(numeric[3]);
+  if (first > 12 && second <= 12) {
+    const value = calendarDate(year, second, first);
+    return value ? { value, confidence: "high" } : null;
+  }
+  if (second > 12 && first <= 12) {
+    const value = calendarDate(year, first, second);
+    return value ? { value, confidence: "high" } : null;
+  }
+  return null;
+}
+
+function expandDate(raw: string, kind: "birth" | "expiry"): string | null {
+  if (!/^\d{6}$/.test(raw)) {
+    return null;
+  }
+  const yearPart = Number(raw.slice(0, 2));
+  const month = Number(raw.slice(2, 4));
+  const day = Number(raw.slice(4, 6));
+  const now = new Date().getUTCFullYear();
+  let year = 2000 + yearPart;
+  if (kind === "birth" && year > now) {
+    year -= 100;
+  }
+  if (kind === "expiry" && year < now - 20) {
+    year += 100;
+  }
+  if (kind === "birth" && (year > now || year < 1900)) {
+    return null;
+  }
+  return calendarDate(year, month, day);
+}
+
+function calendarDate(year: number, month: number, day: number): string | null {
+  if (month < 1 || month > 12 || day < 1) {
+    return null;
+  }
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return null;
+  }
+  const monthText = String(month).padStart(2, "0");
+  const dayText = String(day).padStart(2, "0");
+  return `${year}-${monthText}-${dayText}`;
+}
+
+function checkMatches(data: string, digit: string | undefined): boolean {
+  if (!digit || !/^\d$/.test(digit)) {
+    return false;
+  }
+  return checkDigit(data) === Number(digit);
+}
+
+function checkDigit(data: string): number {
+  const weights = [7, 3, 1];
+  let sum = 0;
+  for (let index = 0; index < data.length; index += 1) {
+    const char = data[index] ?? "<";
+    const value = char === "<" ? 0 : char >= "0" && char <= "9" ? char.charCodeAt(0) - 48 : char.charCodeAt(0) - 55;
+    sum += value * (weights[index % 3] ?? 0);
+  }
+  return sum % 10;
+}
+
+function field(fieldKey: CaptureField["fieldKey"], value: string): CaptureField {
+  return { fieldKey, value, confidence: "high" };
+}

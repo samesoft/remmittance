@@ -110,9 +110,14 @@ export function registerDocumentCaptureRoutes(app: FastifyInstance, options: Cap
       return;
     }
     const scan = await options.scanner.scan(bytes);
-    const extraction = scan === "clean"
-      ? await options.extraction.extract({ documentType: declared.documentType, fixtureKey })
-      : null;
+    const extraction = scan === "rejected"
+      ? null
+      : await options.extraction.extract({
+          documentType: declared.documentType,
+          fixtureKey,
+          bytes,
+          contentType: declared.contentType,
+        });
     try {
       await options.storage.put(quarantineBucket, declared.objectKey, bytes, declared.contentType);
     } catch {

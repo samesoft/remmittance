@@ -12,6 +12,19 @@ test("readEnv applies the local API defaults", () => {
   assert.equal(env.CUSTOMER_VERIFIER, "off");
   assert.equal(env.DOCUMENT_SCANNER, "off");
   assert.equal(env.PAYOUT_PROVIDER, "off");
+  assert.equal(env.documentExtraction, "fake");
+});
+
+test("readEnv uses Tesseract for document reading in production", () => {
+  const env = readEnv({
+    DATABASE_URL_RUNTIME: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+    SUPABASE_JWT_SECRET: "local-jwt-secret",
+    NODE_ENV: "production",
+    PAYOUT_CALLBACK_SECRET: "callback-secret",
+    SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_SERVICE_ROLE_KEY: "service-role-key",
+  });
+  assert.equal(env.documentExtraction, "tesseract");
 });
 
 test("readEnv rejects the fake customer verifier in production", () => {

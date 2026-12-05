@@ -1,7 +1,14 @@
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import type { CaptureExtraction, CaptureField } from "@remit/db";
+import Tesseract from "tesseract.js";
+import { readDocumentText } from "./document-text";
+
+const require = createRequire(import.meta.url);
+const trainedEnglish = require("@tesseract.js-data/eng") as { langPath: string };
 
 export type DocumentExtractionProvider = {
-  extract(input: { documentType: string; fixtureKey: string }): Promise<CaptureExtraction>;
+  extract(input: { documentType: string; fixtureKey: string; bytes: Buffer; contentType: string }): Promise<CaptureExtraction>;
 };
 
 const supported = new Set(["given_names", "surname", "date_of_birth", "document_number", "issuing_country", "expiry"]);
@@ -96,4 +103,41 @@ export function createUnavailableExtractionProvider(): DocumentExtractionProvide
       return { status: "failed", fields: [] };
     },
   };
+}
+
+let worker: Tesseract.Worker | null = null;
+let queue: Promise<void> = Promise.resolve();
+
+export function createTesseractExtractionProvider(): DocumentExtractionProvider {
+  return {
+    async extract(input) {
+      if (!input.contentType.startsWith("image/")) {
+        return { status: "failed", fields: [] };
+      }
+      try {
+        const text = await recognize(input.bytes);
+        return readDocumentText(text);
+      } catch {
+        return { status: "failed", fields: [] };
+      }
+    },
+  };
+}
+
+function recognize(bytes: Buffer): Promise<string> {
+  const run = queue.then(async () => {
+    worker ??= await Tesseract.createWorker("eng", Tesseract.OEM.LSTM_ONLY, {
+      langPath: trainedEnglish.langPath,
+      gzip: true,
+      cachePath: tmpdir(),
+    });
+    const result = await worker.recognize(bytes);
+    return result.data.text;
+  });
+  queue = run.then(() => undefined, async () => {
+    const failed = worker;
+    worker = null;
+    await failed?.terminate();
+  }).then(() => undefined, () => undefined);
+  return run;
 }
