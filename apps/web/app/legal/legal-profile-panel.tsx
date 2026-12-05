@@ -41,6 +41,7 @@ type Setup = {
     outcome: string;
     noDocumentsRequired: boolean;
     expiryRestriction: string;
+    needed?: string | null;
     items: Item[];
   };
   registrations: Array<{ id: string; registrationType: string; identifier: string; expiresOn: string | null }>;
@@ -161,10 +162,11 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       body: JSON.stringify(draft),
     });
     if (!result.ok) {
-      setError(result.error);
+      setError(profileFailure(result, setup ? configurationText(kind, setup, countries) : ""));
       return;
     }
     setSetup(result.data);
+    setError("");
   }
 
   async function addRegistration(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -180,10 +182,11 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       }),
     });
     if (!result.ok) {
-      setError(result.error);
+      setError(profileFailure(result, setup ? configurationText(kind, setup, countries) : ""));
       return;
     }
     setSetup(result.data);
+    setError("");
   }
 
   async function upload(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -207,7 +210,7 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       },
     );
     if (!opened.ok) {
-      setError(opened.error);
+      setError(profileFailure(opened, setup ? configurationText(kind, setup, countries) : ""));
       return;
     }
     const bytes = await file.arrayBuffer();
@@ -217,7 +220,7 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       headers: { "content-type": file.type, "upload-token": opened.data.uploadToken },
     });
     if (!stored.ok) {
-      setError(stored.error);
+      setError(profileFailure(stored, setup ? configurationText(kind, setup, countries) : ""));
       return;
     }
     await load();
@@ -229,10 +232,11 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!result.ok) {
-      setError(result.error);
+      setError(profileFailure(result, setup ? configurationText(kind, setup, countries) : ""));
       return;
     }
     setSetup(result.data);
+    setError("");
   }
 
   if (!setup) {
@@ -244,6 +248,8 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
   const documentsRequested = setup.checklist.items.filter((item) => item.kind === "DOCUMENT");
   const registrationsRequested = setup.checklist.items.filter((item) => item.kind === "REGISTRATION");
   const missing = setup.checklist.items.filter((item) => item.missing);
+  const configurationMessage = configurationText(kind, setup, countries);
+  const alertText = error && error !== "configuration_needed" ? error : configurationMessage || error;
 
   return (
     <section className="legal-profile">
@@ -254,7 +260,7 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       {setup.approvedLegalName && draft.legalName && draft.legalName !== setup.approvedLegalName ? (
         <p>The draft name is waiting for review. Receipts keep {setup.approvedLegalName}.</p>
       ) : null}
-      {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+      {alertText ? <InlineAlert tone="danger">{alertText}</InlineAlert> : null}
       <form className="ui-form" onSubmit={(event) => void save(event)}>
         <p className="field-note">Fields marked * are required before this profile can be submitted. Saving a draft does not require them.</p>
         {kind === "sub" ? (
@@ -385,9 +391,7 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
             : "Choose the country and, for an outlet, the legal relationship."}
         </p>
       ) : null}
-      {setup.checklist.outcome === "configuration_needed" ? (
-        <p>No published requirement matches this country. Publish one in Agent requirements. The same person can publish that requirement and can approve this profile after submitting it.</p>
-      ) : null}
+      {configurationMessage ? <p>{configurationMessage}</p> : null}
       {setup.checklist.noDocumentsRequired ? <p>This jurisdiction has an approved rule that no documents are required.</p> : null}
       {missing.length > 0 ? <p>Missing: {missing.map((item) => item.code).join(", ")}</p> : null}
       <ul>
@@ -452,7 +456,7 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       ) : null}
       {setup.canEdit ? (
         <>
-          <p>You can approve this profile after you submit it.</p>
+          {setup.checklist.outcome === "ready" ? <p>You can approve this profile after you submit it.</p> : null}
           <Button onClick={() => void post("/submission")}>Submit</Button>
         </>
       ) : null}
@@ -468,6 +472,62 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
 
 function sameCity(left: string, right: string): boolean {
   return left.trim().replace(/\s+/g, " ").toLowerCase() === right.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function configurationText(kind: "main" | "sub", setup: Setup, countries: Array<{ code: string; name: string }>): string {
+  if (setup.checklist.outcome !== "configuration_needed") {
+    return "";
+  }
+  const server = setup.checklist.needed?.trim() ?? "";
+  if (server && server !== "configuration_needed" && !server.startsWith("Needed configuration:")) {
+    return server;
+  }
+  const draft = setup.draft;
+  const outlet = kind === "sub";
+  const separate = draft.legalRelationship === "SEPARATELY_REGISTERED_SUB_AGENT";
+  const entity = outlet ? "Sub-agent" : "Main agent";
+  const basis = outlet && !separate ? "Outlet operation" : "Business registration";
+  const relationship = !outlet ? null : separate ? "Separately registered" : "Branch of the main agent";
+  const region = draft.region?.trim() ?? "";
+  const code = draft.countryCode ?? "";
+  const countryName = countries.find((option) => option.code === code)?.name;
+  const place = countryName && code ? `${countryName} (${code})` : code || "the registration country";
+  const parts = [`Country ${code || "not set"}`, `Entity ${entity}`, `Basis ${basis}`];
+  if (relationship) {
+    parts.push(`Legal relationship ${relationship}`);
+  }
+  parts.push(region ? `Region ${region}` : "Region left blank");
+  const expected = `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+  return `This profile cannot be submitted. No published agent requirement matches ${place}. In Agent requirements, publish a rule with ${expected}. A draft does not count until you publish it. City and operating country are not part of this match.`;
+}
+
+const profileFailureText: Record<string, string> = {
+  incomplete: "This profile is still incomplete. Fill every required field and every checklist item marked missing, then submit again.",
+  pending_review: "This profile is already waiting for review.",
+  setup_required: "Choose the country before submitting this profile.",
+  invalid_profile: "The profile could not be saved. Check the required fields and try again.",
+  invalid_registration: "The registration could not be saved. Check the authority and identifier.",
+  invalid_document: "The file could not be saved. Use a PDF, JPEG, or PNG under 10 MB.",
+  not_applicable: "That item does not apply to the published requirement for this profile.",
+  parent_registration_duplicated: "That registration identifier is already used by the main agent.",
+  branch_uses_parent_identity: "A branch of the main agent uses the main agent's legal name.",
+  forbidden: "You do not have permission to change this profile.",
+  not_found: "This profile could not be found.",
+  unavailable: "The server could not be reached. Try again.",
+};
+
+function profileFailure(result: { error: string; message?: string }, needed: string): string {
+  const message = result.message?.trim() ?? "";
+  if (result.error === "configuration_needed") {
+    if (message && message !== "configuration_needed" && !message.startsWith("Needed configuration:")) {
+      return message;
+    }
+    return needed || "No published agent requirement matches this profile. Publish one in Agent requirements, then submit again.";
+  }
+  if (message && message !== result.error) {
+    return message;
+  }
+  return profileFailureText[result.error] ?? result.error;
 }
 
 function cityHint(countryCode: string | null, ready: boolean, count: number): string {

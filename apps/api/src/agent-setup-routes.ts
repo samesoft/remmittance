@@ -65,7 +65,7 @@ export function registerAgentSetupRoutes(app: FastifyInstance, options: AgentSet
       reply.code(409).send({ error: result.reason });
       return;
     }
-    reply.code(400).send({ error: result.reason });
+    reply.code(400).send({ error: result.reason, message: result.message });
   }
 
   function idFrom(params: unknown, key: string): string | undefined {

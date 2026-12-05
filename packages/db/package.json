@@ -13,7 +13,7 @@
     "seed": "prisma db execute --file prisma/seed.sql",
     "bootstrap:platform-admin": "tsx src/bootstrap-platform-admin.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/check-database.test.ts src/dashboard-capacity.test.ts src/schema-constraints.test.ts src/sender-form.test.ts src/fees.test.ts src/commissions.test.ts src/payout-places.test.ts src/staff-role.test.ts src/exchange-rate.test.ts src/country-catalog.test.ts src/city-catalog.test.ts src/customer-report.test.ts src/compliance-case-report.test.ts"
+    "test": "tsx --test src/check-database.test.ts src/dashboard-capacity.test.ts src/schema-constraints.test.ts src/sender-form.test.ts src/fees.test.ts src/commissions.test.ts src/payout-places.test.ts src/staff-role.test.ts src/exchange-rate.test.ts src/country-catalog.test.ts src/city-catalog.test.ts src/customer-report.test.ts src/compliance-case-report.test.ts src/agent-requirement-gap.test.ts"
   },
   "dependencies": {
     "@remit/contracts": "workspace:*",

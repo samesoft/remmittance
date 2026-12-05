@@ -10,7 +10,7 @@ export type AgentLegalResult<T> =
   | { status: "not_found" }
   | { status: "forbidden" }
   | { status: "conflict"; reason: string }
-  | { status: "invalid"; reason: string };
+  | { status: "invalid"; reason: string; message?: string };
 
 export type RegistrationView = {
   id: string;

@@ -38,6 +38,7 @@ export type AgentSetupView = {
     outcome: "setup_required" | "configuration_needed" | "ready";
     noDocumentsRequired: boolean;
     expiryRestriction: "NONE" | "BLOCK_NEW_TRANSFERS";
+    needed: string | null;
     items: SetupChecklistItem[];
   };
   registrations: Array<{
@@ -288,6 +289,148 @@ function appliesBecause(basis: JurisdictionBasis): string {
   return basis === "OUTLET_OPERATION" ? "Outlet location" : "Registration country";
 }
 
+const entityLabel: Record<string, string> = {
+  MAIN_AGENT: "Main agent",
+  SUB_AGENT: "Sub-agent",
+};
+const basisLabel: Record<string, string> = {
+  BUSINESS_REGISTRATION: "Business registration",
+  OUTLET_OPERATION: "Outlet operation",
+};
+const relationshipLabel: Record<string, string> = {
+  BRANCH_OF_MAIN_AGENT: "Branch of the main agent",
+  SEPARATELY_REGISTERED_SUB_AGENT: "Separately registered",
+};
+
+export type SavedRequirement = {
+  title: string;
+  status: string;
+  region: string | null;
+  basis: string;
+  entity: string;
+  relationship: string | null;
+};
+
+function named(labels: Record<string, string>, value: string): string {
+  return labels[value] ?? value.replaceAll("_", " ").toLowerCase();
+}
+
+export function requirementGapMessage(input: {
+  countryCode: string | null;
+  countryName: string | null;
+  entity: "MAIN_AGENT" | "SUB_AGENT";
+  basis: "BUSINESS_REGISTRATION" | "OUTLET_OPERATION";
+  relationship: string | null;
+  region: string | null;
+  saved: SavedRequirement[];
+}): string {
+  const code = input.countryCode ?? "";
+  const place = input.countryName && code ? `${input.countryName} (${code})` : code || "the registration country";
+  const parts = [
+    `Country ${code || "not set"}`,
+    `Entity ${named(entityLabel, input.entity)}`,
+    `Basis ${named(basisLabel, input.basis)}`,
+  ];
+  if (input.entity === "SUB_AGENT") {
+    parts.push(`Legal relationship ${named(relationshipLabel, input.relationship ?? "") || "not set"}`);
+  }
+  parts.push(input.region ? `Region ${input.region}` : "Region left blank");
+  const expected = parts.length <= 1 ? parts[0] ?? "" : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+  const notes = input.saved
+    .slice(0, 3)
+    .map((row) => describeSavedRequirement(row, input))
+    .filter((line) => line.length > 0);
+  const saved =
+    input.saved.length === 0
+      ? ` Nothing is saved for ${place}.`
+      : notes.length > 0
+        ? ` ${notes.join(" ")}`
+        : ` A saved rule for ${place} already has those values.`;
+  const more = input.saved.length > 3 ? ` ${input.saved.length - 3} more saved rules for this country are not listed here.` : "";
+  return `This profile cannot be submitted. No published agent requirement matches ${place}. In Agent requirements, publish a rule with ${expected}.${saved}${more} A draft does not count until you publish it. City and operating country are not part of this match.`;
+}
+
+function describeSavedRequirement(
+  row: SavedRequirement,
+  expected: {
+    entity: "MAIN_AGENT" | "SUB_AGENT";
+    basis: "BUSINESS_REGISTRATION" | "OUTLET_OPERATION";
+    relationship: string | null;
+    region: string | null;
+  },
+): string {
+  const title = row.title.trim() || "Untitled";
+  const gaps: string[] = [];
+  if (row.status !== "PUBLISHED") {
+    gaps.push(row.status === "DRAFT" ? "it is still a draft" : `its status is ${row.status.toLowerCase()}`);
+  }
+  if (row.entity !== expected.entity) {
+    gaps.push(`Entity is ${named(entityLabel, row.entity)}, not ${named(entityLabel, expected.entity)}`);
+  }
+  if (row.basis !== expected.basis) {
+    gaps.push(`Basis is ${named(basisLabel, row.basis)}, not ${named(basisLabel, expected.basis)}`);
+  }
+  const rowRelationship = blank(row.relationship);
+  const expectedRelationship = expected.entity === "MAIN_AGENT" ? null : expected.relationship;
+  if (rowRelationship !== expectedRelationship) {
+    gaps.push(
+      expectedRelationship
+        ? `Legal relationship is ${named(relationshipLabel, rowRelationship ?? "") || "blank"}, not ${named(relationshipLabel, expectedRelationship)}`
+        : `Legal relationship is ${named(relationshipLabel, rowRelationship ?? "")}, and a main-agent rule must leave it blank`,
+    );
+  }
+  const rowRegion = blank(row.region);
+  const expectedRegion = blank(expected.region);
+  if (rowRegion && rowRegion !== expectedRegion) {
+    gaps.push(
+      expectedRegion
+        ? `Region is ${rowRegion}, not ${expectedRegion} or blank`
+        : `Region is ${rowRegion}, and this profile leaves Region blank`,
+    );
+  }
+  if (gaps.length === 0) {
+    return "";
+  }
+  return `"${title}" does not match because ${gaps.join("; ")}.`;
+}
+
+async function neededConfiguration(prisma: PrismaClient, draft: SetupDraft, subAgentId: string | null): Promise<string> {
+  const outlet = subAgentId !== null;
+  const separate = draft.legalRelationship === "SEPARATELY_REGISTERED_SUB_AGENT";
+  const entity = outlet ? "SUB_AGENT" : "MAIN_AGENT";
+  const basis = outlet && !separate ? "OUTLET_OPERATION" : "BUSINESS_REGISTRATION";
+  const relationship = entity === "MAIN_AGENT" ? null : draft.legalRelationship ?? null;
+  const region = blank(draft.region);
+  const country = draft.countryCode ?? "";
+  const names = country
+    ? await prisma.$queryRaw<Array<{ name: string }>>(Prisma.sql`
+        SELECT name FROM app.country_catalog WHERE btrim(code) = ${country} LIMIT 1
+      `)
+    : [];
+  const saved = country
+    ? await prisma.$queryRaw<SavedRequirement[]>(Prisma.sql`
+        SELECT title,
+               status,
+               jurisdiction_region AS region,
+               jurisdiction_basis AS basis,
+               entity_type AS entity,
+               legal_relationship AS relationship
+        FROM app.agent_requirement_versions
+        WHERE btrim(jurisdiction_country) = ${country}
+        ORDER BY CASE status WHEN 'PUBLISHED' THEN 0 WHEN 'DRAFT' THEN 1 ELSE 2 END, title
+      `)
+    : [];
+  return requirementGapMessage({
+    countryCode: country || null,
+    countryName: names[0]?.name ?? null,
+    entity,
+    basis,
+    relationship,
+    region,
+    saved,
+  });
+}
+
 function dateOnly(value: Date | null): string | null {
   if (!value) {
     return null;
@@ -490,6 +633,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
         outcome,
         noDocumentsRequired: matched?.no_documents_required === true,
         expiryRestriction: matched?.expiry_restriction ?? "NONE",
+        needed: outcome === "configuration_needed" ? await neededConfiguration(prisma, draft, subAgentId) : null,
         items,
       },
       registrations: registrationRows.map((row) => ({
@@ -650,6 +794,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
           outcome,
           noDocumentsRequired: matched?.no_documents_required === true,
           expiryRestriction: matched?.expiry_restriction ?? "NONE",
+          needed: outcome === "configuration_needed" ? await neededConfiguration(prisma, draft, subAgentId) : null,
           items,
         },
         registrations: registrationRows.map((row) => ({
@@ -786,7 +931,11 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
         return { status: "conflict", reason: "pending_review" };
       }
       if (current.value.checklist.outcome === "configuration_needed") {
-        return { status: "invalid", reason: "configuration_needed" };
+        return {
+          status: "invalid",
+          reason: "configuration_needed",
+          message: current.value.checklist.needed ?? (await neededConfiguration(prisma, current.value.draft, owner)),
+        };
       }
       const draft = current.value.draft;
       const branch = draft.legalRelationship === "BRANCH_OF_MAIN_AGENT";
