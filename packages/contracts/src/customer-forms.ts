@@ -42,6 +42,7 @@ export const updateCustomerFormSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   fields: z.array(customerFormFieldSchema).length(10),
   documents: z.array(customerFormDocumentSchema).max(4),
+  countries: z.array(countryCode).max(80).optional(),
 }).strict();
 
 export const startIntakeSchema = z.object({

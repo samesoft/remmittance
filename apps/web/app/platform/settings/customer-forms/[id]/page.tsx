@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { apiRequest } from "../../../../lib/api";
+import { useCountryCatalog, withSelectedCountry } from "../../../../lib/country-catalog";
 import { useSession } from "../../../../lib/session";
 import { Button, InlineAlert, PageHeader, StatusBadge } from "../../../../ui/components";
 import { FormPage } from "../../../../ui/patterns";
+import { entryPreview } from "../../../../ui/preview-principals";
 import { statusTone } from "../../../../ui/status";
 import { CustomerFormPreview } from "../preview";
 
@@ -26,9 +28,44 @@ type FormDetail = {
   status: "DRAFT" | "PUBLISHED";
   createdById: string;
   versionNumber: number;
+  countries: string[];
   fields: Field[];
   documents: DocumentRule[];
 };
+
+const previewFields: Field[] = [
+  { fieldKey: "first_name", label: "First name", requirement: "REQUIRED", conditionField: null, conditionEquals: null },
+  { fieldKey: "last_name", label: "Last name", requirement: "REQUIRED", conditionField: null, conditionEquals: null },
+  { fieldKey: "date_of_birth", label: "Date of birth", requirement: "OPTIONAL", conditionField: null, conditionEquals: null },
+  { fieldKey: "nationality", label: "Nationality", requirement: "REQUIRED", conditionField: null, conditionEquals: null },
+];
+
+function previewForm(id: string): FormDetail {
+  const shared = id === "preview-east";
+  return {
+    id,
+    title: shared ? "East Africa sender" : "Default sender",
+    status: "PUBLISHED",
+    createdById: "preview",
+    versionNumber: 1,
+    countries: shared ? ["KE", "SO"] : [],
+    fields: previewFields,
+    documents: [],
+  };
+}
+
+function saveError(error: string, field?: string): string {
+  if (error === "country_assigned") {
+    return field ? `${field} already uses another form.` : "That country already uses another form.";
+  }
+  if (error === "default_assigned") {
+    return "A default form is already published.";
+  }
+  if (error === "immutable") {
+    return "This published form could not be saved. Apply the customer-form database update, then try again.";
+  }
+  return error;
+}
 
 const statuses = ["employed", "unemployed", "self_employed", "student", "retired", "other"] as const;
 
@@ -36,12 +73,31 @@ export default function CustomerFormDetailPage() {
   const session = useSession();
   const params = useParams<{ id: string }>();
   const [form, setForm] = useState<FormDetail | null>(null);
+  const [asDefault, setAsDefault] = useState(true);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [countryQuery, setCountryQuery] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
+  const countryCatalog = useCountryCatalog(session.token);
+  const catalog = chosen.reduce((list, code) => withSelectedCountry(list, code), countryCatalog);
+
+  function applyForm(next: FormDetail): void {
+    const countries = next.countries ?? [];
+    setForm({ ...next, countries });
+    setAsDefault(countries.length === 0);
+    setChosen(countries);
+  }
 
   function load(): void {
-    if (!session.token || !params.id) {
+    if (!params.id) {
+      return;
+    }
+    if (entryPreview) {
+      applyForm(previewForm(params.id));
+      return;
+    }
+    if (!session.token) {
       return;
     }
     void apiRequest<FormDetail>(`/customer-forms/${params.id}`, session.token).then((result) => {
@@ -49,7 +105,7 @@ export default function CustomerFormDetailPage() {
         setError(result.error);
         return;
       }
-      setForm(result.data);
+      applyForm(result.data);
     });
   }
 
@@ -64,8 +120,26 @@ export default function CustomerFormDetailPage() {
     });
   }
 
+  function toggleCountry(code: string): void {
+    setChosen((current) => current.includes(code) ? current.filter((item) => item !== code) : [...current, code].sort());
+  }
+
   async function save(): Promise<void> {
     if (!form) {
+      return;
+    }
+    if (!asDefault && chosen.length === 0) {
+      setError("Choose the countries that share this form, or mark it as the default.");
+      setNotice("");
+      return;
+    }
+    const countries = asDefault ? [] : chosen;
+    if (entryPreview) {
+      applyForm({ ...form, countries });
+      setNotice(form.status === "PUBLISHED"
+        ? "Saved. Open registrations use this form."
+        : "Draft saved.");
+      setError("");
       return;
     }
     setPending(true);
@@ -74,6 +148,7 @@ export default function CustomerFormDetailPage() {
       method: "PUT",
       body: JSON.stringify({
         title: form.title,
+        countries,
         fields: form.fields.map((field) => ({
           fieldKey: field.fieldKey,
           label: field.label,
@@ -86,11 +161,13 @@ export default function CustomerFormDetailPage() {
     });
     setPending(false);
     if (!result.ok) {
-      setError(result.error);
+      setError(saveError(result.error, result.field));
       return;
     }
-    setForm(result.data);
-    setNotice("Draft saved. Published versions stay unchanged.");
+    applyForm(result.data);
+    setNotice(result.data.status === "PUBLISHED"
+      ? "Saved. Open registrations use this form."
+      : "Draft saved.");
   }
 
   async function publish(): Promise<void> {
@@ -102,30 +179,18 @@ export default function CustomerFormDetailPage() {
     const result = await apiRequest<FormDetail>(`/customer-forms/${form.id}/publication`, session.token, { method: "POST" });
     setPending(false);
     if (!result.ok) {
-      setError(result.error === "forbidden" ? "A different platform admin publishes this version." : result.error);
+      setError(result.error === "forbidden" ? "A different platform admin publishes this version." : saveError(result.error, result.field));
       return;
     }
-    setForm(result.data);
+    applyForm(result.data);
     setNotice(`Published version ${result.data.versionNumber}.`);
   }
 
-  async function revise(): Promise<void> {
-    if (!form) {
-      return;
-    }
-    setPending(true);
-    setError("");
-    const result = await apiRequest<FormDetail>(`/customer-forms/${form.id}/revision`, session.token, { method: "POST" });
-    setPending(false);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    window.location.assign(`/platform/settings/customer-forms/${result.data.id}`);
-  }
-
-  const locked = form?.status === "PUBLISHED";
-  const ownDraft = form?.createdById === session.principal?.appUserId;
+  const ownDraft = form?.status === "DRAFT" && form.createdById === session.principal?.appUserId;
+  const visibleCountries = catalog.filter((country) => {
+    const query = countryQuery.trim().toLowerCase();
+    return query.length === 0 || country.name.toLowerCase().includes(query) || country.code.toLowerCase().includes(query);
+  });
 
   return (
     <FormPage
@@ -133,7 +198,7 @@ export default function CustomerFormDetailPage() {
       header={
         <PageHeader
           title={form?.title ?? "Customer form"}
-          description={form ? `Version ${form.versionNumber}` : "Loading the form."}
+          description={form ? `Version ${form.versionNumber}. Saving updates this form for new and open registrations.` : "Loading the form."}
           breadcrumb={
             <ol>
               <li>
@@ -148,8 +213,7 @@ export default function CustomerFormDetailPage() {
     >
       <div className="ui-settings-split">
       <div>
-      {locked ? <p>This published version is immutable. Editing creates a new draft and leaves open intakes on this version.</p> : null}
-      {form && !locked ? (
+      {form ? (
         <form
           className="ui-form"
           onSubmit={(event) => {
@@ -157,6 +221,39 @@ export default function CustomerFormDetailPage() {
             void save();
           }}
         >
+          <label>
+            <input
+              type="checkbox"
+              checked={asDefault}
+              onChange={(event) => setAsDefault(event.target.checked)}
+            />
+            {" "}Default form
+          </label>
+          <p className="ui-hint">
+            The default form is used for every country that does not have its own form.
+          </p>
+          {asDefault ? null : (
+            <>
+              <p className="ui-hint">Choose every country that shares this form. Kenya and Somalia can use the same one.</p>
+              <input
+                value={countryQuery}
+                placeholder="Find a country"
+                onChange={(event) => setCountryQuery(event.target.value)}
+              />
+              <div className="country-checks">
+                {visibleCountries.map((country) => (
+                  <label key={country.code}>
+                    <input
+                      type="checkbox"
+                      checked={chosen.includes(country.code)}
+                      onChange={() => toggleCountry(country.code)}
+                    />
+                    {" "}{country.name}
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
           <table className="ui-table">
             <thead>
               <tr>
@@ -236,27 +333,22 @@ export default function CustomerFormDetailPage() {
             </table>
           ) : null}
           <Button type="submit" disabled={pending}>
-            {pending ? "Saving..." : "Save draft"}
+            {pending ? "Saving..." : form.status === "PUBLISHED" ? "Save form" : "Save draft"}
           </Button>
         </form>
       ) : null}
       <div className="ui-form-actions">
-        {form && !locked ? (
+        {form?.status === "DRAFT" ? (
           <Button disabled={pending || ownDraft} onClick={() => void publish()}>
             Publish version
           </Button>
         ) : null}
-        {locked ? (
-          <Button disabled={pending} onClick={() => void revise()}>
-            Edit as new draft
-          </Button>
-        ) : null}
       </div>
-      {ownDraft && !locked ? <p className="ui-hint">A different platform admin publishes this version.</p> : null}
+      {ownDraft ? <p className="ui-hint">A different platform admin publishes this version.</p> : null}
       {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       </div>
-      {form ? <CustomerFormPreview token={session.token} formId={form.id} title="Customer view" /> : <div />}
+      {form && !entryPreview ? <CustomerFormPreview token={session.token} formId={form.id} title="Customer view" /> : <div />}
       </div>
     </FormPage>
   );

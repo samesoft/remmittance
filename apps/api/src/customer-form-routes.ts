@@ -56,7 +56,12 @@ export function registerCustomerFormRoutes(app: FastifyInstance, options: Custom
     }
     if (result.status === "conflict") {
       const reason = "reason" in result && typeof result.reason === "string" ? result.reason : "conflict";
-      reply.code(409).send(explanation ? { error: reason, explanation } : { error: reason });
+      const field = "field" in result && typeof result.field === "string" ? result.field : undefined;
+      reply.code(409).send({
+        error: reason,
+        ...(field ? { field } : {}),
+        ...(explanation ? { explanation } : {}),
+      });
       return;
     }
     const field = "field" in result && typeof result.field === "string" ? result.field : undefined;

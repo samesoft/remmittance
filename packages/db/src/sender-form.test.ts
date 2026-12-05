@@ -71,6 +71,23 @@ test("the newest published version of the chosen form is pinned", () => {
   assert.equal(chosen.status === "ok" ? chosen.id : "", "ke-v2");
 });
 
+test("Kenya and Somalia share one form, and a country without a form uses the default", () => {
+  const shared = form({ id: "east", formKey: "east-africa", countries: ["KE", "SO"] });
+  const fallback = form({ id: "default", formKey: "default-sender", countries: [] });
+  const kenya = selectPublishedSenderForm([shared, fallback], tenant, "KE");
+  const somalia = selectPublishedSenderForm([shared, fallback], tenant, "SO");
+  const uganda = selectPublishedSenderForm([shared, fallback], tenant, "UG");
+  assert.equal(kenya.status === "ok" ? kenya.id : "", "east");
+  assert.equal(somalia.status === "ok" ? somalia.id : "", "east");
+  assert.equal(uganda.status === "ok" ? uganda.id : "", "default");
+});
+
+test("a form with no countries is the default", () => {
+  const cleared = form({ id: "default", formKey: "default-sender", scopeCountry: "US", countries: [] });
+  const chosen = selectPublishedSenderForm([cleared], tenant, "KE");
+  assert.equal(chosen.status === "ok" ? chosen.id : "", "default");
+});
+
 test("a branch uses its operating country and a main agent uses its own operating country", () => {
   assert.equal(servingWorkspace("OPERATOR"), "branch");
   assert.equal(servingWorkspace("MAIN_ADMIN"), "main-agent");

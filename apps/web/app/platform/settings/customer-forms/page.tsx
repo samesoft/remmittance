@@ -18,9 +18,49 @@ type FormSummary = {
   status: string;
   scopeCountry: string | null;
   scopeRegion: string | null;
+  countries?: string[];
   intakeRole: string;
   demonstration: boolean;
 };
+
+const previewForms: FormSummary[] = [
+  {
+    id: "preview-default",
+    title: "Default sender",
+    formKey: "default-sender",
+    versionNumber: 1,
+    status: "PUBLISHED",
+    scopeCountry: null,
+    scopeRegion: null,
+    countries: [],
+    intakeRole: "SENDER",
+    demonstration: false,
+  },
+  {
+    id: "preview-east",
+    title: "East Africa sender",
+    formKey: "east-africa",
+    versionNumber: 1,
+    status: "PUBLISHED",
+    scopeCountry: null,
+    scopeRegion: null,
+    countries: ["KE", "SO"],
+    intakeRole: "SENDER",
+    demonstration: false,
+  },
+];
+
+function scopeLabel(form: FormSummary): string {
+  if (form.countries && form.countries.length > 0) {
+    return `${form.countries.join(", ")} · ${form.intakeRole}`;
+  }
+  if (form.countries) {
+    return `Default · ${form.intakeRole}`;
+  }
+  return form.scopeCountry
+    ? `${form.scopeCountry}${form.scopeRegion ? ` / ${form.scopeRegion}` : ""} · ${form.intakeRole}`
+    : `Default · ${form.intakeRole}`;
+}
 
 export default function CustomerFormsPage() {
   const session = useSession();
@@ -43,6 +83,10 @@ export default function CustomerFormsPage() {
   }
 
   useEffect(() => {
+    if (entryPreview) {
+      setForms(previewForms);
+      return;
+    }
     load();
   }, [session.token, admin]);
 
@@ -66,18 +110,20 @@ export default function CustomerFormsPage() {
       header={
         <PageHeader
           title="Customer forms"
-          description="Publish one default sender form and country-specific sender forms. Registration uses the outlet's operating country, then the published default. A new publication does not change an intake that has already started."
+          description="One form can be shared by several countries. A country with no form uses the default form. Saving a published form updates that form, including open registrations."
           action={
-            <Button disabled={pending} onClick={() => void createDemonstrations()}>
-              Add demonstration templates
-            </Button>
+            entryPreview ? undefined : (
+              <Button disabled={pending} onClick={() => void createDemonstrations()}>
+                Add demonstration templates
+              </Button>
+            )
           }
         />
       }
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       {forms.length === 0 ? (
-        <EmptyState title="No customer forms yet" description="Publish a default sender form, or a sender form for an operating country." />
+        <EmptyState title="No customer forms yet" description="Publish a default sender form. Assign countries when they should share a different form." />
       ) : (
         <DataTable
           caption="Customer forms"
@@ -96,9 +142,7 @@ export default function CustomerFormsPage() {
                   {form.demonstration ? " · Demonstration" : ""}
                 </>
               ),
-              scope: form.scopeCountry
-                ? `${form.scopeCountry}${form.scopeRegion ? ` / ${form.scopeRegion}` : ""} · ${form.intakeRole}`
-                : `Default · ${form.intakeRole}`,
+              scope: scopeLabel(form),
               version: String(form.versionNumber),
               status: <StatusBadge tone={statusTone(form.status)}>{form.status}</StatusBadge>,
             },

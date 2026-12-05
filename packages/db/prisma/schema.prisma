@@ -663,11 +663,23 @@ model CustomerFormVersion {
   laterVersions CustomerFormVersion[]                @relation("FormLineage")
   fields        CustomerFormField[]
   documents     CustomerFormDocumentRequirement[]
+  countries     CustomerFormCountry[]
   intakes       CustomerIntakeSession[]
 
   @@unique([formKey, versionNumber])
   @@unique([formKey], map: "customer_form_one_draft", where: raw("status = 'DRAFT'"))
   @@map("customer_form_versions")
+  @@schema("app")
+}
+
+model CustomerFormCountry {
+  formVersionId String @map("form_version_id") @db.Uuid
+  countryCode   String @map("country_code") @db.Char(2)
+  formVersion   CustomerFormVersion @relation(fields: [formVersionId], references: [id], onDelete: Cascade)
+
+  @@id([formVersionId, countryCode])
+  @@index([countryCode])
+  @@map("customer_form_countries")
   @@schema("app")
 }
 

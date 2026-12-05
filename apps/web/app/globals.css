@@ -712,6 +712,15 @@ td {
   font-weight: 700;
 }
 
+.country-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.35rem 1rem;
+  max-height: 16rem;
+  overflow: auto;
+  margin: 0.5rem 0 1rem;
+}
+
 .capture-brand,
 .workspace-kicker,
 .ui-hint,

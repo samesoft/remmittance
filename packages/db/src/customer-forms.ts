@@ -34,7 +34,7 @@ export type FormResult<T> =
   | { status: "ok"; value: T }
   | { status: "not_found" }
   | { status: "forbidden" }
-  | { status: "conflict"; reason: string }
+  | { status: "conflict"; reason: string; field?: string }
   | { status: "invalid"; reason: string; field?: string };
 
 export type FormFieldView = {
@@ -55,6 +55,7 @@ export type FormView = {
   status: "DRAFT" | "PUBLISHED";
   scopeCountry: string | null;
   scopeRegion: string | null;
+  countries: string[];
   intakeRole: "SENDER" | "RECEIVER";
   demonstration: boolean;
   createdById: string;
@@ -132,6 +133,7 @@ type VersionRow = {
   scopeCountry: string | null;
   scopeRegion: string | null;
   intakeRole: "SENDER" | "RECEIVER";
+  mainAgentId: string | null;
   demonstration: boolean;
   createdById: string;
   publishedById: string | null;
@@ -145,11 +147,13 @@ type VersionRow = {
     conditionEquals: string | null;
   }>;
   documents: Array<{ documentType: "PASSPORT" | "NATIONAL_ID" | "RESIDENCE_PERMIT" | "OTHER"; requirement: Requirement; sides: string }>;
+  countries: Array<{ countryCode: string }>;
 };
 
 const versionInclude = {
   fields: { orderBy: { sortOrder: "asc" as const } },
   documents: { orderBy: { documentType: "asc" as const } },
+  countries: { orderBy: { countryCode: "asc" as const } },
 };
 
 export type CustomerFormRepository = {
@@ -178,6 +182,7 @@ export type CustomerFormRepository = {
     title?: string;
     fields: FieldInput[];
     documents: DocumentInput[];
+    countries?: string[];
   }): Promise<FormResult<FormView>>;
   revise(input: { actorUserId: string; formId: string }): Promise<FormResult<FormView>>;
   publish(input: { actorUserId: string; formId: string }): Promise<FormResult<FormView>>;
@@ -320,6 +325,7 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
             createdById: input.actorUserId,
             fields: { create: fields.value },
             documents: { create: documents.value.map(documentRow) },
+            countries: scope.value.country ? { create: [{ countryCode: scope.value.country }] } : undefined,
           },
           include: versionInclude,
         });
@@ -349,21 +355,42 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
       if (input.title !== undefined && !title) {
         return { status: "invalid", reason: "invalid", field: "title" };
       }
+      const assigned = normalizeCountries(input.countries);
+      if (assigned.status !== "ok") {
+        return assigned;
+      }
       try {
         return await prisma.$transaction(async (tx) => {
           const current = await tx.customerFormVersion.findUnique({ where: { id: input.formId } });
           if (!current) {
             return { status: "not_found" as const };
           }
-          if (current.status !== "DRAFT") {
+          if (current.status !== "DRAFT" && current.status !== "PUBLISHED") {
             return { status: "conflict" as const, reason: "immutable" };
+          }
+          if (assigned.value) {
+            const clash = await assignmentClash(tx, current, assigned.value);
+            if (clash) {
+              return clash;
+            }
           }
           await tx.customerFormField.deleteMany({ where: { formVersionId: current.id } });
           await tx.customerFormDocumentRequirement.deleteMany({ where: { formVersionId: current.id } });
+          if (assigned.value) {
+            await tx.customerFormCountry.deleteMany({ where: { formVersionId: current.id } });
+            if (assigned.value.length > 0) {
+              await tx.customerFormCountry.createMany({
+                data: assigned.value.map((countryCode) => ({ formVersionId: current.id, countryCode })),
+              });
+            }
+          }
           const updated = await tx.customerFormVersion.update({
             where: { id: current.id },
             data: {
               title: title ?? undefined,
+              ...(assigned.value && current.status === "DRAFT"
+                ? { scopeCountry: assigned.value.length === 1 ? assigned.value[0] : null, scopeRegion: null }
+                : {}),
               fields: { create: fields.value },
               documents: { create: documents.value.map(documentRow) },
             },
@@ -430,6 +457,9 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
               sides: document.sides === "FRONT_AND_BACK" ? "FRONT_AND_BACK" : "FRONT",
             })),
           },
+          countries: {
+            create: source.countries.map((country) => ({ countryCode: country.countryCode.trim() })),
+          },
         },
         include: versionInclude,
       });
@@ -449,6 +479,15 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
       }
       if (current.status !== "DRAFT") {
         return { status: "conflict", reason: "immutable" };
+      }
+      const joined = current.countries
+        .map((country) => country.countryCode.trim().toUpperCase())
+        .filter((code) => /^[A-Z]{2}$/.test(code));
+      const single = current.scopeCountry?.trim().toUpperCase() ?? "";
+      const codes = joined.length > 0 ? joined : /^[A-Z]{2}$/.test(single) ? [single] : [];
+      const clash = await assignmentClash(prisma, current, codes);
+      if (clash) {
+        return clash;
       }
       const fields = normalizeFields(current.fields);
       if (fields.status !== "ok") {
@@ -964,6 +1003,7 @@ async function resolveOutletSenderForm(
       versionNumber: row.versionNumber,
       scopeCountry: row.scopeCountry,
       scopeRegion: row.scopeRegion,
+      countries: row.countries.map((country) => country.countryCode.trim().toUpperCase()).filter((code) => /^[A-Z]{2}$/.test(code)),
       mainAgentId: row.mainAgentId,
       intakeRole: row.intakeRole,
       status: row.status,
@@ -1067,6 +1107,7 @@ function presentForm(row: VersionRow, answers: Record<string, string>): FormView
     status: row.status,
     scopeCountry: row.scopeCountry?.trim() ?? null,
     scopeRegion: row.scopeRegion,
+    countries: [...new Set(row.countries.map((country) => country.countryCode.trim().toUpperCase()).filter((code) => /^[A-Z]{2}$/.test(code)))].sort(),
     intakeRole: row.intakeRole,
     demonstration: row.demonstration,
     createdById: row.createdById,
@@ -1215,6 +1256,49 @@ function normalizeScope(
     return { status: "invalid", reason: "invalid", field: "scopeRegion" };
   }
   return { status: "ok", value: { country: scopeCountry, region: scopeRegion } };
+}
+
+function normalizeCountries(countries: string[] | undefined): FormResult<string[] | undefined> {
+  if (countries === undefined) {
+    return { status: "ok", value: undefined };
+  }
+  const unique = [...new Set(countries.map((code) => code.trim().toUpperCase()))];
+  if (unique.length > 80 || unique.some((code) => !/^[A-Z]{2}$/.test(code))) {
+    return { status: "invalid", reason: "invalid", field: "countries" };
+  }
+  return { status: "ok", value: unique.sort() };
+}
+
+async function assignmentClash(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  current: { id: string; intakeRole: "SENDER" | "RECEIVER"; mainAgentId: string | null },
+  countries: string[],
+): Promise<FormResult<never> | null> {
+  const others = await prisma.customerFormVersion.findMany({
+    where: {
+      id: { not: current.id },
+      status: "PUBLISHED",
+      intakeRole: current.intakeRole,
+      mainAgentId: current.mainAgentId,
+      scopeRegion: null,
+    },
+    select: { countries: { select: { countryCode: true } } },
+  });
+  const listed = others.map((row) => row.countries
+    .map((country) => country.countryCode.trim().toUpperCase())
+    .filter((code) => /^[A-Z]{2}$/.test(code)));
+  if (countries.length === 0) {
+    if (listed.some((codes) => codes.length === 0)) {
+      return { status: "conflict", reason: "default_assigned" };
+    }
+    return null;
+  }
+  const taken = new Set(listed.flat());
+  const overlap = countries.find((code) => taken.has(code));
+  if (overlap) {
+    return { status: "conflict", reason: "country_assigned", field: overlap };
+  }
+  return null;
 }
 
 function prepareNames(

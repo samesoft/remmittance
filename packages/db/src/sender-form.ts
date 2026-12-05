@@ -6,6 +6,7 @@ export type SenderFormCandidate = {
   versionNumber: number;
   scopeCountry: string | null;
   scopeRegion: string | null;
+  countries?: readonly string[];
   mainAgentId: string | null;
   intakeRole: "SENDER" | "RECEIVER";
   status: "DRAFT" | "PUBLISHED";
@@ -34,6 +35,14 @@ export function outletOperatingCountry(input: {
 function clean(value: string | null | undefined): string | null {
   const code = value?.trim().toUpperCase() ?? "";
   return code.length > 0 ? code : null;
+}
+
+function assignedCountries(form: SenderFormCandidate): string[] {
+  if (form.countries) {
+    return [...new Set(form.countries.map((code) => code.trim().toUpperCase()).filter((code) => /^[A-Z]{2}$/.test(code)))];
+  }
+  const single = clean(form.scopeCountry);
+  return single ? [single] : [];
 }
 
 function chooseStep(forms: SenderFormCandidate[], tenantId: string): SenderFormChoice | null {
@@ -76,7 +85,7 @@ export function selectPublishedSenderForm(
   const country = outletCountry?.trim().toUpperCase() ?? "";
   if (/^[A-Z]{2}$/.test(country)) {
     const local = chooseStep(
-      visible.filter((form) => clean(form.scopeCountry) === country),
+      visible.filter((form) => assignedCountries(form).includes(country)),
       tenantId,
     );
     if (local?.status === "conflict") {
@@ -88,7 +97,7 @@ export function selectPublishedSenderForm(
   }
   return (
     chooseStep(
-      visible.filter((form) => clean(form.scopeCountry) === null),
+      visible.filter((form) => assignedCountries(form).length === 0),
       tenantId,
     ) ?? { status: "conflict", reason: "no_approved_form" }
   );
