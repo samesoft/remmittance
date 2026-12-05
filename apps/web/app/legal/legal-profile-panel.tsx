@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest } from "../lib/api";
+import { useCityCatalog } from "../lib/city-catalog";
 import { useCountryCatalog, withSelectedCountry } from "../lib/country-catalog";
 import { Button, FieldCaption, InlineAlert, StatusBadge } from "../ui/components";
 import { statusTone } from "../ui/status";
@@ -89,6 +90,22 @@ export function prefetchLegalProfile(token: string, path: string): void {
 export function LegalProfilePanel({ token, path, kind }: Props) {
   const catalog = useCountryCatalog(token);
   const [setup, setSetup] = useState<Setup | null>(() => (token ? readyProfiles.get(profileKey(token, path)) ?? null : null));
+  const cityCatalog = useCityCatalog(token, setup?.draft.countryCode ?? "");
+
+  useEffect(() => {
+    if (!setup || !cityCatalog.ready) {
+      return;
+    }
+    const current = setup.draft.locality ?? "";
+    if (!current) {
+      return;
+    }
+    const match = cityCatalog.cities.find((city) => sameCity(city.name, current));
+    if (match?.name === current) {
+      return;
+    }
+    setSetup({ ...setup, draft: { ...setup.draft, locality: match?.name ?? "" } });
+  }, [cityCatalog.cities, cityCatalog.ready, setup]);
   const countries = withSelectedCountry(withSelectedCountry(catalog, setup?.draft.countryCode), setup?.draft.operatingCountry);
   const [error, setError] = useState("");
   const [fileCode, setFileCode] = useState("");
@@ -295,14 +312,6 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
           <input aria-required="true" value={draft.addressLine1 ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, addressLine1: event.target.value } })} />
         </label>
         <label>
-          <FieldCaption mode="required">City</FieldCaption>
-          <input aria-required="true" value={draft.locality ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, locality: event.target.value } })} />
-        </label>
-        <label>
-          <FieldCaption mode="optional">Region</FieldCaption>
-          <input value={draft.region ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, region: event.target.value } })} />
-        </label>
-        <label>
           <FieldCaption mode="required">{kind === "sub" ? "Operating country" : "Registration country"}</FieldCaption>
           {kind === "sub" && setup.countryFromMainAgent ? (
             <>
@@ -317,22 +326,11 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
               />
               <span className="field-note">Comes from the main agent.</span>
             </>
-          ) : kind === "sub" ? (
-            <select
-              aria-required="true"
-              value={draft.countryCode ?? ""}
-              onChange={(event) => setSetup({ ...setup, draft: { ...draft, countryCode: event.target.value } })}
-            >
-              <option value="">Not set</option>
-              {countries.map((option) => (
-                <option key={option.code} value={option.code}>{option.name}</option>
-              ))}
-            </select>
           ) : (
             <select
               aria-required="true"
               value={draft.countryCode ?? ""}
-              onChange={(event) => setSetup({ ...setup, draft: { ...draft, countryCode: event.target.value } })}
+              onChange={(event) => setSetup({ ...setup, draft: { ...draft, countryCode: event.target.value, locality: "" } })}
             >
               <option value="">Not set</option>
               {countries.map((option) => (
@@ -340,6 +338,28 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
               ))}
             </select>
           )}
+        </label>
+        <label>
+          <FieldCaption mode="required">City</FieldCaption>
+          <select
+            aria-required="true"
+            value={cityCatalog.cities.find((city) => sameCity(city.name, draft.locality ?? ""))?.name ?? ""}
+            disabled={!draft.countryCode || !cityCatalog.ready}
+            onChange={(event) => {
+              const city = cityCatalog.cities.find((item) => item.name === event.target.value);
+              setSetup({ ...setup, draft: { ...draft, locality: city?.name ?? "" } });
+            }}
+          >
+            <option value="">{draft.countryCode ? (cityCatalog.ready ? "Choose a city" : "Loading cities") : "Choose a country first"}</option>
+            {cityCatalog.cities.map((city) => (
+              <option key={city.id} value={city.name}>{city.name}</option>
+            ))}
+          </select>
+          <span className="field-note">{cityHint(draft.countryCode, cityCatalog.ready, cityCatalog.cities.length)}</span>
+        </label>
+        <label>
+          <FieldCaption mode="optional">Region</FieldCaption>
+          <input value={draft.region ?? ""} onChange={(event) => setSetup({ ...setup, draft: { ...draft, region: event.target.value } })} />
         </label>
         {kind === "main" ? (
           <label>
@@ -365,7 +385,9 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
             : "Choose the country and, for an outlet, the legal relationship."}
         </p>
       ) : null}
-      {setup.checklist.outcome === "configuration_needed" ? <p>Configuration needed. No published rule matches this location.</p> : null}
+      {setup.checklist.outcome === "configuration_needed" ? (
+        <p>No published requirement matches this country. Publish one in Agent requirements. The same person can publish that requirement and can approve this profile after submitting it.</p>
+      ) : null}
       {setup.checklist.noDocumentsRequired ? <p>This jurisdiction has an approved rule that no documents are required.</p> : null}
       {missing.length > 0 ? <p>Missing: {missing.map((item) => item.code).join(", ")}</p> : null}
       <ul>
@@ -428,7 +450,12 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       {setup.checklist.expiryRestriction === "BLOCK_NEW_TRANSFERS" ? (
         <p>An expired required permit blocks new transfers. Earlier transfers stay on record.</p>
       ) : null}
-      {setup.canEdit ? <Button onClick={() => void post("/submission")}>Submit for review</Button> : null}
+      {setup.canEdit ? (
+        <>
+          <p>You can approve this profile after you submit it.</p>
+          <Button onClick={() => void post("/submission")}>Submit</Button>
+        </>
+      ) : null}
       {setup.canReview ? (
         <div className="ui-form-actions">
           <Button onClick={() => void post("/decision", { decision: "APPROVED" })}>Approve</Button>
@@ -437,4 +464,21 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       ) : null}
     </section>
   );
+}
+
+function sameCity(left: string, right: string): boolean {
+  return left.trim().replace(/\s+/g, " ").toLowerCase() === right.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function cityHint(countryCode: string | null, ready: boolean, count: number): string {
+  if (!countryCode) {
+    return "Choose a country first. The list is the cities saved for that country.";
+  }
+  if (!ready) {
+    return "Loading the cities saved for this country.";
+  }
+  if (count === 0) {
+    return "No city is listed for this country.";
+  }
+  return "Cities saved for this country.";
 }

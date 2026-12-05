@@ -109,7 +109,6 @@ test("agent legal profiles keep parent identity and use fictional jurisdiction r
       [makerUser, approverUser],
     );
     const maker = { authorization: `Bearer ${await sign(makerAuth)}` };
-    const approver = { authorization: `Bearer ${await sign(approverAuth)}` };
     const operator = { authorization: `Bearer ${await sign(operatorAuth)}` };
 
     const oldProfile = await app.inject({ method: "GET", url: `/main-agents/${incomplete}/legal-profile`, headers: maker });
@@ -156,11 +155,9 @@ test("agent legal profiles keep parent identity and use fictional jurisdiction r
       assert.equal(draft.statusCode, 200, draft.body);
       const version = draft.json() as Version;
       assert.equal(version.preview.outcome, "ready");
-      const denied = await app.inject({ method: "POST", url: `/agent-requirements/${version.id}/publication`, headers: maker });
-      assert.equal(denied.statusCode, 403);
       const operatorDenied = await app.inject({ method: "POST", url: `/agent-requirements/${version.id}/publication`, headers: operator });
       assert.equal(operatorDenied.statusCode, 403);
-      const published = await app.inject({ method: "POST", url: `/agent-requirements/${version.id}/publication`, headers: approver });
+      const published = await app.inject({ method: "POST", url: `/agent-requirements/${version.id}/publication`, headers: maker });
       assert.equal(published.statusCode, 200, published.body);
       assert.equal(published.json().status, "PUBLISHED");
       return published.json() as Version;

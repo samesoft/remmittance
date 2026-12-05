@@ -136,7 +136,7 @@ test("an agent legal setup is reviewed without publishing a draft name or anothe
     };
     const draftRule = await app.inject({ method: "POST", url: "/agent-requirements", headers: { ...maker, "content-type": "application/json" }, payload: rule });
     assert.equal(draftRule.statusCode, 200, draftRule.body);
-    const published = await app.inject({ method: "POST", url: `/agent-requirements/${draftRule.json().id}/publication`, headers: approver });
+    const published = await app.inject({ method: "POST", url: `/agent-requirements/${draftRule.json().id}/publication`, headers: maker });
     assert.equal(published.statusCode, 200, published.body);
     const tanzaniaRule = await app.inject({
       method: "POST",
@@ -152,7 +152,31 @@ test("an agent legal setup is reviewed without publishing a draft name or anothe
       },
     });
     assert.equal(tanzaniaRule.statusCode, 200, tanzaniaRule.body);
-    assert.equal((await app.inject({ method: "POST", url: `/agent-requirements/${tanzaniaRule.json().id}/publication`, headers: approver })).statusCode, 200);
+    assert.equal((await app.inject({ method: "POST", url: `/agent-requirements/${tanzaniaRule.json().id}/publication`, headers: maker })).statusCode, 200);
+    await admin.query(
+      `INSERT INTO app.country_catalog (code, name)
+       SELECT 'KE', 'Kenya' WHERE NOT EXISTS (SELECT 1 FROM app.country_catalog WHERE code = 'KE')`,
+    );
+    await admin.query(
+      `INSERT INTO app.country_catalog (code, name)
+       SELECT 'TZ', 'Tanzania' WHERE NOT EXISTS (SELECT 1 FROM app.country_catalog WHERE code = 'TZ')`,
+    );
+    await admin.query(
+      `INSERT INTO app.city_catalog (country_code, name, timezone, created_by)
+       SELECT 'KE', 'Nairobi', 'Africa/Nairobi', $1::uuid
+       WHERE NOT EXISTS (
+         SELECT 1 FROM app.city_catalog WHERE country_code = 'KE' AND lower(btrim(name)) = 'nairobi'
+       )`,
+      [makerUser],
+    );
+    await admin.query(
+      `INSERT INTO app.city_catalog (country_code, name, timezone, created_by)
+       SELECT 'TZ', 'Nairobi', 'Africa/Nairobi', $1::uuid
+       WHERE NOT EXISTS (
+         SELECT 1 FROM app.city_catalog WHERE country_code = 'TZ' AND lower(btrim(name)) = 'nairobi'
+       )`,
+      [makerUser],
+    );
 
     const profile = {
       legalName: "Approved Kenya Ltd",
@@ -230,7 +254,9 @@ test("an agent legal setup is reviewed without publishing a draft name or anothe
       headers: { ...kenyaAdmin, "content-type": "application/json" },
       payload: { decision: "APPROVED" },
     });
-    assert.equal(ownDecision.statusCode, 403);
+    assert.equal(ownDecision.statusCode, 200, ownDecision.body);
+    assert.equal(ownDecision.json().displayStatus, "Approved");
+    assert.equal(ownDecision.json().receiptName, "Approved Kenya Ltd");
     assert.equal((await app.inject({ method: "GET", url: `/main-agents/${kenya}/agent-documents/${documentId}/file`, headers: operator })).statusCode, 404);
     assert.equal((await app.inject({ method: "GET", url: `/main-agents/${kenya}/legal-setup`, headers: operator })).statusCode, 404);
     assert.equal((await app.inject({ method: "GET", url: `/main-agents/${kenya}/agent-documents/${documentId}/file`, headers: otherAdmin })).statusCode, 404);
@@ -245,15 +271,13 @@ test("an agent legal setup is reviewed without publishing a draft name or anothe
     assert.equal(file.statusCode, 200, file.body);
     assert.equal(file.headers["cache-control"], "no-store");
     assert.equal(String(file.body).includes("http"), false);
-    const approved = await app.inject({
+    const secondDecision = await app.inject({
       method: "POST",
       url: `/main-agents/${kenya}/legal-setup/decision`,
       headers: { ...reviewer, "content-type": "application/json" },
       payload: { decision: "APPROVED" },
     });
-    assert.equal(approved.statusCode, 200, approved.body);
-    assert.equal(approved.json().displayStatus, "Approved");
-    assert.equal(approved.json().receiptName, "Approved Kenya Ltd");
+    assert.equal(secondDecision.statusCode, 404);
     const approvedName = await admin.query("SELECT legal_name FROM app.main_agents WHERE id = $1", [kenya]);
     assert.equal(approvedName.rows[0].legal_name, "Approved Kenya Ltd");
 

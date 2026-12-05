@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
-import { Prisma, PrismaClient } from "./generated/prisma/client";
 import type { AgentLegalResult, ChecklistItem, JurisdictionBasis, LegalRelationship } from "./agent-legal";
+import { catalogCity } from "./city-catalog";
+import { Prisma, PrismaClient } from "./generated/prisma/client";
 
 export type SetupDraft = {
   legalName?: string | null;
@@ -479,7 +480,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       displayStatus: labels[display] ?? "Setup required",
       status: stored,
       canEdit: rights.editor && stored !== "PENDING_REVIEW",
-      canReview: rights.reviewer && stored === "PENDING_REVIEW" && legalCase?.submitted_by !== actorUserId,
+      canReview: (rights.reviewer || rights.editor) && stored === "PENDING_REVIEW",
       ownSubmission: legalCase?.submitted_by === actorUserId,
       countryFromMainAgent: Boolean(subAgentId && inheritedCountry),
       receiptName: receiptRows[0]?.name ?? null,
@@ -639,7 +640,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
         displayStatus: labels[display] ?? "Setup required",
         status: stored,
         canEdit: rights.editor && stored !== "PENDING_REVIEW",
-        canReview: rights.reviewer && stored === "PENDING_REVIEW" && legalCase?.submitted_by !== actorUserId,
+        canReview: (rights.reviewer || rights.editor) && stored === "PENDING_REVIEW",
         ownSubmission: legalCase?.submitted_by === actorUserId,
         countryFromMainAgent: parentCountry !== null,
         receiptName: receiptRows[0]?.name ?? null,
@@ -701,6 +702,18 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       const relationship = subAgentId ? input.legalRelationship : null;
       const legalName = relationship === "BRANCH_OF_MAIN_AGENT" ? null : blank(input.legalName);
       const status = country && (!subAgentId || relationship) ? "DRAFT" : "SETUP_REQUIRED";
+      const requestedCity = blank(input.locality);
+      let locality = requestedCity;
+      if (requestedCity) {
+        if (!country) {
+          return { status: "invalid", reason: "invalid_profile" };
+        }
+        const city = await catalogCity(prisma, country, requestedCity);
+        if (!city) {
+          return { status: "invalid", reason: "invalid_profile" };
+        }
+        locality = city.name;
+      }
       try {
         const saved = existing
           ? await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -714,7 +727,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
                   draft_phone = ${blank(input.phone)},
                   draft_address_line1 = ${blank(input.addressLine1)},
                   draft_address_line2 = ${blank(input.addressLine2)},
-                  draft_locality = ${blank(input.locality)},
+                  draft_locality = ${locality},
                   draft_region = ${blank(input.region)},
                   draft_postal_code = ${blank(input.postalCode)},
                   draft_country_code = ${country},
@@ -730,7 +743,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
               ) VALUES (
                 ${input.mainAgentId}::uuid, ${subAgentId}::uuid, ${status}, ${legalName}, ${blank(input.tradingName)},
                 ${blank(input.outletName)}, ${relationship}::text, ${blank(input.email)}, ${blank(input.phone)},
-                ${blank(input.addressLine1)}, ${blank(input.addressLine2)}, ${blank(input.locality)},
+                ${blank(input.addressLine1)}, ${blank(input.addressLine2)}, ${locality},
                 ${blank(input.region)}, ${blank(input.postalCode)}, ${country}
               )
               RETURNING id
@@ -812,10 +825,7 @@ export function createAgentSetup(prisma: PrismaClient): AgentSetupRepository {
       if (!legalCase || legalCase.status !== "PENDING_REVIEW") {
         return { status: "not_found" };
       }
-      if (legalCase.submitted_by === actorUserId) {
-        return { status: "forbidden" };
-      }
-      if (!rights.reviewer) {
+      if (!rights.reviewer && !rights.editor) {
         return { status: "not_found" };
       }
       if (decision === "CHANGES_REQUESTED") {

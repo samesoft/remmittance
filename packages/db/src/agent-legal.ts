@@ -699,9 +699,6 @@ export function createAgentLegal(prisma: PrismaClient): AgentLegalRepository {
           if (draft.status !== "DRAFT") {
             return { conflict: "not_draft" as const };
           }
-          if (draft.created_by === actorUserId) {
-            return { forbidden: true as const };
-          }
           const required = await tx.$queryRaw<Array<{ count: number }>>(Prisma.sql`
             SELECT COUNT(*)::int AS count
             FROM app.agent_requirement_items

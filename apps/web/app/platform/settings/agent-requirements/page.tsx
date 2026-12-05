@@ -100,7 +100,7 @@ export default function AgentRequirementsPage() {
       header={
         <PageHeader
           title="Agent requirements"
-          description="These checklists are separate from customer forms. A country rule is the default. A region rule replaces it for that region. Publishing needs a different platform admin from the author. No matching rule means configuration is needed."
+          description="These checklists are separate from customer forms. A country rule is the default. A region rule replaces it for that region. The platform admin who writes a draft can publish it. No matching rule means configuration is needed."
         />
       }
     >
