@@ -2402,10 +2402,41 @@ form.ui-form input[type="file"] {
   }
 }
 
+main.workspace-main:has(.send-flow) {
+  max-width: 1200px;
+}
+
 .send-flow {
   display: grid;
   gap: var(--space-2);
-  max-width: 40rem;
+  max-width: none;
+}
+
+.send-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.send-capacity {
+  display: grid;
+  gap: 4px;
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.send-capacity strong {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 800px) {
+  .send-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .send-flow h2 {
