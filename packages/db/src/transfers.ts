@@ -112,19 +112,38 @@ async function resolvePayoutRemittance(prisma: PrismaClient, actorUserId: string
     SELECT r.id::text AS id
     FROM app.remittances r
     WHERE upper(r.transfer_reference) = upper(${key})
-      AND EXISTS (
-        SELECT 1
-        FROM app.memberships m
-        JOIN app.app_users u ON u.id = m.app_user_id
-        JOIN app.sub_agents s ON s.id = m.sub_agent_id AND s.main_agent_id = m.main_agent_id
-        JOIN app.main_agents t ON t.id = m.main_agent_id
-        WHERE m.app_user_id = ${actorUserId}::uuid
-          AND m.main_agent_id = r.main_agent_id
-          AND m.role = 'OPERATOR'
-          AND m.deactivated_at IS NULL
-          AND u.disabled_at IS NULL
-          AND s.deactivated_at IS NULL
-          AND t.deactivated_at IS NULL
+      AND (
+        EXISTS (
+          SELECT 1
+          FROM app.memberships m
+          JOIN app.app_users u ON u.id = m.app_user_id
+          JOIN app.sub_agents s ON s.id = m.sub_agent_id AND s.main_agent_id = m.main_agent_id
+          JOIN app.main_agents t ON t.id = m.main_agent_id
+          WHERE m.app_user_id = ${actorUserId}::uuid
+            AND m.main_agent_id = r.main_agent_id
+            AND m.role = 'OPERATOR'
+            AND m.deactivated_at IS NULL
+            AND u.disabled_at IS NULL
+            AND s.deactivated_at IS NULL
+            AND t.deactivated_at IS NULL
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM app.memberships m
+          JOIN app.app_users u ON u.id = m.app_user_id
+          JOIN app.sub_agents s ON s.id = m.sub_agent_id AND s.main_agent_id = m.main_agent_id
+          JOIN app.main_agents t ON t.id = m.main_agent_id
+          WHERE m.app_user_id = ${actorUserId}::uuid
+            AND m.role = 'OPERATOR'
+            AND m.deactivated_at IS NULL
+            AND u.disabled_at IS NULL
+            AND s.deactivated_at IS NULL
+            AND t.deactivated_at IS NULL
+            AND nullif(btrim(r.destination_city), '') IS NOT NULL
+            AND nullif(btrim(r.destination_country), '') IS NOT NULL
+            AND lower(btrim(s.locality)) = lower(btrim(r.destination_city))
+            AND upper(btrim(s.country_code)) = upper(btrim(r.destination_country))
+        )
       )
     LIMIT 2
   `;

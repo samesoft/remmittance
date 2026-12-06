@@ -68,7 +68,7 @@ Company setup and the main-agent registration wizard are `PLATFORM_ADMIN` only. 
 | Replace a customer document | No | No | No | Only after an approved session or a handled transfer for that person. The previous version stays | No |
 | Draft, review, or read a transfer draft | No | No | No | Yes, for a sender this operator is serving. A draft is not transfer history | No |
 | Commit, submit, or dispatch a transfer | No | No | No | Yes, the operator who owns that draft and its hold | No |
-| Open a payout screen | No | No | No | When the transfer id matches and the receiver city is this branch city in the same country, or after an approved session or a handled transfer for that receiver. Opening it does not record participation | No |
+| Open a payout screen | No | No | No | When the transfer id matches and the receiver city and country are this branch city and country, including a transfer owned by another main agent, or after an approved session or a handled transfer for that receiver. Opening it does not record participation | No |
 | Perform the receiving payout | No | No | No | On the same terms as opening the payout screen. This records `PAYOUT` participation | No |
 | Read the reconciliation queue | Yes, unresolved submissions only | No | No | Only transfers this operator sent that are still unresolved | No |
 | Read book reconciliation and monitoring signals | Yes. The result has no customer names or document numbers | No | No | No | No |

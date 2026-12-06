@@ -20,7 +20,7 @@ A customer is one person within a tenant. Sender and receiver are roles on a tra
 
 ## 5. Operator visibility
 
-An operator sees the transfers they personally handled. They do not see every transfer in their branch, and they do not see every transfer for a customer they share with another operator. A payout operator in the same main agent may open one transfer when its id matches and the receiver's destination city is that operator's branch city in the same country. That lookup does not show the branch's other transfers.
+An operator sees the transfers they personally handled. They do not see every transfer in their branch, and they do not see every transfer for a customer they share with another operator. A payout operator may open one transfer when its id matches and the receiver's destination city and country are that operator's branch city and country, including when the branch belongs to another main agent. That lookup does not show the branch's other transfers.
 
 ## 6. Contact numbers
 

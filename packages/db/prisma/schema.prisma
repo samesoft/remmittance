@@ -1192,7 +1192,7 @@ model RemittanceAgentParticipation {
 
   mainAgent  MainAgent  @relation(fields: [mainAgentId], references: [id])
   remittance Remittance @relation(fields: [remittanceId, mainAgentId], references: [id, mainAgentId])
-  membership Membership @relation(fields: [membershipId, subAgentId, mainAgentId], references: [id, subAgentId, mainAgentId])
+  membership Membership @relation(fields: [membershipId], references: [id])
 
   @@unique([remittanceId, side])
   @@map("remittance_agent_participations")
