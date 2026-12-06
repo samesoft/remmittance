@@ -50,6 +50,29 @@ test("an empty day in a known currency is a zero total", () => {
   });
 });
 
+test("a cancelled transfer is listed in the rows and left out of the funds", () => {
+  const cancelled = { ...row("USD", "20000", "1000", "21000"), id: "cancelled", status: "CANCELLED" };
+  const totals = dayReportTotals([cancelled, row("USD", "20000", "1000", "21000")], "USD");
+  assert.deepEqual(totals, {
+    count: 1,
+    principalMinor: "20000",
+    feeMinor: "1000",
+    totalMinor: "21000",
+    currencyCode: "USD",
+  });
+});
+
+test("a day with only cancelled transfers does not invent a deduction", () => {
+  const cancelled = { ...row("USD", "20000", "1000", "21000"), status: "CANCELLED" };
+  assert.deepEqual(dayReportTotals([cancelled], "USD"), {
+    count: 0,
+    principalMinor: "0",
+    feeMinor: "0",
+    totalMinor: "0",
+    currencyCode: "USD",
+  });
+});
+
 test("mixed currencies are not added together", () => {
   assert.equal(dayReportTotals([row("USD", "100", "0", "100"), row("KES", "100", "0", "100")], "USD"), null);
 });

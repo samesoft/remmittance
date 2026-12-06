@@ -88,6 +88,10 @@ function place(row: ReportRow): string {
   return row.destinationCity || country || "—";
 }
 
+function releasedFunds(status: string): boolean {
+  return status === "CANCELLED" || status === "FAILED";
+}
+
 export default function TransferDayReportPage() {
   const session = useSession();
   const [membershipId, setMembershipId] = useState("");
@@ -132,17 +136,18 @@ export default function TransferDayReportPage() {
 
   const exponent = report?.currencyExponent ?? null;
   const currency = report?.currencyCode ?? report?.totals?.currencyCode ?? "";
+  const released = report?.rows.filter((row) => releasedFunds(row.status)).length ?? 0;
 
   return (
     <ListPage
-      className="print-sheet day-report"
+      className="print-sheet day-report ui-list-compact"
       header={
         <PageHeader
           title="Today's transfers"
           description={
             report
-              ? `${report.businessName} · ${report.branchName} · ${report.operatorName}. Transfers you sent today. This is not the branch book.`
-              : "Transfers you sent today. This is not the branch book."
+              ? `${report.businessName} · ${report.branchName} · ${report.operatorName}`
+              : "Transfers you sent today."
           }
           action={
             <span className="print-hide">
@@ -165,55 +170,66 @@ export default function TransferDayReportPage() {
       ) : null}
       {report?.timezoneConfigured ? (
         <>
-          <p className="day-report-date">
-            {report.dateLabel}
-            {report.timezone ? ` · ${report.timezone}` : ""}
+          <p className="day-report-summary">
+            <strong>{report.dateLabel}</strong>
+            {report.timezone ? <span>{report.timezone}</span> : null}
+            {report.totals ? (
+              <span>
+                {report.totals.count} {report.totals.count === 1 ? "transfer" : "transfers"}
+                {" · "}
+                Send {money(report.totals.principalMinor, exponent, report.totals.currencyCode)}
+                {" · "}
+                Fee {money(report.totals.feeMinor, exponent, report.totals.currencyCode)}
+                {" · "}
+                Due {money(report.totals.totalMinor, exponent, report.totals.currencyCode)}
+              </span>
+            ) : report.rows.some((row) => !releasedFunds(row.status)) ? (
+              <span>Amounts are not added because these transfers are not all in one currency.</span>
+            ) : null}
+            {released > 0 ? (
+              <span>{released} cancelled or failed, not included in the amounts.</span>
+            ) : null}
           </p>
-          {report.totals ? (
-            <p className="day-report-totals">
-              {report.totals.count} {report.totals.count === 1 ? "transfer" : "transfers"}
-              {" · "}
-              Send {money(report.totals.principalMinor, exponent, report.totals.currencyCode)}
-              {" · "}
-              Fee {money(report.totals.feeMinor, exponent, report.totals.currencyCode)}
-              {" · "}
-              Amount due {money(report.totals.totalMinor, exponent, report.totals.currencyCode)}
-            </p>
-          ) : report.rows.length > 0 ? (
-            <InlineAlert tone="info">These transfers are not all in one currency, so the totals are not added together.</InlineAlert>
-          ) : null}
           {report.rows.length === 0 ? (
             <EmptyState title="No transfers sent today" description="A transfer appears here when you send it today." />
           ) : (
             <DataTable
+              className="day-report-table"
               caption={`Transfers sent on ${report.dateLabel ?? "today"}`}
               columns={[
                 { key: "time", header: "Time" },
                 { key: "reference", header: "Reference" },
                 { key: "sender", header: "Sender" },
                 { key: "receiver", header: "Receiver" },
-                { key: "place", header: "Destination", priority: "secondary" },
-                { key: "purpose", header: "Purpose", priority: "secondary" },
+                { key: "place", header: "Destination" },
+                { key: "purpose", header: "Purpose" },
                 { key: "send", header: "Send", align: "end" },
-                { key: "fee", header: "Fee", align: "end", priority: "secondary" },
-                { key: "due", header: "Amount due", align: "end" },
+                { key: "fee", header: "Fee", align: "end" },
+                { key: "due", header: "Due", align: "end" },
                 { key: "status", header: "Status" },
               ]}
-              rows={report.rows.map((row) => ({
-                id: row.id,
-                cells: {
-                  time: clock(row.sentAt, report.timezone),
-                  reference: <Link href={`/desk/transfers/${row.id}`}>{row.transferReference}</Link>,
-                  sender: row.senderName,
-                  receiver: row.receiverName,
-                  place: place(row),
-                  purpose: row.purposeLabel ?? "—",
-                  send: money(row.sourceAmountMinor, exponent, row.currencyCode || currency),
-                  fee: money(row.feeMinor, exponent, row.currencyCode || currency),
-                  due: money(row.totalMinor, exponent, row.currencyCode || currency),
-                  status: statusLabel[row.status] ?? row.status,
-                },
-              }))}
+              rows={report.rows.map((row) => {
+                const releasedRow = releasedFunds(row.status);
+                const amount = (minor: string) => (
+                  <span className="day-money">{money(minor, exponent, row.currencyCode || currency)}</span>
+                );
+                return {
+                  id: row.id,
+                  className: releasedRow ? "is-released" : undefined,
+                  cells: {
+                    time: clock(row.sentAt, report.timezone),
+                    reference: <Link href={`/desk/transfers/${row.id}`}>{row.transferReference}</Link>,
+                    sender: row.senderName,
+                    receiver: row.receiverName,
+                    place: place(row),
+                    purpose: row.purposeLabel ?? "—",
+                    send: amount(row.sourceAmountMinor),
+                    fee: amount(row.feeMinor),
+                    due: amount(row.totalMinor),
+                    status: statusLabel[row.status] ?? row.status,
+                  },
+                };
+              })}
             />
           )}
         </>

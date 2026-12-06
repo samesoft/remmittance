@@ -99,24 +99,32 @@ export function dayLabel(start: Date | string, timezone: string): string {
   }
 }
 
+const releasedFunds = new Set(["CANCELLED", "FAILED"]);
+
+/** A cancelled or failed transfer released its hold, so it does not count in the day's funds. */
+export function holdsDayFunds(status: string): boolean {
+  return !releasedFunds.has(status);
+}
+
 export function dayReportTotals(rows: readonly DayReportRow[], currencyCode: string | null): DayReportTotals | null {
-  const currency = currencyCode ?? (rows.length > 0 ? rows[0]?.currencyCode ?? null : null);
+  const counted = rows.filter((row) => holdsDayFunds(row.status));
+  const currency = currencyCode ?? (counted.length > 0 ? counted[0]?.currencyCode ?? null : null);
   if (!currency) {
     return null;
   }
-  if (rows.some((row) => row.currencyCode !== currency)) {
+  if (counted.some((row) => row.currencyCode !== currency)) {
     return null;
   }
   let principal = 0n;
   let fee = 0n;
   let total = 0n;
-  for (const row of rows) {
+  for (const row of counted) {
     principal += BigInt(row.sourceAmountMinor);
     fee += BigInt(row.feeMinor);
     total += BigInt(row.totalMinor);
   }
   return {
-    count: rows.length,
+    count: counted.length,
     principalMinor: principal.toString(),
     feeMinor: fee.toString(),
     totalMinor: total.toString(),

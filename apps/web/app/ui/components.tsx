@@ -191,7 +191,7 @@ export function DataTable({
 }: {
   caption: string;
   columns: Array<{ key: string; header: ReactNode; label?: string; align?: "start" | "end"; priority?: "primary" | "secondary" }>;
-  rows: Array<{ id: string; cells: Record<string, ReactNode>; onSelect?: () => void; selected?: boolean }>;
+  rows: Array<{ id: string; cells: Record<string, ReactNode>; onSelect?: () => void; selected?: boolean; className?: string }>;
   className?: string;
 }) {
   return (
@@ -211,7 +211,7 @@ export function DataTable({
           {rows.map((row) => (
             <tr
               key={row.id}
-              className={row.selected ? "is-selected" : row.onSelect ? "is-clickable" : undefined}
+              className={join(row.className, row.selected ? "is-selected" : undefined, row.onSelect ? "is-clickable" : undefined) || undefined}
               onClick={row.onSelect}
               onKeyDown={row.onSelect ? (event) => {
                 if (event.key === "Enter" || event.key === " ") {

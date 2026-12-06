@@ -3537,9 +3537,57 @@ main.workspace-main:has(.agent-overview) {
   margin-bottom: var(--space-2);
 }
 
-.receipt-slip,
-.day-report-date,
-.day-report-totals {
+main.workspace-main:has(.day-report) {
+  max-width: none;
+  padding: 12px 16px;
+}
+
+.day-report {
+  width: 100%;
+}
+
+.day-report-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: baseline;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.day-report-summary strong {
+  font-weight: 650;
+}
+
+.day-report .ui-table-wrap {
+  width: 100%;
+}
+
+.day-report .ui-table {
+  width: 100%;
+  min-width: 100%;
+}
+
+.day-report .ui-table th,
+.day-report .ui-table td {
+  padding: 4px 10px;
+  font-size: 0.875rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  vertical-align: middle;
+}
+
+.day-report tr.is-released {
+  color: var(--color-text-muted);
+}
+
+.day-report tr.is-released .day-money {
+  text-decoration: line-through;
+}
+
+.receipt-slip {
   margin: 0 0 var(--space-2);
 }
 
@@ -3550,9 +3598,7 @@ main.workspace-main:has(.agent-overview) {
   margin-bottom: var(--space-3);
 }
 
-.receipt-slip h2,
-.day-report-date,
-.day-report-totals {
+.receipt-slip h2 {
   margin: 0;
 }
 
@@ -3574,10 +3620,6 @@ main.workspace-main:has(.agent-overview) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.day-report-date {
-  font-weight: 650;
 }
 
 @media print {
