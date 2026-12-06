@@ -1483,8 +1483,8 @@ model AgentDocumentUploadGrant {
 
 model ReceiptIssuerVersion {
   id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  mainAgentId        String    @map("main_agent_id") @db.Uuid
-  outletSubAgentId   String    @map("outlet_sub_agent_id") @db.Uuid
+  mainAgentId        String?   @map("main_agent_id") @db.Uuid
+  outletSubAgentId   String?   @map("outlet_sub_agent_id") @db.Uuid
   receiptType        String    @map("receipt_type")
   issuerSubAgentId   String?   @map("issuer_sub_agent_id") @db.Uuid
   versionNumber      Int       @map("version_number")

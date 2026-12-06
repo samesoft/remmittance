@@ -127,7 +127,7 @@ export default function TransferPage() {
       ) : null}
       {draft?.sendReceiptReady === false ? (
         <p className="error">
-          This outlet has no published send-receipt issuer. Commit stays blocked until Local issuer & printing publishes one.
+          Commit stays blocked until Local issuer & printing publishes a default for all agents, or one for this outlet.
         </p>
       ) : null}
       {draft ? (

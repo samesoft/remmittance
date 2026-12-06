@@ -18,7 +18,7 @@ type Outlet = {
 
 type Version = {
   id: string;
-  outletSubAgentId: string;
+  outletSubAgentId: string | null;
   receiptType: "SEND" | "PAYOUT";
   issuerSubAgentId: string | null;
   versionNumber: number;
@@ -55,6 +55,8 @@ export default function LocalIssuerPage() {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
 
+  const forAllAgents = outletId === "default";
+  const visibleVersions = versions.filter((version) => version.receiptType === receiptType);
   const selected = outlets.find((outlet) => outlet.id === outletId);
   const issuerChoices = outlets.filter((outlet) => outlet.mainAgentId === selected?.mainAgentId);
 
@@ -77,7 +79,8 @@ export default function LocalIssuerPage() {
       setVersions([]);
       return;
     }
-    void apiRequest<Version[]>(`/receipt-issuers?outletId=${nextOutletId}`, session.token).then((result) => {
+    const path = nextOutletId === "default" ? "/receipt-issuers?default=true" : `/receipt-issuers?outletId=${nextOutletId}`;
+    void apiRequest<Version[]>(path, session.token).then((result) => {
       if (!result.ok) {
         setError(result.error);
         return;
@@ -105,9 +108,9 @@ export default function LocalIssuerPage() {
     const result = await apiRequest<Version[]>("/receipt-issuers", session.token, {
       method: "POST",
       body: JSON.stringify({
-        outletSubAgentId: outletId,
+        outletSubAgentId: forAllAgents ? null : outletId,
         receiptType,
-        issuerSubAgentId: issuerSubAgentId || null,
+        issuerSubAgentId: forAllAgents ? null : issuerSubAgentId || null,
         showLegalName,
         showTradingName,
         showIssuerAddress,
@@ -153,16 +156,22 @@ export default function LocalIssuerPage() {
       header={
         <PageHeader
           title="Local issuer & printing"
-          description="The legal issuer is chosen for this outlet and receipt type. The serving outlet stays separate. A receipt uses the approved profile fields selected here. This screen configures printing. It does not render a receipt."
+          description="Choose All agents for one setup that covers every agent. An outlet setup replaces that default for that outlet only. Each receipt still uses that agent's own approved legal name. This screen configures printing. It does not render a receipt."
         />
       }
     >
       <div className="ui-settings-split">
       <form className="ui-form" onSubmit={(event) => void createDraft(event)}>
         <label>
-          Serving outlet
-          <select value={outletId} onChange={(event) => setOutletId(event.target.value)} required>
+          Applies to
+          <select value={outletId} onChange={(event) => {
+            setOutletId(event.target.value);
+            if (event.target.value === "default") {
+              setIssuerSubAgentId("");
+            }
+          }} required>
             <option value="">Select an outlet</option>
+            <option value="default">All agents</option>
             {outlets.map((outlet) => (
               <option key={outlet.id} value={outlet.id}>
                 {outlet.mainAgentName} · {outlet.name}
@@ -179,7 +188,7 @@ export default function LocalIssuerPage() {
         </label>
         <label>
           Legal issuer
-          <select value={issuerSubAgentId} onChange={(event) => setIssuerSubAgentId(event.target.value)}>
+          <select value={forAllAgents ? "" : issuerSubAgentId} onChange={(event) => setIssuerSubAgentId(event.target.value)} disabled={forAllAgents}>
             <option value="">Main agent legal entity</option>
             {issuerChoices.map((outlet) => (
               <option key={outlet.id} value={outlet.id}>
@@ -232,8 +241,10 @@ export default function LocalIssuerPage() {
         <Button type="submit">Save draft</Button>
       </form>
       <div className="ui-settings-card">
-      {outletId && versions.length === 0 ? <p>No issuer drafts for this outlet yet.</p> : null}
-      {versions.map((version) => (
+      {outletId && visibleVersions.length === 0 ? (
+        <p>{forAllAgents ? "No default for all agents yet." : "No issuer drafts for this outlet yet. All agents use the default when one is published."}</p>
+      ) : null}
+      {visibleVersions.map((version) => (
         <p key={version.id}>
           {version.receiptType} v{version.versionNumber} · <StatusBadge tone={statusTone(version.status)}>{version.status}</StatusBadge>
           {" · "}
@@ -250,7 +261,7 @@ export default function LocalIssuerPage() {
       {preview ? (
         <div>
           <h2>Preview</h2>
-          {preview.outcome === "ready" ? (
+          {preview.outcome === "ready" || preview.outcome === "default" ? (
             <pre>{preview.display?.lines?.join("\n")}</pre>
           ) : (
             <p className="error">The designated issuer has no approved legal profile.</p>

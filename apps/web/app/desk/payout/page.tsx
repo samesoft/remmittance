@@ -62,7 +62,7 @@ export default function PayoutPage() {
           </p>
           {preview.payoutReceiptReady === false ? (
             <p className="error">
-              This payout outlet has no published payout-receipt issuer. Recording the payout stays blocked.
+              Recording the payout stays blocked until Local issuer & printing publishes a default for all agents, or one for this outlet.
             </p>
           ) : null}
           <button type="button" disabled={preview.payoutReceiptReady === false} onClick={() => void perform()}>

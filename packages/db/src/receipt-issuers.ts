@@ -18,7 +18,7 @@ export type ReceiptOutlet = {
 
 export type ReceiptIssuerVersion = {
   id: string;
-  outletSubAgentId: string;
+  outletSubAgentId: string | null;
   receiptType: "SEND" | "PAYOUT";
   issuerSubAgentId: string | null;
   versionNumber: number;
@@ -49,10 +49,10 @@ export type IssuedReceipt = {
 
 export type ReceiptIssuerRepository = {
   outlets(actorUserId: string): Promise<ReceiptIssuerResult<ReceiptOutlet[]>>;
-  list(actorUserId: string, outletSubAgentId: string): Promise<ReceiptIssuerResult<ReceiptIssuerVersion[]>>;
+  list(actorUserId: string, outletSubAgentId: string | null): Promise<ReceiptIssuerResult<ReceiptIssuerVersion[]>>;
   draft(input: {
     actorUserId: string;
-    outletSubAgentId: string;
+    outletSubAgentId: string | null;
     receiptType: "SEND" | "PAYOUT";
     issuerSubAgentId: string | null;
     showLegalName: boolean;

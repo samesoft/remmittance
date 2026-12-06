@@ -72,14 +72,16 @@ export function registerReceiptIssuerRoutes(app: FastifyInstance, options: Recei
     if (!caller) {
       return;
     }
-    const outletId = typeof request.query === "object" && request.query !== null && "outletId" in request.query
-      ? (request.query as { outletId?: unknown }).outletId
-      : undefined;
-    if (typeof outletId !== "string" || !routeUuid.test(outletId)) {
+    const query = typeof request.query === "object" && request.query !== null ? request.query as { outletId?: unknown; default?: unknown } : {};
+    if (query.default === "true") {
+      send(reply, await options.receiptIssuers.list(caller.appUserId, null));
+      return;
+    }
+    if (typeof query.outletId !== "string" || !routeUuid.test(query.outletId)) {
       reply.code(400).send({ error: "invalid_request" });
       return;
     }
-    send(reply, await options.receiptIssuers.list(caller.appUserId, outletId));
+    send(reply, await options.receiptIssuers.list(caller.appUserId, query.outletId));
   });
 
   app.post("/receipt-issuers", async (request, reply) => {
