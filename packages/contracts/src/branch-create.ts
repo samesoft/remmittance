@@ -66,9 +66,9 @@ const fieldOrder: BranchCreateField[] = [
   "email",
   "phone",
   "countryCode",
+  "locality",
   "addressLine1",
   "addressLine2",
-  "locality",
   "region",
   "postalCode",
 ];
@@ -266,6 +266,9 @@ function messageFor(key: BranchCreateField, issue: FieldIssue, body: { email?: u
   }
   if (issue.code === "too_big") {
     return `${label} is too long.`;
+  }
+  if (key === "locality") {
+    return "Select a city.";
   }
   if (issue.message === "required" || text.length === 0) {
     return `Enter the ${label.toLowerCase()}.`;

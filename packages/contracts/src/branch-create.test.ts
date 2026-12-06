@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { branchCreateErrors, branchCreateFields, branchRegionIssue, savedBranchPhone } from "./branch-create";
+import { branchCreateErrors, branchCreateFields, branchRegionIssue, firstBranchField, savedBranchPhone } from "./branch-create";
 import { createSubAgentSchema } from "./branches";
 import { normalizeBusinessPhone } from "./phone";
 
@@ -92,4 +92,13 @@ test("postal code stays optional and region follows published outlet rules", () 
   const missingRegion = branchCreateErrors({ ...body, region: "" }, ["Nairobi"]);
   assert.equal(missingRegion.region?.includes("published outlet rule"), true);
   assert.equal(missingRegion.postalCode, undefined);
+});
+
+test("a missing city asks for a selection and is reported after the country", () => {
+  assert.equal(branchCreateErrors({ ...body, locality: "" }, []).locality, "Select a city.");
+  assert.equal(
+    firstBranchField({ countryCode: "Select the operating country.", locality: "Select a city.", addressLine1: "Enter address line 1." }),
+    "countryCode",
+  );
+  assert.equal(firstBranchField({ locality: "Select a city.", addressLine1: "Enter address line 1." }), "locality");
 });

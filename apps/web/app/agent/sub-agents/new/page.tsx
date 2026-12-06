@@ -15,7 +15,8 @@ import {
   type CallingCountry,
   type OutletCreateContext,
 } from "@remit/contracts";
-import { apiRequest } from "../../../lib/api";
+import { apiRequest, type ApiFailure } from "../../../lib/api";
+import { useCityCatalog } from "../../../lib/city-catalog";
 import { useCountryCatalog } from "../../../lib/country-catalog";
 import { useSession } from "../../../lib/session";
 import { readMembershipId } from "../../../lib/workspace";
@@ -113,13 +114,13 @@ export default function CreateBranchPage() {
   const [phoneCountry, setPhoneCountry] = useState("");
   const [copyAddress, setCopyAddress] = useState(false);
   const countries = useCountryCatalog(session.token);
+  const cityCatalog = useCityCatalog(session.token, form.countryCode);
   const [calling, setCalling] = useState<CallingCountry[]>([]);
   const [zones, setZones] = useState<SearchOption[]>([{ value: "UTC", label: "UTC" }]);
   const [outlet, setOutlet] = useState<OutletCreateContext | null>(null);
   const [outletState, setOutletState] = useState<"idle" | "loading" | "ready" | "unavailable">("idle");
   const [tab, setTab] = useState<BranchTab>("branch");
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submitted, setSubmitted] = useState(false);
   const [formError, setFormError] = useState("");
   const [pending, setPending] = useState(false);
   const [focusId, setFocusId] = useState("");
@@ -208,7 +209,9 @@ export default function CreateBranchPage() {
     if (!countryFromMainAgent) {
       return;
     }
-    setForm((current) => (current.countryCode === inheritedCountry ? current : { ...current, countryCode: inheritedCountry }));
+    setForm((current) =>
+      current.countryCode === inheritedCountry ? current : { ...current, countryCode: inheritedCountry, locality: "" },
+    );
     if (!phoneCountryTouched.current) {
       setPhoneCountry((current) => current || inheritedCountry);
     }
@@ -263,7 +266,12 @@ export default function CreateBranchPage() {
 
   function updateCountry(value: string): void {
     const country = value.toUpperCase();
-    update("countryCode", country);
+    setCopyAddress(false);
+    setForm((current) => ({
+      ...current,
+      countryCode: country,
+      locality: current.countryCode === country ? current.locality : "",
+    }));
     if (!phoneCountryTouched.current && form.phone.trim().length === 0) {
       setPhoneCountry(country);
     }
@@ -298,12 +306,30 @@ export default function CreateBranchPage() {
 
   function payload(): BranchCreateBody {
     const { confirmPassword, ...fields } = form;
+    const matched = cityCatalog.cities.find((city) => sameCity(city.name, form.locality));
     return {
       ...fields,
+      locality: matched?.name ?? fields.locality,
       confirmPassword,
       phoneCountry: phoneCountry || undefined,
       copyMainAgentAddress: copyAddress,
     };
+  }
+
+  function cityIssue(): string | null {
+    if (copyAddress || !/^[A-Z]{2}$/.test(form.countryCode)) {
+      return null;
+    }
+    if (!cityCatalog.ready) {
+      return "Cities for this country are still loading.";
+    }
+    if (cityCatalog.cities.length === 0) {
+      return "No city is listed for this country.";
+    }
+    if (!cityCatalog.cities.some((city) => sameCity(city.name, form.locality))) {
+      return "Select a city.";
+    }
+    return null;
   }
 
   function described(id: string, hint: boolean): string | undefined {
@@ -338,14 +364,18 @@ export default function CreateBranchPage() {
     event.preventDefault();
     const request = payload();
     const found = branchCreateErrors(request, publishedRegions);
+    const cityMessage = cityIssue();
+    if (cityMessage) {
+      found.locality = cityMessage;
+    }
     setErrors(found);
-    setSubmitted(true);
-    setFormError("");
     const first = firstBranchField(found);
     if (first) {
+      setFormError(keepEntered(leadError(found)));
       reveal(first);
       return;
     }
+    setFormError("");
     if (entryPreview) {
       setFormError("This preview does not create branches.");
       return;
@@ -362,24 +392,24 @@ export default function CreateBranchPage() {
     setPending(false);
     if (!result.ok) {
       const next = { ...(result.fields ?? {}) };
-      if (result.field === "code") {
-        next.code = result.message ?? "This branch code is already used under this main agent.";
-      }
+      attachSaveField(next, result.field, result.message);
       if (Object.keys(next).length > 0) {
         setErrors(next);
         const field = firstBranchField(next);
         if (field) {
           reveal(field);
         }
+        setFormError(keepEntered(leadError(next) || branchSaveReason(result)));
         return;
       }
-      setFormError("The branch could not be saved. The values you entered are still here.");
+      setFormError(keepEntered(branchSaveReason(result)));
       return;
     }
     router.push("/agent/sub-agents?created=signin");
   }
 
   const countryChoices = countries.map((country) => ({ value: country.code, label: `${country.name} (${country.code})` }));
+  const chosenCity = cityCatalog.cities.find((city) => sameCity(city.name, form.locality));
   const regionRule = rule("region");
   const phoneHint = example ? `Example: ${example}` : "Choose a calling country to see an example.";
 
@@ -401,9 +431,6 @@ export default function CreateBranchPage() {
         />
       }
     >
-      {submitted && Object.keys(errors).length > 0 ? (
-        <InlineAlert tone="danger">Some fields need attention. The values you entered are still here.</InlineAlert>
-      ) : null}
       {formError ? <InlineAlert tone="danger">{formError}</InlineAlert> : null}
       <form className="ui-form" noValidate onSubmit={(event) => void create(event)}>
         <p id="required-note" className="branch-note">
@@ -576,7 +603,40 @@ export default function CreateBranchPage() {
                 />
               )}
             </FormField>
-            <div className="branch-copy">
+            <FormField
+              id="field-locality"
+              label="City"
+              required={rule("locality").required}
+              hint={cityHint(form.countryCode, cityCatalog.ready, cityCatalog.cities.length)}
+              error={errors.locality}
+            >
+              <select
+                id="field-locality"
+                value={chosenCity?.name ?? (copyAddress ? form.locality : "")}
+                disabled={!/^[A-Z]{2}$/.test(form.countryCode) || !cityCatalog.ready}
+                onChange={(event) => {
+                  const city = cityCatalog.cities.find((item) => item.name === event.target.value);
+                  update("locality", city?.name ?? "");
+                }}
+              >
+                <option value="">
+                  {!/^[A-Z]{2}$/.test(form.countryCode)
+                    ? "Choose a country first"
+                    : cityCatalog.ready
+                      ? cityCatalog.cities.length === 0
+                        ? "No city is listed"
+                        : "Choose a city"
+                      : "Loading cities"}
+                </option>
+                {cityCatalog.cities.map((city) => (
+                  <option key={city.id} value={city.name}>
+                    {city.name}
+                  </option>
+                ))}
+                {copyAddress && form.locality && !chosenCity ? <option value={form.locality}>{form.locality}</option> : null}
+              </select>
+            </FormField>
+            <div className="branch-copy agent-span">
               <Button variant="secondary" onClick={useParentAddress}>
                 Copy main-agent address
               </Button>
@@ -600,14 +660,6 @@ export default function CreateBranchPage() {
                 value={form.addressLine2}
                 autoComplete="address-line2"
                 onChange={(event) => update("addressLine2", event.target.value)}
-              />
-            </FormField>
-            <FormField id="field-locality" label="City" required={rule("locality").required} error={errors.locality}>
-              <input
-                id="field-locality"
-                value={form.locality}
-                autoComplete="address-level2"
-                onChange={(event) => update("locality", event.target.value)}
               />
             </FormField>
             <FormField
@@ -677,4 +729,95 @@ export default function CreateBranchPage() {
       </form>
     </FormPage>
   );
+}
+
+function sameCity(left: string, right: string): boolean {
+  return left.trim().replace(/\s+/g, " ").toLowerCase() === right.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function cityHint(countryCode: string, ready: boolean, count: number): string {
+  if (!/^[A-Z]{2}$/.test(countryCode)) {
+    return "Choose a country first. The list is the cities saved for that country.";
+  }
+  if (!ready) {
+    return "Loading the cities saved for this country.";
+  }
+  if (count === 0) {
+    return "No city is listed for this country.";
+  }
+  return "Cities saved for this country.";
+}
+
+function leadError(errors: Record<string, string>): string {
+  const first = firstBranchField(errors);
+  const message = first ? (errors[first] ?? "").trim() : "";
+  if (!message) {
+    return "";
+  }
+  const extra = Object.values(errors).filter((item) => item.trim().length > 0).length - 1;
+  if (extra > 0) {
+    return `${message} ${extra} more ${extra === 1 ? "field needs" : "fields need"} attention.`;
+  }
+  return message;
+}
+
+function keepEntered(reason: string): string {
+  const text = reason.trim();
+  if (!text) {
+    return "The branch could not be saved. The values you entered are still here.";
+  }
+  if (text.includes("still here")) {
+    return text;
+  }
+  return `${text} The values you entered are still here.`;
+}
+
+function attachSaveField(errors: Record<string, string>, field: string | undefined, message: string | undefined): void {
+  if (!field || errors[field]) {
+    return;
+  }
+  const text = message?.trim() ?? "";
+  if (field === "code") {
+    errors.code = text || "This branch code is already used under this main agent.";
+    return;
+  }
+  if (field === "administratorUsername") {
+    errors.administratorUsername = text || "This username is already in use.";
+    return;
+  }
+  if (text && tabForField(field)) {
+    errors[field] = text;
+  }
+}
+
+function branchSaveReason(result: ApiFailure): string {
+  const message = result.message?.trim();
+  if (message) {
+    return message;
+  }
+  if (result.field === "administratorUsername") {
+    return "This username is already in use.";
+  }
+  if (result.field === "code") {
+    return "This branch code is already used under this main agent.";
+  }
+  if (result.status === 0 || result.error === "unavailable") {
+    return "The branch service could not be reached.";
+  }
+  if (result.error === "inactive") {
+    return "This main agent is not active, so the branch could not be saved.";
+  }
+  if (result.error === "forbidden") {
+    return "You do not have permission to create this branch.";
+  }
+  if (result.error === "not_found") {
+    return "The main agent for this branch could not be found.";
+  }
+  if (result.error === "conflict") {
+    return "This branch conflicts with one that already exists. Change the branch code or username and try again.";
+  }
+  if (result.status >= 500) {
+    return "The branch could not be saved because the server failed.";
+  }
+  return "The branch could not be saved because a value was not accepted.";
 }
