@@ -68,6 +68,7 @@ export default function MainAgentDetailPage() {
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
   const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
   const [access, setAccess] = useState({ name: "", username: "", password: "", confirm: "" });
+  const [showPassword, setShowPassword] = useState(false);
   const countries = withSelectedCountry(useCountryCatalog(session.token), draft?.countryCode);
   const cityCatalog = useCityCatalog(session.token, draft?.countryCode ?? "");
 
@@ -81,6 +82,10 @@ export default function MainAgentDetailPage() {
       return;
     }
     setAgent(result.data);
+    setAccess((current) => ({
+      ...current,
+      username: result.data.administrators[0]?.username ?? current.username,
+    }));
     setError("");
     const legal = await apiRequest<{ legalSetupStatus: string }>(`/main-agents/${params.id}/legal-profile`, session.token);
     setLegalStatus(legal.ok ? legal.data.legalSetupStatus : "");
@@ -231,7 +236,7 @@ export default function MainAgentDetailPage() {
       return;
     }
     const username = access.username.trim().toLowerCase();
-    if (!hasAdministrator && !/^[a-z0-9][a-z0-9._-]{1,31}$/.test(username)) {
+    if (!/^[a-z0-9][a-z0-9._-]{1,31}$/.test(username)) {
       setError("Enter a username using letters, numbers, and . _ -.");
       return;
     }
@@ -239,7 +244,7 @@ export default function MainAgentDetailPage() {
       setError("Enter the administrator name.");
       return;
     }
-    if (access.password.toLowerCase() === username && !hasAdministrator) {
+    if (access.password.toLowerCase() === username) {
       setError("The temporary password cannot match the username.");
       return;
     }
@@ -249,7 +254,7 @@ export default function MainAgentDetailPage() {
       method: "POST",
       body: JSON.stringify(
         hasAdministrator
-          ? { password: access.password }
+          ? { username, password: access.password }
           : { name: access.name.trim(), username, password: access.password },
       ),
     });
@@ -258,7 +263,13 @@ export default function MainAgentDetailPage() {
       setError(result.status === 409 ? "That username is already in use." : "The temporary password could not be saved.");
       return;
     }
-    setAccess({ name: "", username: "", password: "", confirm: "" });
+    setAccess({
+      name: "",
+      username: result.data.administrators[0]?.username ?? username,
+      password: "",
+      confirm: "",
+    });
+    setShowPassword(false);
     setAgent(result.data);
   }
 
@@ -468,23 +479,26 @@ export default function MainAgentDetailPage() {
           </ul>
           <form onSubmit={(event) => void saveAccess(event)}>
             {hasAdministrator ? null : (
-              <>
-                <FormField id="access-name" label="Administrator name">
-                  <input id="access-name" value={access.name} onChange={(event) => setAccess({ ...access, name: event.target.value })} autoComplete="name" />
-                </FormField>
-                <FormField id="access-username" label="Username">
-                  <input id="access-username" value={access.username} onChange={(event) => setAccess({ ...access, username: event.target.value.toLowerCase() })} autoComplete="off" />
-                </FormField>
-              </>
+              <FormField id="access-name" label="Administrator name" required>
+                <input id="access-name" value={access.name} onChange={(event) => setAccess({ ...access, name: event.target.value })} autoComplete="name" />
+              </FormField>
             )}
-            <FormField id="access-password" label="Temporary password">
-              <input id="access-password" type="password" value={access.password} onChange={(event) => setAccess({ ...access, password: event.target.value })} autoComplete="new-password" />
+            <FormField id="access-username" label="Username" required hint={hasAdministrator ? "This is the current sign-in username. Saving replaces it." : undefined}>
+              <input id="access-username" value={access.username} onChange={(event) => setAccess({ ...access, username: event.target.value.toLowerCase() })} autoComplete="off" required />
             </FormField>
-            <FormField id="access-confirm" label="Confirm temporary password">
-              <input id="access-confirm" type="password" value={access.confirm} onChange={(event) => setAccess({ ...access, confirm: event.target.value })} autoComplete="new-password" />
+            <FormField id="access-password" label="Temporary password" required>
+              <span className="ui-password">
+                <input id="access-password" type={showPassword ? "text" : "password"} value={access.password} onChange={(event) => setAccess({ ...access, password: event.target.value })} autoComplete="new-password" required />
+                <Button type="button" variant="secondary" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((current) => !current)}>
+                  {showPassword ? "Hide" : "Show"}
+                </Button>
+              </span>
+            </FormField>
+            <FormField id="access-confirm" label="Confirm temporary password" required>
+              <input id="access-confirm" type={showPassword ? "text" : "password"} value={access.confirm} onChange={(event) => setAccess({ ...access, confirm: event.target.value })} autoComplete="new-password" required />
             </FormField>
             <Button disabled={pending} type="submit">
-              {hasAdministrator ? "Set a new temporary password" : "Create sign-in"}
+              {hasAdministrator ? "Save sign-in" : "Create sign-in"}
             </Button>
           </form>
         </div>

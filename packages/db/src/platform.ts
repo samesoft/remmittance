@@ -477,12 +477,14 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
       });
       try {
         if (existing) {
+          const username = input.username?.trim().toLowerCase() ?? "";
           await prisma.$queryRaw`
             SELECT app_user_id
             FROM app.set_main_agent_temporary_password(
               ${actorUserId}::uuid,
               ${mainAgentId}::uuid,
-              ${input.password}
+              ${input.password},
+              ${username || null}
             )
           `;
         } else {
@@ -1040,7 +1042,7 @@ function provisionFailure(error: unknown): { status: "forbidden" | "conflict" | 
   if (/42501|\bforbidden\b/.test(text)) {
     return { status: "forbidden" };
   }
-  if (/23505|\bconflict\b/.test(text)) {
+  if (/23505|\bconflict\b|username_taken/.test(text)) {
     return { status: "conflict" };
   }
   if (/22023|\binvalid\b/.test(text)) {

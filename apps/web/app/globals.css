@@ -1833,6 +1833,24 @@ form.ui-form input[type="file"] {
   color: var(--color-text);
 }
 
+.ui-field .ui-password {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 32rem;
+}
+
+.ui-field .ui-password input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+}
+
+.ui-field .ui-password .ui-button {
+  flex: 0 0 auto;
+}
+
 .ui-field input,
 .ui-field select,
 .ui-field textarea {
