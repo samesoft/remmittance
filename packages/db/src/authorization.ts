@@ -297,7 +297,8 @@ export function createAuthorization(prisma: PrismaClient): AuthorizationReposito
             JOIN app.sub_agents sa
               ON sa.id = m.sub_agent_id
              AND sa.main_agent_id = m.main_agent_id
-             AND sa.deactivated_at IS NULL
+             -- A draft is stamped inactive so it cannot spend. The administrator can still sign in.
+             AND (sa.deactivated_at IS NULL OR sa.status = 'DRAFT')
             WHERE m.app_user_id = u.id
               AND m.deactivated_at IS NULL
           ), '[]'::jsonb) AS memberships

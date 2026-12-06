@@ -1035,8 +1035,11 @@ async function branchSignIns(
   return states;
 }
 
-function provisionFailure(error: unknown): { status: "forbidden" | "conflict" | "invalid" | "not_found" } | undefined {
+function provisionFailure(error: unknown): { status: "forbidden" | "conflict" | "invalid" | "not_found" | "inactive" } | undefined {
   const text = errorText(error);
+  if (/\bP0001\b/.test(text) || /(^|\n)inactive($|\n)/.test(text)) {
+    return { status: "inactive" };
+  }
   if (/P0002|\bnot_found\b/.test(text)) {
     return { status: "not_found" };
   }

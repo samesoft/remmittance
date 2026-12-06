@@ -811,7 +811,7 @@ function branchSaveReason(result: ApiFailure): string {
     return "You do not have permission to create this branch.";
   }
   if (result.error === "not_found") {
-    return "The main agent for this branch could not be found.";
+    return "The new branch could not be found while creating its administrator.";
   }
   if (result.error === "conflict") {
     return "This branch conflicts with one that already exists. Change the branch code or username and try again.";
