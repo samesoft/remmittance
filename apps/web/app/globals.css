@@ -1520,7 +1520,7 @@ form.ui-form.customer-edit select {
 
 .payout-fields {
   display: grid;
-  grid-template-columns: minmax(8rem, 1.15fr) 6.5rem minmax(8rem, 1.15fr) minmax(10rem, 1.2fr);
+  grid-template-columns: minmax(7.5rem, 0.9fr) minmax(9rem, 1.35fr) minmax(8rem, 1fr) minmax(9rem, 1.1fr);
   gap: 0.4rem 0.65rem;
   align-items: end;
 }
@@ -1558,11 +1558,7 @@ form.ui-form.customer-edit select {
 
 @media (max-width: 960px) {
   .payout-fields {
-    grid-template-columns: minmax(0, 1.4fr) 6.5rem minmax(0, 1fr);
-  }
-
-  .payout-fields label:last-child {
-    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 

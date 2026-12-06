@@ -2,6 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { apiRequest, formatMinor } from "../../lib/api";
+import { useCountryCatalog } from "../../lib/country-catalog";
+import { countryCodeFromEntry } from "../../lib/countries";
 import { useSessionToken } from "../../lib/use-session-token";
 
 type Preview = {
@@ -13,6 +15,31 @@ type Preview = {
   payoutReceiptReady?: boolean;
   receiverDocumentRecorded?: boolean;
 };
+
+type DocumentContentType = "application/pdf" | "image/jpeg" | "image/png";
+
+function documentContentType(file: File, bytes: Uint8Array): DocumentContentType | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  if (bytes.length >= 5 && String.fromCharCode(...bytes.subarray(0, 5)) === "%PDF-") {
+    return "application/pdf";
+  }
+  return null;
+}
 
 function payoutError(code: string): string {
   if (code === "not_found") {
@@ -32,7 +59,9 @@ function payoutError(code: string): string {
 
 export default function PayoutPage() {
   const token = useSessionToken();
+  const countries = useCountryCatalog(token);
   const [transferId, setTransferId] = useState("");
+  const [issuingCountry, setIssuingCountry] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -55,13 +84,18 @@ export default function PayoutPage() {
     await loadPreview(transferId.trim());
   }
 
-  async function saveDocument(form: FormData, key: string): Promise<boolean> {
+  async function saveDocument(form: FormData, key: string, issuingCountryCode: string): Promise<boolean> {
     const file = form.get("file");
     const hasFile = file instanceof File && file.size > 0;
     if (!hasFile) {
       return true;
     }
-    const contentType = file.type === "image/jpg" ? "image/jpeg" : file.type;
+    const bytes = await file.arrayBuffer();
+    const contentType = documentContentType(file, new Uint8Array(bytes));
+    if (!contentType) {
+      setError("Use a JPEG, PNG, or PDF. The file has to be that kind of document, including a .jpeg photo.");
+      return false;
+    }
     const number = String(form.get("documentNumber") || "").trim();
     const opened = await apiRequest<{ documentId: string; uploadToken: string }>(
       `/transfers/${encodeURIComponent(key)}/payout-document`,
@@ -70,10 +104,10 @@ export default function PayoutPage() {
         method: "POST",
         body: JSON.stringify({
           documentType: String(form.get("documentType")),
-          issuingCountry: String(form.get("issuingCountry")),
+          issuingCountry: issuingCountryCode,
           fileName: file.name,
           contentType,
-          byteSize: file.size,
+          byteSize: bytes.byteLength,
           documentNumber: number || undefined,
         }),
       },
@@ -88,14 +122,14 @@ export default function PayoutPage() {
     }
     const uploaded = await apiRequest<{ scanStatus: string }>("/document-uploads", token, {
       method: "PUT",
-      headers: { "content-type": contentType, "upload-token": opened.data.uploadToken },
-      body: await file.arrayBuffer(),
+      headers: { "content-type": "application/octet-stream", "upload-token": opened.data.uploadToken },
+      body: bytes,
     });
     if (!uploaded.ok) {
       setError(
         uploaded.error === "not_found"
           ? "The document upload expired. Choose the file again."
-          : "The document could not be saved. Use a PDF, JPEG, or PNG under 10 MB.",
+          : "The document could not be stored. Choose the JPEG, PNG, or PDF again.",
       );
       return false;
     }
@@ -114,11 +148,12 @@ export default function PayoutPage() {
       setError("Record the receiver's document before recording the payout.");
       return;
     }
-    if (hasFile && !/^[A-Za-z]{2}$/.test(String(form.get("issuingCountry") || "").trim())) {
-      setError("Enter the issuing country as two letters.");
+    const issuingCountryCode = countryCodeFromEntry(issuingCountry, countries);
+    if (hasFile && !issuingCountryCode) {
+      setError("Choose the issuing country, or type its full name.");
       return;
     }
-    const saved = await saveDocument(form, key);
+    const saved = await saveDocument(form, key, issuingCountryCode ?? "");
     if (!saved) {
       return;
     }
@@ -133,6 +168,7 @@ export default function PayoutPage() {
     }
     setNotice("Payout recorded. The receiver's document is on file, and this transfer now belongs in your history for the receiver.");
     setError("");
+    setIssuingCountry("");
     formElement.reset();
   }
 
@@ -182,7 +218,20 @@ export default function PayoutPage() {
             </label>
             <label>
               Issuing country
-              <input name="issuingCountry" maxLength={2} placeholder="KE" required={preview.receiverDocumentRecorded !== true} />
+              <input
+                name="issuingCountry"
+                list="payout-issuing-countries"
+                value={issuingCountry}
+                onChange={(event) => setIssuingCountry(event.target.value)}
+                placeholder="Kenya"
+                autoComplete="off"
+                required={preview.receiverDocumentRecorded !== true}
+              />
+              <datalist id="payout-issuing-countries">
+                {countries.map((country) => (
+                  <option key={country.code} value={country.name} />
+                ))}
+              </datalist>
             </label>
             <label>
               Document number
@@ -193,7 +242,7 @@ export default function PayoutPage() {
               <input
                 name="file"
                 type="file"
-                accept="application/pdf,image/jpeg,image/png"
+                accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
                 required={preview.receiverDocumentRecorded !== true}
               />
             </label>

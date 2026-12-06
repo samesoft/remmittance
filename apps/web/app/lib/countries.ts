@@ -46,6 +46,25 @@ export function callingCodeOptions(locale = "en"): Array<CountryOption & { calli
     .sort((left, right) => left.name.localeCompare(right.name));
 }
 
+/** A catalog code, a catalog name, or a full country name that is not in the catalog. */
+export function countryCodeFromEntry(entry: string, catalog: CountryOption[]): string | null {
+  const text = entry.trim();
+  if (!text) {
+    return null;
+  }
+  const upper = text.toUpperCase();
+  const listed = catalog.find(
+    (country) => country.code.toUpperCase() === upper || country.name.toLowerCase() === text.toLowerCase(),
+  );
+  if (listed) {
+    return listed.code.toUpperCase();
+  }
+  const known = countryOptions().find(
+    (country) => country.code === upper || country.name.toLowerCase() === text.toLowerCase(),
+  );
+  return known?.code ?? null;
+}
+
 export function composeE164(callingCode: string, national: string): string | null {
   const digits = national.replace(/[^\d]/g, "").replace(/^0+/, "");
   const value = `+${callingCode}${digits}`;
