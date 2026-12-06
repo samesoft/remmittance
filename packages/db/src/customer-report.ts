@@ -145,6 +145,15 @@ export function createCustomerReport(prisma: PrismaClient): CustomerReportReposi
       if (!existing) {
         return { status: "not_found" };
       }
+      const listed = await prisma.$queryRaw<Array<{ code: string }>>(Prisma.sql`
+        SELECT btrim(code) AS code
+        FROM app.country_catalog
+        WHERE btrim(code) = ${prepared.value.residenceCountry}
+        LIMIT 1
+      `);
+      if (!listed[0]) {
+        return { status: "invalid", field: "residenceCountry" };
+      }
       const saved = await prisma.$transaction(async (tx) => {
         const row = await tx.customer.update({
           where: { id: existing.id },

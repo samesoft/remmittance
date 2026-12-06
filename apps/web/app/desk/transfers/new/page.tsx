@@ -8,7 +8,9 @@ import { apiRequest, idempotencyKey } from "../../../lib/api";
 import { useCityCatalog } from "../../../lib/city-catalog";
 import { useCountryCatalog } from "../../../lib/country-catalog";
 import {
+  emptyCounterTransfer,
   readCounterTransfer,
+  subscribeFreshTransfer,
   writeCounterTransfer,
   type CounterParty,
   type CounterTransfer,
@@ -164,6 +166,7 @@ export default function NewTransferPage() {
   const receiverIntakeId = useRef("");
   const listGeneration = useRef(0);
   const quoteGeneration = useRef(0);
+  const formEpoch = useRef(0);
   const router = useRouter();
   const lookupGeneration = useRef(0);
 
@@ -192,6 +195,41 @@ export default function NewTransferPage() {
   function remember(next: CounterTransfer): void {
     setDraft(next);
     writeCounterTransfer(next);
+  }
+
+  function resetSearch(): void {
+    formEpoch.current += 1;
+    listGeneration.current += 1;
+    lookupGeneration.current += 1;
+    quoteGeneration.current += 1;
+    receiverIntakeId.current = "";
+    const blank = emptyCounterTransfer();
+    setDraft(blank);
+    writeCounterTransfer(blank);
+    setSenderDigits("");
+    setSenderMiss(false);
+    setLookupError("");
+    setPendingNote("");
+    setReceivers([]);
+    setReceiverCursor(null);
+    setReceiverQuery("");
+    setReceiverListError("");
+    setReceiversLoaded(false);
+    setExistingError("");
+    setReceiverMiss(false);
+    setEnterNewReceiver(false);
+    setSelectedCountry(null);
+    setPurposeError("");
+    setAmountError("");
+    setEligibility(null);
+    setDestinationCountry("");
+    setDestinationCity("");
+    setChosenGrantId(null);
+    setDeskQuote(null);
+    setReceiverFirst("");
+    setReceiverMiddle("");
+    setReceiverLast("");
+    setReceiverDigits("");
   }
 
   async function loadReceivers(senderId: string, query: string, cursor: string | null, append: boolean): Promise<void> {
@@ -322,7 +360,10 @@ export default function NewTransferPage() {
     };
   }, [token, membershipId]);
 
+  useEffect(() => subscribeFreshTransfer(resetSearch), []);
+
   useEffect(() => {
+    const epoch = formEpoch.current;
     const stored = readCounterTransfer();
     const sender = usable(stored.sender);
     const receiver = usable(stored.receiver);
@@ -346,7 +387,7 @@ export default function NewTransferPage() {
       residenceCountry: string | null;
       residenceRegion: string | null;
     }>(`/customer-intakes/${stored.pendingIntakeId}`, token, { headers: headers() }).then((result) => {
-      if (!result.ok) {
+      if (epoch !== formEpoch.current || !result.ok) {
         return;
       }
       if (!result.data.customerId) {

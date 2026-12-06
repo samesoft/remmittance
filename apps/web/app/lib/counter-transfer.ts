@@ -58,3 +58,22 @@ export function clearCounterTransfer(): void {
   }
   window.sessionStorage.removeItem(storageKey);
 }
+
+const freshTransferEvent = "remit:fresh-transfer";
+
+/** Drop the saved send form and tell an open New transfer page to show an empty search. */
+export function startFreshTransfer(): void {
+  clearCounterTransfer();
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.dispatchEvent(new Event(freshTransferEvent));
+}
+
+export function subscribeFreshTransfer(listener: () => void): () => void {
+  if (typeof window === "undefined") {
+    return () => undefined;
+  }
+  window.addEventListener(freshTransferEvent, listener);
+  return () => window.removeEventListener(freshTransferEvent, listener);
+}

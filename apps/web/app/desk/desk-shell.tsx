@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { apiRequest } from "../lib/api";
+import { startFreshTransfer } from "../lib/counter-transfer";
 import { AccountMenu } from "../ui/account-menu";
 import { canOpenOrganization, workspaceChoices } from "../lib/staff-session";
 import { useSession } from "../lib/session";
@@ -146,7 +147,15 @@ export function DeskShell({ children }: { children: ReactNode }) {
       </header>
       <nav>
         {links.map(([label, href]) => (
-          <Link key={href} href={href}>
+          <Link
+            key={href}
+            href={href}
+            onClick={() => {
+              if (href === "/desk/transfers/new") {
+                startFreshTransfer();
+              }
+            }}
+          >
             {label}
           </Link>
         ))}

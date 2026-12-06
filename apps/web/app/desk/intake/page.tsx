@@ -40,17 +40,6 @@ type StartedIntake = {
   documents: IntakeDocument[];
   answers: Record<string, string>;
 };
-type IntakeRow = {
-  id: string;
-  captureMode: string;
-  operatorStatus: string;
-  deliveryStatus: string | null;
-  intakeRole: string;
-  customerName: string | null;
-  customerReference: string | null;
-  updatedAt: string;
-  remittanceId: string | null;
-};
 type Suggestion = { fieldKey: string; label: string; value: string };
 
 const employmentOptions = [
@@ -67,18 +56,6 @@ const documentLabels: Record<string, string> = {
   RESIDENCE_PERMIT: "Residence permit",
   OTHER: "Other document",
 };
-const statusLabels: Record<string, string> = {
-  NOT_SENT: "Not sent",
-  SENT: "Awaiting customer",
-  IN_PROGRESS: "In progress",
-  SUBMITTED: "Submitted",
-  EXPIRED: "Expired",
-  CANCELLED: "Cancelled",
-  CORRECTION_REQUESTED: "Correction requested",
-  APPROVED: "Approved",
-  REJECTED: "Rejected",
-};
-
 export default function DeskIntakePage() {
   const session = useSession();
   const router = useRouter();
@@ -113,7 +90,6 @@ export default function DeskIntakePage() {
   const [consent, setConsent] = useState(false);
   const [manualLink, setManualLink] = useState("");
   const [copyNote, setCopyNote] = useState("");
-  const [rows, setRows] = useState<IntakeRow[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
@@ -143,17 +119,6 @@ export default function DeskIntakePage() {
     setManualLink("");
     setCopyNote("");
     setMobileDigits("");
-  }
-
-  function loadQueue(): void {
-    if (!session.token || fromTransfer) {
-      return;
-    }
-    void apiRequest<IntakeRow[]>("/customer-intakes", session.token, { headers: headers() }).then((result) => {
-      if (result.ok) {
-        setRows(result.data);
-      }
-    });
   }
 
   useEffect(() => {
@@ -224,7 +189,6 @@ export default function DeskIntakePage() {
       setPreview(result.data);
       setError("");
     });
-    loadQueue();
     return () => {
       active = false;
     };
@@ -403,7 +367,6 @@ export default function DeskIntakePage() {
     }
     setNotice("Sender saved.");
     resetEntry();
-    loadQueue();
   }
 
   useEffect(() => {
@@ -467,7 +430,6 @@ export default function DeskIntakePage() {
     if (fromTransfer) {
       writeCounterTransfer({ ...readCounterTransfer(), pendingSlot: slot, pendingIntakeId: started.id });
     }
-    loadQueue();
   }
 
   async function createManualLink(): Promise<void> {
@@ -500,7 +462,6 @@ export default function DeskIntakePage() {
     }
     setManualLink(created.data.link);
     setNotice("Link created. Copy it and send it to this WhatsApp number.");
-    loadQueue();
   }
 
   function copyManualLink(): void {
@@ -753,39 +714,6 @@ export default function DeskIntakePage() {
       ) : null}
       {notice ? <p>{notice}</p> : null}
       {error ? <p className="error">{error}</p> : null}
-      {fromTransfer ? null : (
-        <>
-          <h2>My intakes</h2>
-          {rows.length === 0 ? <p>No intakes started yet.</p> : (
-            <ul className="plain">
-              {rows.map((row) => (
-                <li key={row.id} className="queue-row">
-                  <span>Customer</span>
-                  <span>{row.customerName ?? row.customerReference ?? "—"}</span>
-                  <span>Status</span>
-                  <span>{statusLabels[row.operatorStatus] ?? row.operatorStatus}</span>
-                  <span>Method</span>
-                  <span>{row.captureMode === "WHATSAPP" ? "WhatsApp" : "Manual"}</span>
-                  <span>Updated</span>
-                  <span>{new Date(row.updatedAt).toLocaleString()}</span>
-                  <span>Next action</span>
-                  <span>
-                    {row.operatorStatus === "SUBMITTED" || row.operatorStatus === "CORRECTION_REQUESTED" ? (
-                      <Link href={`/desk/intake/${row.id}`}>Review</Link>
-                    ) : row.captureMode === "WHATSAPP" && row.operatorStatus !== "APPROVED" ? (
-                      <span>Awaiting customer</span>
-                    ) : row.remittanceId ? (
-                      <Link href="/desk/transfers/new">Back to transfer</Link>
-                    ) : (
-                      "—"
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
     </section>
   );
 }

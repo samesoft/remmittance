@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiRequest } from "../../lib/api";
-import { countryOptions } from "../../lib/countries";
+import { useCountryCatalog } from "../../lib/country-catalog";
 import { useSession } from "../../lib/session";
 import { Button, DataTable, EmptyState, InlineAlert, PageHeader } from "../../ui/components";
 import { ListPage } from "../../ui/patterns";
@@ -65,7 +65,8 @@ export default function CustomerReportPage() {
   const [pending, setPending] = useState(false);
   const [catalog, setCatalog] = useState<CustomerRow[]>(entryPreview ? previewCustomers : []);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const names = new Map(countryOptions().map((item) => [item.code, item.name]));
+  const countries = useCountryCatalog(session.token);
+  const names = new Map(countries.map((item) => [item.code, item.name]));
 
   function loadSummary(): void {
     if (entryPreview || !session.token) {
@@ -167,8 +168,8 @@ export default function CustomerReportPage() {
       setError("Given name and family name are required.");
       return;
     }
-    if (!/^[A-Z]{2}$/.test(residenceCountry)) {
-      setError("Country is required.");
+    if (!countries.some((item) => item.code === residenceCountry)) {
+      setError("Choose a country from the country list.");
       return;
     }
     const body = {
@@ -222,7 +223,7 @@ export default function CustomerReportPage() {
     setPending(false);
     if (!result.ok) {
       setError(result.field === "residenceCountry"
-        ? "Country is required."
+        ? "Choose a country from the country list."
         : result.field === "givenName" || result.field === "familyName" || result.field === "middleName"
           ? "Enter the name as it should appear on the profile."
           : "The customer could not be saved.");
@@ -302,9 +303,13 @@ export default function CustomerReportPage() {
           </label>
           <label>
             Country
-            <select value={draft.country} onChange={(event) => setDraft({ ...draft, country: event.target.value })} required>
+            <select
+              value={countries.some((item) => item.code === draft.country) ? draft.country : ""}
+              onChange={(event) => setDraft({ ...draft, country: event.target.value })}
+              required
+            >
               <option value="">Choose</option>
-              {countryOptions().map((item) => (
+              {countries.map((item) => (
                 <option key={item.code} value={item.code}>{item.name}</option>
               ))}
             </select>

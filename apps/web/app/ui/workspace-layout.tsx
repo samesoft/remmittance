@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { apiRequest } from "../lib/api";
+import { startFreshTransfer } from "../lib/counter-transfer";
 import { useSession } from "../lib/session";
 import { workspaceChoices, type WorkspaceChoice } from "../lib/staff-session";
 import { readMembershipId, readWorkspaceId, saveMembershipId, saveWorkspaceId, subscribeMembership, subscribeWorkspace } from "../lib/workspace";
@@ -164,6 +165,11 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
               key={task.href}
               href={task.href}
               aria-current={taskIsCurrent(pathname, task.href, tasks.map((item) => item.href)) ? "page" : undefined}
+              onClick={() => {
+                if (task.href === "/desk/transfers/new") {
+                  startFreshTransfer();
+                }
+              }}
             >
               {task.label}
             </Link>

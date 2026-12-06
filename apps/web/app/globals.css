@@ -309,15 +309,6 @@ a.button-link {
   background: #e8f0f8;
 }
 
-.queue-row {
-  display: grid;
-  grid-template-columns: 8rem minmax(0, 1fr);
-  gap: 0.2rem 0.75rem;
-  margin: 0 0 1rem;
-  padding: 0;
-  list-style: none;
-}
-
 .summary-mobile {
   display: none;
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { apiRequest, type ApiResult } from "../lib/api";
-import { readCounterTransfer } from "../lib/counter-transfer";
+import { readCounterTransfer, startFreshTransfer } from "../lib/counter-transfer";
 import {
   capacityText,
   countText,
@@ -219,7 +219,7 @@ export function DashboardScreen() {
               </Button>
               {body.permission === "dashboard.operator_report" ? (
                 <>
-                  <ButtonLink href="/desk/transfers/new">New transfer</ButtonLink>
+                  <ButtonLink href="/desk/transfers/new" onClick={startFreshTransfer}>New transfer</ButtonLink>
                   {draftHref ? (
                     <ButtonLink href={draftHref} variant="secondary">
                       Continue draft
