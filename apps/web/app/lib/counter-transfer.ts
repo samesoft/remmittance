@@ -48,6 +48,44 @@ export function readCounterTransfer(): CounterTransfer {
   }
 }
 
+const reloadSeenKey = "remit.counterTransfer.reloadSeen";
+
+/** A full reload of Send money drops the saved sender and receiver. Returning from registration keeps the pending intake. */
+export function sendPageTransferDecision(input: {
+  navigationType: string | undefined;
+  navigationStamp: string | undefined;
+  seenStamp: string | null;
+  stored: CounterTransfer;
+}): { seenStamp: string | null; value: CounterTransfer; clear: boolean } {
+  if (input.navigationType !== "reload" || !input.navigationStamp || input.seenStamp === input.navigationStamp) {
+    return { seenStamp: input.seenStamp, value: input.stored, clear: false };
+  }
+  if (input.stored.pendingIntakeId) {
+    return { seenStamp: input.navigationStamp, value: input.stored, clear: false };
+  }
+  return { seenStamp: input.navigationStamp, value: emptyCounterTransfer(), clear: true };
+}
+
+export function readSendPageTransfer(): CounterTransfer {
+  if (typeof window === "undefined") {
+    return emptyCounterTransfer();
+  }
+  const nav = performance.getEntriesByType("navigation").at(0) as PerformanceNavigationTiming | undefined;
+  const decision = sendPageTransferDecision({
+    navigationType: nav?.type,
+    navigationStamp: nav ? String(nav.startTime) : undefined,
+    seenStamp: window.sessionStorage.getItem(reloadSeenKey),
+    stored: readCounterTransfer(),
+  });
+  if (decision.seenStamp && decision.seenStamp !== window.sessionStorage.getItem(reloadSeenKey)) {
+    window.sessionStorage.setItem(reloadSeenKey, decision.seenStamp);
+  }
+  if (decision.clear) {
+    writeCounterTransfer(decision.value);
+  }
+  return decision.value;
+}
+
 export function writeCounterTransfer(value: CounterTransfer): void {
   window.sessionStorage.setItem(storageKey, JSON.stringify(value));
 }

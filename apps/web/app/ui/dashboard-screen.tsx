@@ -220,6 +220,7 @@ export function DashboardScreen() {
               {body.permission === "dashboard.operator_report" ? (
                 <>
                   <ButtonLink href="/desk/transfers/new" onClick={startFreshTransfer}>New transfer</ButtonLink>
+                  <ButtonLink href="/desk/transfers/report" variant="secondary">Today's transfers</ButtonLink>
                   {draftHref ? (
                     <ButtonLink href={draftHref} variant="secondary">
                       Continue draft

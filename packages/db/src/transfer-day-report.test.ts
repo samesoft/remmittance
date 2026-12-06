@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { dayLabel, dayReportTotals, partyLabel, type DayReportRow } from "./transfer-day-report";
+
+function row(currencyCode: string, principal: string, fee: string, total: string): DayReportRow {
+  return {
+    id: "transfer",
+    transferReference: "RM-1",
+    sentAt: "2026-12-07T06:00:00.000Z",
+    senderName: "Sahra Wahelie",
+    receiverName: "Abdiaziz Wahelie",
+    destinationCountry: "KE",
+    destinationCountryName: "Kenya",
+    destinationCity: "Nairobi",
+    purposeLabel: "Family support",
+    sourceAmountMinor: principal,
+    feeMinor: fee,
+    totalMinor: total,
+    currencyCode,
+    status: "PAYOUT_PENDING",
+  };
+}
+
+test("a blank frozen name stays unnamed", () => {
+  assert.equal(partyLabel("  "), "Name unavailable");
+  assert.equal(partyLabel("Sahra Wahelie"), "Sahra Wahelie");
+});
+
+test("today's totals add principal, fee, and amount due in one currency", () => {
+  const totals = dayReportTotals(
+    [row("USD", "10000", "500", "10500"), row("USD", "2000", "100", "2100")],
+    "USD",
+  );
+  assert.deepEqual(totals, {
+    count: 2,
+    principalMinor: "12000",
+    feeMinor: "600",
+    totalMinor: "12600",
+    currencyCode: "USD",
+  });
+});
+
+test("an empty day in a known currency is a zero total", () => {
+  assert.deepEqual(dayReportTotals([], "USD"), {
+    count: 0,
+    principalMinor: "0",
+    feeMinor: "0",
+    totalMinor: "0",
+    currencyCode: "USD",
+  });
+});
+
+test("mixed currencies are not added together", () => {
+  assert.equal(dayReportTotals([row("USD", "100", "0", "100"), row("KES", "100", "0", "100")], "USD"), null);
+});
+
+test("a missing currency does not invent a zero total", () => {
+  assert.equal(dayReportTotals([], null), null);
+});
+
+test("the day label uses the tenant calendar", () => {
+  const start = new Date("2026-12-06T21:00:00.000Z");
+  assert.equal(dayLabel(start, "Africa/Nairobi"), "Monday, 7 December 2026");
+});

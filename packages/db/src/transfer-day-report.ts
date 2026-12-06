@@ -1,0 +1,270 @@
+import type { PrismaClient } from "./generated/prisma/client";
+
+export type DayReportRow = {
+  id: string;
+  transferReference: string;
+  sentAt: string;
+  senderName: string;
+  receiverName: string;
+  destinationCountry: string | null;
+  destinationCountryName: string | null;
+  destinationCity: string | null;
+  purposeLabel: string | null;
+  sourceAmountMinor: string;
+  feeMinor: string;
+  totalMinor: string;
+  currencyCode: string;
+  status: string;
+};
+
+export type DayReportTotals = {
+  count: number;
+  principalMinor: string;
+  feeMinor: string;
+  totalMinor: string;
+  currencyCode: string;
+};
+
+export type TransferDayReport = {
+  operatorName: string;
+  businessName: string;
+  branchName: string;
+  timezone: string | null;
+  timezoneConfigured: boolean;
+  dateLabel: string | null;
+  period: { start: string; end: string } | null;
+  currencyCode: string | null;
+  currencyExponent: number | null;
+  rows: DayReportRow[];
+  totals: DayReportTotals | null;
+};
+
+export type TransferDayReportResult =
+  | { status: "ok"; value: TransferDayReport }
+  | { status: "forbidden" };
+
+export type TransferDayReportRepository = {
+  read(input: { appUserId: string; membershipId: string }): Promise<TransferDayReportResult>;
+};
+
+type ScopeRow = {
+  role: string;
+  operator_name: string;
+  business_name: string;
+  branch_name: string;
+  compliance_timezone: string | null;
+  currency_code: string | null;
+  currency_exponent: number | string | null;
+};
+
+type WindowRow = {
+  today_start: Date;
+  today_end: Date;
+};
+
+type TransferRow = {
+  id: string;
+  transfer_reference: string;
+  sent_at: Date;
+  sender_name: string | null;
+  receiver_name: string | null;
+  destination_country: string | null;
+  destination_country_name: string | null;
+  destination_city: string | null;
+  purpose_label: string | null;
+  source_amount_minor: string;
+  fee_minor: string;
+  total_minor: string;
+  currency_code: string;
+  status: string;
+};
+
+export function partyLabel(value: string | null | undefined): string {
+  const trimmed = value?.trim() ?? "";
+  return trimmed.length > 0 ? trimmed : "Name unavailable";
+}
+
+export function dayLabel(start: Date | string, timezone: string): string {
+  const date = start instanceof Date ? start : new Date(start);
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      timeZone: timezone,
+    }).format(date);
+  } catch {
+    return Number.isNaN(date.getTime()) ? "Unknown" : date.toISOString().slice(0, 10);
+  }
+}
+
+export function dayReportTotals(rows: readonly DayReportRow[], currencyCode: string | null): DayReportTotals | null {
+  const currency = currencyCode ?? (rows.length > 0 ? rows[0]?.currencyCode ?? null : null);
+  if (!currency) {
+    return null;
+  }
+  if (rows.some((row) => row.currencyCode !== currency)) {
+    return null;
+  }
+  let principal = 0n;
+  let fee = 0n;
+  let total = 0n;
+  for (const row of rows) {
+    principal += BigInt(row.sourceAmountMinor);
+    fee += BigInt(row.feeMinor);
+    total += BigInt(row.totalMinor);
+  }
+  return {
+    count: rows.length,
+    principalMinor: principal.toString(),
+    feeMinor: fee.toString(),
+    totalMinor: total.toString(),
+    currencyCode: currency,
+  };
+}
+
+function iso(value: Date | string): string {
+  return (value instanceof Date ? value : new Date(value)).toISOString();
+}
+
+function exponentOf(value: number | string | null): number | null {
+  if (value == null || value === "") {
+    return null;
+  }
+  const exponent = Number(value);
+  return Number.isInteger(exponent) && exponent >= 0 && exponent <= 6 ? exponent : null;
+}
+
+function blankReport(scope: ScopeRow): TransferDayReport {
+  return {
+    operatorName: scope.operator_name,
+    businessName: scope.business_name,
+    branchName: scope.branch_name,
+    timezone: null,
+    timezoneConfigured: false,
+    dateLabel: null,
+    period: null,
+    currencyCode: scope.currency_code,
+    currencyExponent: exponentOf(scope.currency_exponent),
+    rows: [],
+    totals: null,
+  };
+}
+
+export function createTransferDayReport(prisma: PrismaClient): TransferDayReportRepository {
+  return {
+    async read(input) {
+      const scopeRows = await prisma.$queryRaw<ScopeRow[]>`
+        SELECT m.role::text AS role,
+               u.display_name AS operator_name,
+               ma.name AS business_name,
+               sa.name AS branch_name,
+               ma.compliance_timezone,
+               btrim(ma.sending_currency_code) AS currency_code,
+               c.minor_unit_exponent AS currency_exponent
+        FROM app.memberships m
+        JOIN app.app_users u ON u.id = m.app_user_id
+        JOIN app.main_agents ma ON ma.id = m.main_agent_id
+        JOIN app.sub_agents sa ON sa.id = m.sub_agent_id AND sa.main_agent_id = m.main_agent_id
+        LEFT JOIN app.currencies c ON c.code = ma.sending_currency_code
+        WHERE m.id = ${input.membershipId}::uuid
+          AND m.app_user_id = ${input.appUserId}::uuid
+          AND m.deactivated_at IS NULL
+          AND u.disabled_at IS NULL
+          AND m.role = 'OPERATOR'
+      `;
+      const scope = scopeRows[0];
+      if (!scope) {
+        return { status: "forbidden" };
+      }
+      const timezone = scope.compliance_timezone?.trim() ?? "";
+      if (!timezone) {
+        return { status: "ok", value: blankReport(scope) };
+      }
+      const dayWindow = await readWindow(prisma, timezone);
+      if (!dayWindow) {
+        return { status: "ok", value: blankReport(scope) };
+      }
+      const transferRows = await prisma.$queryRaw<TransferRow[]>`
+        SELECT r.id::text AS id,
+               r.transfer_reference,
+               p.served_at AS sent_at,
+               btrim(concat_ws(' ', nullif(btrim(r.sender_given_name), ''), nullif(btrim(r.sender_family_name), ''))) AS sender_name,
+               btrim(concat_ws(' ', nullif(btrim(r.receiver_given_name), ''), nullif(btrim(r.receiver_family_name), ''))) AS receiver_name,
+               btrim(r.destination_country) AS destination_country,
+               cc.name AS destination_country_name,
+               nullif(btrim(r.destination_city), '') AS destination_city,
+               COALESCE(NULLIF(btrim(r.purpose_label), ''), NULLIF(btrim(r.purpose_code), '')) AS purpose_label,
+               r.source_amount_minor::text AS source_amount_minor,
+               r.fee_minor::text AS fee_minor,
+               r.total_debit_minor::text AS total_minor,
+               btrim(r.currency_code) AS currency_code,
+               r.status::text AS status
+        FROM app.remittance_agent_participations p
+        JOIN app.remittances r
+          ON r.id = p.remittance_id
+         AND r.main_agent_id = p.main_agent_id
+        LEFT JOIN app.country_catalog cc ON cc.code = r.destination_country
+        WHERE p.membership_id = ${input.membershipId}::uuid
+          AND p.side = 'SEND'
+          AND p.served_at >= ${dayWindow.todayStart}
+          AND p.served_at < ${dayWindow.todayEnd}
+        ORDER BY p.served_at ASC, r.transfer_reference ASC
+      `;
+      const rows = transferRows.map(mapRow);
+      const currencyCode = scope.currency_code;
+      return {
+        status: "ok",
+        value: {
+          operatorName: scope.operator_name,
+          businessName: scope.business_name,
+          branchName: scope.branch_name,
+          timezone,
+          timezoneConfigured: true,
+          dateLabel: dayLabel(dayWindow.todayStart, timezone),
+          period: { start: iso(dayWindow.todayStart), end: iso(dayWindow.todayEnd) },
+          currencyCode,
+          currencyExponent: exponentOf(scope.currency_exponent),
+          rows,
+          totals: dayReportTotals(rows, currencyCode),
+        },
+      };
+    },
+  };
+}
+
+function mapRow(row: TransferRow): DayReportRow {
+  return {
+    id: row.id,
+    transferReference: row.transfer_reference,
+    sentAt: iso(row.sent_at),
+    senderName: partyLabel(row.sender_name),
+    receiverName: partyLabel(row.receiver_name),
+    destinationCountry: row.destination_country,
+    destinationCountryName: row.destination_country_name,
+    destinationCity: row.destination_city,
+    purposeLabel: row.purpose_label,
+    sourceAmountMinor: row.source_amount_minor,
+    feeMinor: row.fee_minor,
+    totalMinor: row.total_minor,
+    currencyCode: row.currency_code,
+    status: row.status,
+  };
+}
+
+async function readWindow(prisma: PrismaClient, timezone: string): Promise<{ todayStart: Date; todayEnd: Date } | null> {
+  try {
+    const rows = await prisma.$queryRaw<WindowRow[]>`
+      SELECT (date_trunc('day', timezone(${timezone}, clock_timestamp())) AT TIME ZONE ${timezone}) AS today_start,
+             ((date_trunc('day', timezone(${timezone}, clock_timestamp())) + interval '1 day') AT TIME ZONE ${timezone}) AS today_end
+    `;
+    const row = rows[0];
+    if (!row) {
+      return null;
+    }
+    return { todayStart: row.today_start, todayEnd: row.today_end };
+  } catch {
+    return null;
+  }
+}

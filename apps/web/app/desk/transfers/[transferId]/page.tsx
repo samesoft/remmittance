@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiDownload, apiRequest, formatMinor } from "../../../lib/api";
+import { IssuedReceiptSlip } from "../../../ui/issued-receipt";
 import { cancelTransfer, completeTransfer } from "../../../lib/transfer-complete";
 import { useSessionToken } from "../../../lib/use-session-token";
 
@@ -118,9 +119,30 @@ export default function TransferPage() {
   return (
     <section>
       <h1>{title}</h1>
+      {receipt && issued ? (
+        <IssuedReceiptSlip
+          title={receipt.customerRole === "sender" ? "Sender receipt" : "Payout receipt"}
+          lines={issued.lines}
+          onPrint={() => window.print()}
+          onPdf={() => {
+            const type = receipt.customerRole === "sender" ? "SEND" : "PAYOUT";
+            void apiDownload(`/transfers/${transferId}/issued-receipt.pdf?type=${type}`, token).then((result) => {
+              if (!result.ok) {
+                setError(result.error);
+                return;
+              }
+              const url = URL.createObjectURL(result.blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = result.fileName;
+              link.click();
+              URL.revokeObjectURL(url);
+            });
+          }}
+        />
+      ) : null}
       {receipt ? (
         <div>
-          {issued ? <pre>{issued.lines.join("\n")}</pre> : null}
           <p>
             {issued ? "" : receipt.businessName ? `${receipt.businessName} · ` : ""}
             {receipt.senderName} to {receipt.receiverName} · send {formatMinor(receipt.sourceAmountMinor, receipt.currencyCode)} · fee{" "}
@@ -166,28 +188,6 @@ export default function TransferPage() {
         {draft?.status === "DRAFT" ? (
           <button type="button" disabled={busy} onClick={() => void drop()}>
             Cancel
-          </button>
-        ) : null}
-        {issued ? (
-          <button
-            type="button"
-            onClick={() => {
-              const type = receipt?.customerRole === "sender" ? "SEND" : "PAYOUT";
-              void apiDownload(`/transfers/${transferId}/issued-receipt.pdf?type=${type}`, token).then((result) => {
-                if (!result.ok) {
-                  setError(result.error);
-                  return;
-                }
-                const url = URL.createObjectURL(result.blob);
-                const link = document.createElement("a");
-                link.href = url;
-                link.download = result.fileName;
-                link.click();
-                URL.revokeObjectURL(url);
-              });
-            }}
-          >
-            PDF
           </button>
         ) : null}
       </div>

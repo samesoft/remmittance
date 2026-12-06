@@ -3536,3 +3536,77 @@ main.workspace-main:has(.agent-overview) {
 .financial-controls .ui-alert {
   margin-bottom: var(--space-2);
 }
+
+.receipt-slip,
+.day-report-date,
+.day-report-totals {
+  margin: 0 0 var(--space-2);
+}
+
+.receipt-slip {
+  display: grid;
+  gap: 12px;
+  max-width: 28rem;
+  margin-bottom: var(--space-3);
+}
+
+.receipt-slip h2,
+.day-report-date,
+.day-report-totals {
+  margin: 0;
+}
+
+.receipt-lines {
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--line, #d7dde3);
+  background: #fff;
+  color: #17202a;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.receipt-slip-actions,
+.day-report .ui-page-action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.day-report-date {
+  font-weight: 650;
+}
+
+@media print {
+  body:has(.print-sheet) * {
+    visibility: hidden;
+  }
+
+  body:has(.print-sheet) .print-sheet,
+  body:has(.print-sheet) .print-sheet * {
+    visibility: visible;
+  }
+
+  .print-sheet {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: none;
+    background: #fff;
+    color: #000;
+  }
+
+  .print-hide,
+  .receipt-slip-actions,
+  .day-report .ui-page-action {
+    display: none !important;
+  }
+
+  .receipt-lines {
+    border: 0;
+  }
+}

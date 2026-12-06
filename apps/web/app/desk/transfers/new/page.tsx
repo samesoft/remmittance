@@ -3,13 +3,14 @@
 import { digitPlaceholder, maskNationalDigits, mobileEntry, normalizeBusinessPhone } from "@remit/contracts";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { apiRequest, idempotencyKey } from "../../../lib/api";
+import { apiDownload, apiRequest, idempotencyKey } from "../../../lib/api";
 import { cancelTransfer, completeTransfer } from "../../../lib/transfer-complete";
 import { useCityCatalog } from "../../../lib/city-catalog";
 import { useCountryCatalog } from "../../../lib/country-catalog";
 import {
   emptyCounterTransfer,
   readCounterTransfer,
+  readSendPageTransfer,
   subscribeFreshTransfer,
   writeCounterTransfer,
   type CounterParty,
@@ -32,6 +33,7 @@ import { useSession } from "../../../lib/session";
 import { entryPreview } from "../../../ui/preview-principals";
 import { readMembershipId, subscribeMembership } from "../../../lib/workspace";
 import { Button, ButtonLink, InlineAlert, PageHeader } from "../../../ui/components";
+import { IssuedReceiptSlip } from "../../../ui/issued-receipt";
 
 type Lookup = {
   customer: { customerId: string; givenName: string; familyName: string; mobile: string | null };
@@ -129,7 +131,7 @@ export default function NewTransferPage() {
   const countryNames = new Map(catalogCountries.map((country) => [country.code, country.name]));
   const platformAdmin = session.principal?.platformRoles.includes("PLATFORM_ADMIN") === true;
   const [membershipId, setMembershipId] = useState("");
-  const [draft, setDraft] = useState<CounterTransfer>(readCounterTransfer());
+  const [draft, setDraft] = useState<CounterTransfer>(() => readSendPageTransfer());
   const [setup, setSetup] = useState<WorkplaceLoad>({ status: "loading" });
   const [senderDigits, setSenderDigits] = useState("");
   const [senderMiss, setSenderMiss] = useState(false);
@@ -169,6 +171,13 @@ export default function NewTransferPage() {
   const formEpoch = useRef(0);
   const lookupGeneration = useRef(0);
   const [sending, setSending] = useState(false);
+  const [capacityEpoch, setCapacityEpoch] = useState(0);
+  const [senderReceipt, setSenderReceipt] = useState<{
+    transferId: string;
+    lines: string[];
+    notice: string;
+    error: string;
+  } | null>(null);
 
   function headers(): Record<string, string> {
     return { "x-membership-id": readMembershipId() };
@@ -197,7 +206,7 @@ export default function NewTransferPage() {
     writeCounterTransfer(next);
   }
 
-  function resetSearch(): void {
+  function resetSearch(options?: { keepReceipt?: boolean }): void {
     formEpoch.current += 1;
     listGeneration.current += 1;
     lookupGeneration.current += 1;
@@ -230,6 +239,9 @@ export default function NewTransferPage() {
     setReceiverMiddle("");
     setReceiverLast("");
     setReceiverDigits("");
+    if (!options?.keepReceipt) {
+      setSenderReceipt(null);
+    }
   }
 
   async function loadReceivers(senderId: string, query: string, cursor: string | null, append: boolean): Promise<void> {
@@ -358,9 +370,9 @@ export default function NewTransferPage() {
     return () => {
       active = false;
     };
-  }, [token, membershipId]);
+  }, [token, membershipId, capacityEpoch]);
 
-  useEffect(() => subscribeFreshTransfer(resetSearch), []);
+  useEffect(() => subscribeFreshTransfer(() => resetSearch()), []);
 
   useEffect(() => {
     const epoch = formEpoch.current;
@@ -777,7 +789,48 @@ export default function NewTransferPage() {
 
   return (
     <section className="send-flow">
-      <PageHeader title="Send money" />
+      <PageHeader
+        title="Send money"
+        action={
+          <span className="print-hide">
+            <ButtonLink href="/desk/transfers/report" variant="secondary">
+              Today's transfers
+            </ButtonLink>
+          </span>
+        }
+      />
+      {senderReceipt ? (
+        <IssuedReceiptSlip
+          lines={senderReceipt.lines}
+          notice={senderReceipt.notice}
+          error={senderReceipt.error}
+          extra={
+            senderReceipt.error ? (
+              <p className="print-hide">
+                <Link href={`/desk/transfers/${senderReceipt.transferId}`}>Open transfer</Link>
+              </p>
+            ) : null
+          }
+          onPrint={() => window.print()}
+          onPdf={() => {
+            void apiDownload(`/transfers/${senderReceipt.transferId}/issued-receipt.pdf?type=SEND`, token).then((result) => {
+              if (!result.ok) {
+                setSenderReceipt((current) =>
+                  current ? { ...current, error: "The receipt PDF could not be downloaded." } : current,
+                );
+                return;
+              }
+              const url = URL.createObjectURL(result.blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = result.fileName;
+              link.click();
+              URL.revokeObjectURL(url);
+            });
+          }}
+          onDismiss={() => setSenderReceipt(null)}
+        />
+      ) : null}
       {setup.status === "loading" ? <p className="send-note">Checking workspace setup.</p> : null}
       {setup.status === "error" ? <InlineAlert tone="danger">Unable to load the workspace setup.</InlineAlert> : null}
       {setup.status === "ready" && setup.missing.length > 0 ? (
@@ -916,10 +969,20 @@ export default function NewTransferPage() {
                       setAmountError(finished.message);
                       return;
                     }
-                    const totalText = exponent !== null && currencyCode ? formatMinorUnits(deskQuote.totalMinor, exponent, currencyCode) : deskQuote.totalMinor;
-                    setPendingNote(`${partyName(sender)} to ${partyName(party)} · ${totalText}. ${finished.notice}`);
-                    remember({ ...readCounterTransfer(), amount: "" });
-                    setEligibility(null);
+                    const issued = await apiRequest<{ lines: string[] }>(
+                      `/transfers/${result.data.id}/issued-receipt?type=SEND`,
+                      token,
+                      { headers: headers() },
+                    );
+                    const transferId = result.data.id;
+                    resetSearch({ keepReceipt: true });
+                    setCapacityEpoch((current) => current + 1);
+                    setSenderReceipt({
+                      transferId,
+                      lines: issued.ok ? issued.data.lines : [],
+                      notice: finished.notice,
+                      error: issued.ok ? "" : "The sender receipt is not ready to print. Open the transfer and try again.",
+                    });
                     } finally {
                       setSending(false);
                     }
