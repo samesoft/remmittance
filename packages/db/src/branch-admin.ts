@@ -436,12 +436,12 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
     async inviteOperator(actorUserId, mainAgentId, subAgentId, idempotencyKey, input) {
       const branch = await prisma.subAgent.findUnique({
         where: { id: subAgentId },
-        select: { id: true, mainAgentId: true, name: true, deactivatedAt: true },
+        select: { id: true, mainAgentId: true, name: true, status: true },
       });
       if (!branch || branch.mainAgentId !== mainAgentId) {
         return { status: "not_found" };
       }
-      if (branch.deactivatedAt) {
+      if (branch.status !== "DRAFT" && branch.status !== "ACTIVE") {
         return { status: "inactive" };
       }
       const existing = await prisma.staffInvitation.findUnique({ where: { idempotencyKey } });
@@ -784,12 +784,12 @@ export function createBranchAdmin(prisma: PrismaClient): BranchAdminRepository {
     async createBranchOperator(actorUserId, mainAgentId, subAgentId, idempotencyKey, input) {
       const branch = await prisma.subAgent.findUnique({
         where: { id: subAgentId },
-        select: { id: true, mainAgentId: true, deactivatedAt: true },
+        select: { id: true, mainAgentId: true, status: true },
       });
       if (!branch || branch.mainAgentId !== mainAgentId) {
         return { status: "not_found" };
       }
-      if (branch.deactivatedAt) {
+      if (branch.status !== "DRAFT" && branch.status !== "ACTIVE") {
         return { status: "inactive" };
       }
       const username = input.username.trim().toLowerCase();
