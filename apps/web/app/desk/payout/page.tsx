@@ -13,6 +13,16 @@ type Preview = {
   payoutReceiptReady?: boolean;
 };
 
+function payoutError(code: string): string {
+  if (code === "not_found") {
+    return "No payout is open for this id at your branch. The receiver city has to be your branch city, and the transfer has to be waiting for payout.";
+  }
+  if (code === "invalid_request") {
+    return "Enter the transfer id or the TRF reference.";
+  }
+  return code;
+}
+
 export default function PayoutPage() {
   const token = useSessionToken();
   const [transferId, setTransferId] = useState("");
@@ -23,7 +33,8 @@ export default function PayoutPage() {
   async function openPreview(event: FormEvent) {
     event.preventDefault();
     setNotice("");
-    const result = await apiRequest<Preview>(`/transfers/${transferId}/payout`, token);
+    const key = transferId.trim();
+    const result = await apiRequest<Preview>(`/transfers/${encodeURIComponent(key)}/payout`, token);
     if (!result.ok) {
       setPreview(null);
       setError(result.error);
@@ -34,7 +45,8 @@ export default function PayoutPage() {
   }
 
   async function perform() {
-    const result = await apiRequest(`/transfers/${transferId}/payout`, token, { method: "POST" });
+    const key = transferId.trim();
+    const result = await apiRequest(`/transfers/${encodeURIComponent(key)}/payout`, token, { method: "POST" });
     if (!result.ok) {
       setError(result.error);
       return;
@@ -52,6 +64,7 @@ export default function PayoutPage() {
           Transfer id
           <input value={transferId} onChange={(event) => setTransferId(event.target.value)} required />
         </label>
+        <p>Use the transfer id or the TRF reference. The receiver city has to be this branch city.</p>
         <button type="submit">Preview</button>
       </form>
       {preview ? (
@@ -70,7 +83,7 @@ export default function PayoutPage() {
           </button>
         </div>
       ) : null}
-      {error ? <p className="error">{error}</p> : null}
+      {error ? <p className="error">{payoutError(error)}</p> : null}
       {notice ? <p className="hint">{notice}</p> : null}
     </section>
   );

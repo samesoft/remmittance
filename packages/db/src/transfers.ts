@@ -53,8 +53,8 @@ export type TransferRepository = {
     remittanceId: string;
     outcome: "accepted" | "rejected" | "unknown";
   }): Promise<FinanceResult<Record<string, unknown>>>;
-  previewPayout(input: { actorUserId: string; remittanceId: string }): Promise<FinanceResult<Record<string, unknown>>>;
-  performPayout(input: { actorUserId: string; remittanceId: string }): Promise<FinanceResult<Record<string, unknown>>>;
+  previewPayout(input: { actorUserId: string; transferKey: string }): Promise<FinanceResult<Record<string, unknown>>>;
+  performPayout(input: { actorUserId: string; transferKey: string }): Promise<FinanceResult<Record<string, unknown>>>;
   applyCallback(input: {
     idempotencyKey: string;
     eventId: string;
@@ -95,6 +95,40 @@ async function call<T>(run: () => Promise<T | undefined>): Promise<FinanceResult
     }
     throw error;
   }
+}
+
+const payoutUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const payoutReference = /^TRF-[0-9a-f]{12}$/i;
+
+async function resolvePayoutRemittance(prisma: PrismaClient, actorUserId: string, transferKey: string): Promise<string | null> {
+  const key = transferKey.trim();
+  if (payoutUuid.test(key)) {
+    return key;
+  }
+  if (!payoutReference.test(key)) {
+    return null;
+  }
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT r.id::text AS id
+    FROM app.remittances r
+    WHERE upper(r.transfer_reference) = upper(${key})
+      AND EXISTS (
+        SELECT 1
+        FROM app.memberships m
+        JOIN app.app_users u ON u.id = m.app_user_id
+        JOIN app.sub_agents s ON s.id = m.sub_agent_id AND s.main_agent_id = m.main_agent_id
+        JOIN app.main_agents t ON t.id = m.main_agent_id
+        WHERE m.app_user_id = ${actorUserId}::uuid
+          AND m.main_agent_id = r.main_agent_id
+          AND m.role = 'OPERATOR'
+          AND m.deactivated_at IS NULL
+          AND u.disabled_at IS NULL
+          AND s.deactivated_at IS NULL
+          AND t.deactivated_at IS NULL
+      )
+    LIMIT 2
+  `;
+  return rows.length === 1 ? rows[0]?.id ?? null : null;
 }
 
 export function createTransfers(prisma: PrismaClient): TransferRepository {
@@ -220,18 +254,26 @@ export function createTransfers(prisma: PrismaClient): TransferRepository {
         return jsonValue(rows[0]?.result);
       });
     },
-    previewPayout(input) {
+    async previewPayout(input) {
+      const remittanceId = await resolvePayoutRemittance(prisma, input.actorUserId, input.transferKey);
+      if (!remittanceId) {
+        return { status: "not_found" };
+      }
       return call(async () => {
         const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
-          SELECT app.transfer_preview_payout(${input.actorUserId}::uuid, ${input.remittanceId}::uuid) AS result
+          SELECT app.transfer_preview_payout(${input.actorUserId}::uuid, ${remittanceId}::uuid) AS result
         `;
         return jsonValue(rows[0]?.result);
       });
     },
-    performPayout(input) {
+    async performPayout(input) {
+      const remittanceId = await resolvePayoutRemittance(prisma, input.actorUserId, input.transferKey);
+      if (!remittanceId) {
+        return { status: "not_found" };
+      }
       return call(async () => {
         const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
-          SELECT app.transfer_perform_payout(${input.actorUserId}::uuid, ${input.remittanceId}::uuid) AS result
+          SELECT app.transfer_perform_payout(${input.actorUserId}::uuid, ${remittanceId}::uuid) AS result
         `;
         return jsonValue(rows[0]?.result);
       });

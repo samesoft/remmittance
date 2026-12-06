@@ -66,12 +66,26 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
     reply.code(status).send({ error });
   }
 
+  const payoutKeyPattern = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|TRF-[0-9a-f]{12})$/i;
+
   function routeId(params: unknown): string | undefined {
     if (typeof params !== "object" || params === null || !("remittanceId" in params)) {
       return undefined;
     }
     const value = (params as { remittanceId?: unknown }).remittanceId;
     return typeof value === "string" && routeUuid.test(value) ? value : undefined;
+  }
+
+  function payoutTransferKey(params: unknown): string | undefined {
+    if (typeof params !== "object" || params === null || !("remittanceId" in params)) {
+      return undefined;
+    }
+    const value = (params as { remittanceId?: unknown }).remittanceId;
+    if (typeof value !== "string") {
+      return undefined;
+    }
+    const key = value.trim();
+    return payoutKeyPattern.test(key) ? key : undefined;
   }
 
   function idempotencyKey(header: string | string[] | undefined): string | undefined {
@@ -379,12 +393,12 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
     if (!caller) {
       return;
     }
-    const remittanceId = routeId(request.params);
-    if (!remittanceId) {
+    const transferKey = payoutTransferKey(request.params);
+    if (!transferKey) {
       reply.code(400).send({ error: "invalid_request" });
       return;
     }
-    sendResult(reply, await options.transfers.previewPayout({ actorUserId: caller.appUserId, remittanceId }));
+    sendResult(reply, await options.transfers.previewPayout({ actorUserId: caller.appUserId, transferKey }));
   });
 
   app.post("/transfers/:remittanceId/payout", async (request, reply) => {
@@ -392,12 +406,12 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
     if (!caller) {
       return;
     }
-    const remittanceId = routeId(request.params);
-    if (!remittanceId) {
+    const transferKey = payoutTransferKey(request.params);
+    if (!transferKey) {
       reply.code(400).send({ error: "invalid_request" });
       return;
     }
-    sendResult(reply, await options.transfers.performPayout({ actorUserId: caller.appUserId, remittanceId }));
+    sendResult(reply, await options.transfers.performPayout({ actorUserId: caller.appUserId, transferKey }));
   });
 
   app.get("/reconciliation/transfers", async (request, reply) => {
