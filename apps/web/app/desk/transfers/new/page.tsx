@@ -16,7 +16,7 @@ import {
   type CounterTransfer,
 } from "../../../lib/counter-transfer";
 import { composeE164 } from "../../../lib/countries";
-import { capacityText, limitingReasonLabel, type Capacity } from "../../../lib/dashboard-view";
+import { capacityText, type Capacity } from "../../../lib/dashboard-view";
 import { formatMinorUnits, toMinorUnits } from "../../../lib/money";
 import {
   applyReceiver,
@@ -168,23 +168,7 @@ export default function NewTransferPage() {
   const quoteGeneration = useRef(0);
   const formEpoch = useRef(0);
   const lookupGeneration = useRef(0);
-  const confirmRef = useRef<HTMLDialogElement>(null);
-  const [confirmSend, setConfirmSend] = useState<{ id: string; needsApproval: boolean; summary: string } | null>(null);
-  const [confirmBusy, setConfirmBusy] = useState(false);
-  const [confirmError, setConfirmError] = useState("");
-
-  useEffect(() => {
-    const dialog = confirmRef.current;
-    if (!dialog) {
-      return;
-    }
-    if (confirmSend && !dialog.open) {
-      dialog.showModal();
-    }
-    if (!confirmSend && dialog.open) {
-      dialog.close();
-    }
-  }, [confirmSend]);
+  const [sending, setSending] = useState(false);
 
   function headers(): Record<string, string> {
     return { "x-membership-id": readMembershipId() };
@@ -809,7 +793,6 @@ export default function NewTransferPage() {
       <div className="send-capacity">
         <span>Available to send</span>
         <strong>{capacity ? capacityText(capacity, capacityCurrency, capacityExponent) : capacityNote || "Loading"}</strong>
-        {capacity ? <span className="send-note">{limitingReasonLabel(capacity.limitingReason)}. This is the room left in the credit the main agent gave this branch. The amount due is the send amount plus the fee.</span> : null}
       </div>
 
       {creditOpen ? (
@@ -850,6 +833,7 @@ export default function NewTransferPage() {
                     );
                     return;
                   }
+                  setSending(true);
                   let current = eligibility?.amount === minor ? eligibility : null;
                   if (!current) {
                     const preview = await apiRequest<{ decision: string; notice: string }>(
@@ -863,19 +847,23 @@ export default function NewTransferPage() {
                     );
                     if (!preview.ok) {
                       setAmountError("The sending limit could not be checked.");
+                      setSending(false);
                       return;
                     }
                     current = { decision: preview.data.decision, notice: preview.data.notice, amount: minor };
                     setEligibility(current);
                   }
                   if (current.decision === "BLOCK_AT_COUNTER") {
+                    setSending(false);
                     return;
                   }
                   if (!usable(readCounterTransfer().receiver) && !receiverMiss) {
                     setAmountError("Find the receiver mobile number. The name form opens when nobody matches.");
+                    setSending(false);
                     return;
                   }
                   void (async () => {
+                    try {
                     const party = await ensureReceiverCustomer();
                     if (!party) {
                       return;
@@ -917,15 +905,24 @@ export default function NewTransferPage() {
                       setAmountError(purpose.error === "explanation_required" ? "Other needs an explanation." : "Choose a purpose of transfer.");
                       return;
                     }
-                    const amountText = exponent !== null && currencyCode ? formatMinorUnits(minor, exponent, currencyCode) : minor;
-                    const feeText = exponent !== null && currencyCode ? formatMinorUnits(deskQuote.feeMinor, exponent, currencyCode) : deskQuote.feeMinor;
-                    const totalText = exponent !== null && currencyCode ? formatMinorUnits(deskQuote.totalMinor, exponent, currencyCode) : deskQuote.totalMinor;
-                    setConfirmError("");
-                    setConfirmSend({
-                      id: result.data.id,
-                      needsApproval: current.decision === "REQUIRE_APPROVAL",
-                      summary: `${partyName(sender)} to ${partyName(party)} · send ${amountText} · fee ${deskQuote.chargedPercent}% · ${feeText} · total ${totalText}`,
+                    const finished = await completeTransfer(token, result.data.id, {
+                      reviewed: false,
+                      confirmReview: true,
                     });
+                    if (!finished.ok) {
+                      if (!finished.message.startsWith("The transfer was submitted.")) {
+                        await cancelTransfer(token, result.data.id);
+                      }
+                      setAmountError(finished.message);
+                      return;
+                    }
+                    const totalText = exponent !== null && currencyCode ? formatMinorUnits(deskQuote.totalMinor, exponent, currencyCode) : deskQuote.totalMinor;
+                    setPendingNote(`${partyName(sender)} to ${partyName(party)} · ${totalText}. ${finished.notice}`);
+                    remember({ ...readCounterTransfer(), amount: "" });
+                    setEligibility(null);
+                    } finally {
+                      setSending(false);
+                    }
                   })();
                 }}
               >
@@ -1154,7 +1151,7 @@ export default function NewTransferPage() {
                       </Button>
                     ) : null}
                     {reviewAllowed && !(eligibility?.decision === "BLOCK_AT_COUNTER" && eligibility.amount === minor) ? (
-                      <Button type="submit" disabled={!quoteMatches}>
+                      <Button type="submit" disabled={!quoteMatches || sending}>
                         Submit
                       </Button>
                     ) : null}
@@ -1224,66 +1221,6 @@ export default function NewTransferPage() {
               : "Checking how much this desk can send."}
         </p>
       )}
-      <dialog
-        ref={confirmRef}
-        className="send-confirm"
-        onCancel={(event) => event.preventDefault()}
-      >
-        <h2>Confirm transfer</h2>
-        <p>{confirmSend?.summary}</p>
-        {confirmSend?.needsApproval ? (
-          <p className="send-note">This amount requires compliance approval. The receiver cannot collect until approved.</p>
-        ) : null}
-        {confirmError ? <p className="error">{confirmError}</p> : null}
-        <div className="send-actions">
-          <Button
-            disabled={confirmBusy || !confirmSend}
-            onClick={() => {
-              if (!confirmSend) {
-                return;
-              }
-              setConfirmBusy(true);
-              setConfirmError("");
-              void completeTransfer(token, confirmSend.id, {
-                reviewed: false,
-                confirmReview: true,
-              }).then((result) => {
-                setConfirmBusy(false);
-                if (!result.ok) {
-                  setConfirmError(result.message);
-                  return;
-                }
-                setPendingNote(result.notice);
-                setConfirmSend(null);
-              });
-            }}
-          >
-            Complete
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={confirmBusy || !confirmSend}
-            onClick={() => {
-              if (!confirmSend) {
-                return;
-              }
-              setConfirmBusy(true);
-              setConfirmError("");
-              void cancelTransfer(token, confirmSend.id).then((result) => {
-                setConfirmBusy(false);
-                if (!result.ok) {
-                  setConfirmError(result.message);
-                  return;
-                }
-                setPendingNote("Cancelled.");
-                setConfirmSend(null);
-              });
-            }}
-          >
-            Cancel
-          </Button>
-        </div>
-      </dialog>
     </section>
   );
 }
