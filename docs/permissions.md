@@ -61,7 +61,7 @@ Company setup and the main-agent registration wizard are `PLATFORM_ADMIN` only. 
 | Approve a session with the fake verifier | No | No | No | Only outside production, and only when `CUSTOMER_VERIFIER=fake` | No |
 | Add, verify, switch, end, or reassign a mobile number | No | No | No | Yes, for a customer this operator is serving | No |
 | Read a customer profile | No | No | No | Yes, after an approved session, a handled transfer, or after this operator enters that customer's current mobile | No |
-| Upload a customer document | No | No | No | Only after an approved session or a handled transfer for that person. Entering the mobile does not open documents. The grant lasts two minutes and one object key | No |
+| Upload a customer document | No | No | No | Only after an approved session or a handled transfer for that person, or when recording the receiver document for one payout this operator can perform. Entering the mobile does not open documents. The sending operator does not receive the receiver's file. The grant lasts two minutes and one object key | No |
 | Read masked document metadata | No | No | No | Only after an approved session or a handled transfer for that person. The number is masked | Yes, for a customer in the reviewer's tenant. The response adds byte size and content type |
 | Read a customer file | No | No | No | No | Yes, for a clean final file in the reviewer's tenant that has not been rejected. Each request is checked again |
 | Review a customer document | No | No | No | No | Yes, after the file is clean and in the final bucket |
@@ -69,7 +69,7 @@ Company setup and the main-agent registration wizard are `PLATFORM_ADMIN` only. 
 | Draft, review, or read a transfer draft | No | No | No | Yes, for a sender this operator is serving. A draft is not transfer history | No |
 | Commit, submit, or dispatch a transfer | No | No | No | Yes, the operator who owns that draft and its hold | No |
 | Open a payout screen | No | No | No | When the transfer id matches and the receiver city and country are this branch city and country, including a transfer owned by another main agent, or after an approved session or a handled transfer for that receiver. Opening it does not record participation | No |
-| Perform the receiving payout | No | No | No | On the same terms as opening the payout screen. This records `PAYOUT` participation | No |
+| Perform the receiving payout | No | No | No | On the same terms as opening the payout screen, after a received customer document exists for the receiver. This records `PAYOUT` participation | No |
 | Read the reconciliation queue | Yes, unresolved submissions only | No | No | Only transfers this operator sent that are still unresolved | No |
 | Read book reconciliation and monitoring signals | Yes. The result has no customer names or document numbers | No | No | No | No |
 | Read the adjustment list | Yes. Every adjustment, not one main agent | No | No | No | No |

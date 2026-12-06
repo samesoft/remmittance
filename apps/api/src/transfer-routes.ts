@@ -1,4 +1,4 @@
-import { commissionPlanSchema, commissionPreviewSchema, providerCallbackSchema, transferDraftSchema, transferQuoteRequestSchema } from "@remit/contracts";
+import { commissionPlanSchema, commissionPreviewSchema, documentUploadSchema, providerCallbackSchema, transferDraftSchema, transferQuoteRequestSchema } from "@remit/contracts";
 import type { FinanceResult, Principal, TransferPricingRepository, TransferRepository } from "@remit/db";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
@@ -399,6 +399,27 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
       return;
     }
     sendResult(reply, await options.transfers.previewPayout({ actorUserId: caller.appUserId, transferKey }));
+  });
+
+  app.post("/transfers/:remittanceId/payout-document", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const transferKey = payoutTransferKey(request.params);
+    const parsed = documentUploadSchema.safeParse(request.body);
+    if (!transferKey || !parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    sendResult(
+      reply,
+      await options.transfers.openReceiverDocument({
+        actorUserId: caller.appUserId,
+        transferKey,
+        ...parsed.data,
+      }),
+    );
   });
 
   app.post("/transfers/:remittanceId/payout", async (request, reply) => {

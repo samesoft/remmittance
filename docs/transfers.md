@@ -39,7 +39,7 @@ The fake payout provider does not call a bank. `PAYOUT_PROVIDER=fake` is refused
 | `PENDING_COMPLIANCE` | Approve, funding still available, terms unchanged | `PAYOUT_PENDING` / `SUBMITTED` | A compliance reviewer other than the submitting operator | One payout instruction. The usage reservation stays. The regional rule and any individual limit stay unchanged. Approval is not payment |
 | `PENDING_COMPLIANCE` | Approve, funding unavailable | `PENDING_COMPLIANCE` | A compliance reviewer other than the submitting operator | No payout. The case is approved and the screen says “Compliance approved — awaiting funding” |
 | `PAYOUT_PENDING` | Dispatch | same status | The operator who reserved | The provider is called only while the outbox row is `PENDING`. Accepted waits for a callback. Rejected is a definitive failure. Unknown sets `UNKNOWN` |
-| `PAYOUT_PENDING` | Payout | same status, `PAYOUT` participation | An operator whose branch city and country match the receiver, including a branch of another main agent, or an operator who is serving the receiver | None. Opening the payout screen does not write participation |
+| `PAYOUT_PENDING` | Payout | same status, `PAYOUT` participation | An operator whose branch city and country match the receiver, including a branch of another main agent, or an operator who is serving the receiver | None. The receiver needs a received customer document. Opening the payout screen does not write participation or store that document |
 | `PAYOUT_PENDING`, open hold | Success callback | `PAID` / `CONFIRMED` | Signed provider callback | `finance_capture` once, then `finance_payout` once |
 | `PAYOUT_PENDING` | Unknown callback or dispatch timeout | `PAYOUT_PENDING` / `UNKNOWN` | Provider | None. No second submission |
 | `PAYOUT_PENDING`, open hold | Failure callback or rejected dispatch | `FAILED` | Provider | One release. No capture |
@@ -56,6 +56,8 @@ Customer history is still the participation rule in `docs/database.md`. These ac
 - opening the payout screen
 
 `SEND` participation is inserted only when the sending operator commits. `PAYOUT` participation is inserted only when a payout operator performs the receiving workflow. A callback does not invent that participation. The reserving operator remains the actor for capture, release, and the funding engine's payout record.
+
+The sending operator cannot open the receiver's document. The payout operator records that customer document for the transfer they can pay. That upload does not insert participation. Recording the payout requires a received document for the receiver. The payout operator does not receive the file bytes. A later change to the document is a new row, and the previous row stays.
 
 ## Receipts and the outbox
 

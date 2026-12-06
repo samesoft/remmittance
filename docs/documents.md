@@ -17,7 +17,7 @@ Object keys are 32 lowercase hex characters generated in the database. They are 
 
 | Action | Who |
 | --- | --- |
-| Upload | An active operator who is serving that customer, through an approved verification session or a qualifying send or payout participation |
+| Upload | An active operator who is serving that customer, through an approved verification session or a qualifying send or payout participation. The operator who can pay one `PAYOUT_PENDING` transfer may also record a document for that transfer's receiver. Opening the payout screen does not store the file. The sending operator does not receive it |
 | Metadata | That same operator, with a masked document number, or a document reviewer of the same tenant. Reviewer metadata adds byte size and content type |
 | File read | A document reviewer of that tenant, and only when the scan is `CLEAN`, the bucket is `final`, and the review is not `REJECTED` |
 | Review | A document reviewer, and only after the file is clean and in the final bucket |

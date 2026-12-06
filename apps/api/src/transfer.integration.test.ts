@@ -315,6 +315,18 @@ test("transfer workflow keeps one payout and private history", { skip }, async (
     );
     assert.equal(beforePayout.rows[0]?.count, 1);
     assert.equal((await history(bashir, nora.customerId)).count, 0);
+    await admin.query(
+      `INSERT INTO app.customer_documents (
+         main_agent_id, customer_id, document_type, issuing_country, object_key,
+         file_name, content_type, byte_size, scan_status, review_status, bytes_received, actor_user_id
+       )
+       SELECT r.main_agent_id, r.receiver_customer_id, 'NATIONAL_ID', 'KE',
+         'a7111111111141118111111111111701', 'id.png', 'image/png', 12,
+         'PENDING', 'UNREVIEWED', true, $2::uuid
+       FROM app.remittances r
+       WHERE r.id = $1::uuid`,
+      [split.id, bashirUser],
+    );
     const performed = await accepted.inject({
       method: "POST",
       url: `/transfers/${split.id}/payout`,

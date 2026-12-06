@@ -79,3 +79,61 @@ test("payout accepts the transfer id and the TRF reference", async () => {
     await app.close();
   }
 });
+
+test("payout document upload is scoped to the transfer the operator can pay", async () => {
+  const seen: Array<{ transferKey: string; documentType: string; issuingCountry: string }> = [];
+  const transfers = {
+    async openReceiverDocument(input: { actorUserId: string; transferKey: string; documentType: string; issuingCountry: string }) {
+      seen.push({
+        transferKey: input.transferKey,
+        documentType: input.documentType,
+        issuingCountry: input.issuingCountry,
+      });
+      return {
+        status: "ok" as const,
+        value: {
+          documentId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+          uploadToken: "token-once",
+          expiresAt: "2026-12-07T00:02:00Z",
+        },
+      };
+    },
+  } as TransferRepository;
+  const app = buildApp({
+    checkDatabase: async () => true,
+    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller() }),
+    transfers,
+    payoutProvider: createScriptedPayoutProvider("accepted"),
+    callbackSecret: "test-secret",
+  });
+  try {
+    const missing = await app.inject({
+      method: "POST",
+      url: "/transfers/TRF-8c91705442f5/payout-document",
+      headers: { authorization: "Bearer token", "content-type": "application/json" },
+      payload: { documentType: "NATIONAL_ID" },
+    });
+    assert.equal(missing.statusCode, 400);
+    assert.deepEqual(missing.json(), { error: "invalid_request" });
+
+    const opened = await app.inject({
+      method: "POST",
+      url: `/transfers/${transferId}/payout-document`,
+      headers: { authorization: "Bearer token", "content-type": "application/json" },
+      payload: {
+        documentType: "NATIONAL_ID",
+        issuingCountry: "KE",
+        fileName: "id.png",
+        contentType: "image/png",
+        byteSize: 12,
+        documentNumber: "AB12CD34",
+      },
+    });
+    assert.equal(opened.statusCode, 200);
+    assert.equal(opened.json().uploadToken, "token-once");
+    assert.equal("objectKey" in (opened.json() as object), false);
+    assert.deepEqual(seen, [{ transferKey: transferId, documentType: "NATIONAL_ID", issuingCountry: "KE" }]);
+  } finally {
+    await app.close();
+  }
+});

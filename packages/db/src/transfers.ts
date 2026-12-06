@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { PrismaClient } from "./generated/prisma/client";
 import { errorText, mapFinanceError, type FinanceResult } from "./finance";
 import { receiverPlaceIsListed, recordReceiverPlace } from "./receiver-place";
@@ -54,6 +55,18 @@ export type TransferRepository = {
     outcome: "accepted" | "rejected" | "unknown";
   }): Promise<FinanceResult<Record<string, unknown>>>;
   previewPayout(input: { actorUserId: string; transferKey: string }): Promise<FinanceResult<Record<string, unknown>>>;
+  openReceiverDocument(input: {
+    actorUserId: string;
+    transferKey: string;
+    documentType: string;
+    issuingCountry: string;
+    issueDate?: string;
+    expiryDate?: string;
+    fileName: string;
+    contentType: string;
+    byteSize: number;
+    documentNumber?: string;
+  }): Promise<FinanceResult<{ documentId: string; uploadToken: string; expiresAt: string }>>;
   performPayout(input: { actorUserId: string; transferKey: string }): Promise<FinanceResult<Record<string, unknown>>>;
   applyCallback(input: {
     idempotencyKey: string;
@@ -82,6 +95,9 @@ async function call<T>(run: () => Promise<T | undefined>): Promise<FinanceResult
     const text = errorText(error);
     if (text.includes("issuer_setup_required")) {
       return { status: "conflict", reason: "issuer_setup_required" };
+    }
+    if (text.includes("receiver_document_required")) {
+      return { status: "conflict", reason: "receiver_document_required" };
     }
     if (text.includes("issuer_not_approved")) {
       return { status: "conflict", reason: "issuer_not_approved" };
@@ -283,6 +299,39 @@ export function createTransfers(prisma: PrismaClient): TransferRepository {
           SELECT app.transfer_preview_payout(${input.actorUserId}::uuid, ${remittanceId}::uuid) AS result
         `;
         return jsonValue(rows[0]?.result);
+      });
+    },
+    async openReceiverDocument(input) {
+      const remittanceId = await resolvePayoutRemittance(prisma, input.actorUserId, input.transferKey);
+      if (!remittanceId) {
+        return { status: "not_found" };
+      }
+      const uploadToken = randomBytes(32).toString("hex");
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: { documentId: string; expiresAt: string } | string }>>`
+          SELECT app.transfer_open_receiver_document(
+            ${input.actorUserId}::uuid,
+            ${remittanceId}::uuid,
+            ${input.documentType},
+            ${input.issuingCountry},
+            ${input.issueDate ?? null}::date,
+            ${input.expiryDate ?? null}::date,
+            ${input.fileName},
+            ${input.contentType},
+            ${input.byteSize}::bigint,
+            ${input.documentNumber ?? null},
+            ${createHash("sha256").update(uploadToken).digest("hex")}
+          ) AS result
+        `;
+        const opened = jsonValue(rows[0]?.result);
+        if (!opened?.documentId) {
+          throw new Error("invalid");
+        }
+        return {
+          documentId: opened.documentId,
+          uploadToken,
+          expiresAt: opened.expiresAt,
+        };
       });
     },
     async performPayout(input) {
