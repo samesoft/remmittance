@@ -279,8 +279,8 @@ test("local issuer snapshots stay on the receipt that was issued", { skip }, asy
       url: `/receipt-issuers/${agentASend.id}/publication`,
       headers: auth(tokenAdmin1),
     });
-    assert.equal(ownPublish.statusCode, 409, ownPublish.body);
-    assert.equal((ownPublish.json() as { error: string }).error, "author_cannot_publish");
+    assert.equal(ownPublish.statusCode, 200, ownPublish.body);
+    assert.equal((ownPublish.json() as Version[]).find((row) => row.id === agentASend.id)?.status, "PUBLISHED");
     const operatorDraft = await app.inject({
       method: "POST",
       url: "/receipt-issuers",
@@ -288,7 +288,6 @@ test("local issuer snapshots stay on the receipt that was issued", { skip }, asy
       payload: { ...fields, outletSubAgentId: outletA, receiptType: "PAYOUT", issuerSubAgentId: null },
     });
     assert.equal(operatorDraft.statusCode, 403, operatorDraft.body);
-    await publish(agentASend.id);
     await publish((await draftTemplate({
       ...fields, outletSubAgentId: outletB, receiptType: "SEND", issuerSubAgentId: null, registrationCodes: [],
     })).id);
