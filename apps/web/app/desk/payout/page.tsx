@@ -137,22 +137,27 @@ export default function PayoutPage() {
   }
 
   return (
-    <section>
+    <section className="payout-desk">
       <h1>Payout</h1>
-      <p>Opening this screen does not add the transfer to your history. Recording the payout does.</p>
-      <form onSubmit={openPreview}>
+      <p className="hint">
+        Opening this screen does not add the transfer to your history. Recording the payout does. The receiver city has to be this branch city.
+      </p>
+      <form className="payout-lookup" onSubmit={openPreview}>
         <label>
           Transfer id
-          <input value={transferId} onChange={(event) => setTransferId(event.target.value)} required />
+          <input
+            value={transferId}
+            onChange={(event) => setTransferId(event.target.value)}
+            placeholder="TRF reference or transfer id"
+            required
+          />
         </label>
-        <p>Use the transfer id or the TRF reference. The receiver city has to be this branch city.</p>
         <button type="submit">Preview</button>
       </form>
       {preview ? (
-        <form onSubmit={(event) => void perform(event)}>
-          <p>
-            {preview.transferReference} · {preview.receiverName} · {formatMinor(preview.sourceAmountMinor)} ·{" "}
-            {preview.status}
+        <form className="payout-record" onSubmit={(event) => void perform(event)}>
+          <p className="payout-summary">
+            {preview.transferReference} · {preview.receiverName} · {formatMinor(preview.sourceAmountMinor)} · {preview.status}
           </p>
           {preview.payoutReceiptReady === false ? (
             <p className="error">
@@ -160,40 +165,39 @@ export default function PayoutPage() {
             </p>
           ) : null}
           <h2>Receiver document</h2>
-          <p>
-            The sending desk cannot open the receiver's document. Record the document they present here. This screen does not open the file.
+          <p className="hint">
+            {preview.receiverDocumentRecorded
+              ? "A document is already on file. Attach a file only when the one they present is a new one. This screen does not open the file."
+              : "Record the document they present. The sending desk cannot open it, and this screen does not open the file."}
           </p>
-          {preview.receiverDocumentRecorded ? (
-            <p className="hint">A document is already recorded for this receiver. Attach a file only when the one they present is a new one.</p>
-          ) : (
-            <p className="hint">A received document is required before this payout can be recorded.</p>
-          )}
-          <label>
-            Type
-            <select name="documentType" defaultValue="NATIONAL_ID">
-              <option value="PASSPORT">Passport</option>
-              <option value="NATIONAL_ID">National ID</option>
-              <option value="RESIDENCE_PERMIT">Residence permit</option>
-              <option value="OTHER">Other</option>
-            </select>
-          </label>
-          <label>
-            Issuing country
-            <input name="issuingCountry" maxLength={2} required={preview.receiverDocumentRecorded !== true} />
-          </label>
-          <label>
-            Document number
-            <input name="documentNumber" autoComplete="off" />
-          </label>
-          <label>
-            File
-            <input
-              name="file"
-              type="file"
-              accept="application/pdf,image/jpeg,image/png"
-              required={preview.receiverDocumentRecorded !== true}
-            />
-          </label>
+          <div className="payout-fields">
+            <label>
+              Type
+              <select name="documentType" defaultValue="NATIONAL_ID">
+                <option value="PASSPORT">Passport</option>
+                <option value="NATIONAL_ID">National ID</option>
+                <option value="RESIDENCE_PERMIT">Residence permit</option>
+                <option value="OTHER">Other</option>
+              </select>
+            </label>
+            <label>
+              Issuing country
+              <input name="issuingCountry" maxLength={2} placeholder="KE" required={preview.receiverDocumentRecorded !== true} />
+            </label>
+            <label>
+              Document number
+              <input name="documentNumber" autoComplete="off" />
+            </label>
+            <label>
+              File
+              <input
+                name="file"
+                type="file"
+                accept="application/pdf,image/jpeg,image/png"
+                required={preview.receiverDocumentRecorded !== true}
+              />
+            </label>
+          </div>
           <button type="submit">Record payout</button>
         </form>
       ) : null}

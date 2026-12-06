@@ -1480,6 +1480,65 @@ form.ui-form.customer-edit select {
   justify-self: start;
 }
 
+.payout-desk {
+  display: grid;
+  gap: 0.45rem;
+  max-width: 46rem;
+}
+
+.payout-desk h1 {
+  margin: 0;
+  font-size: 1.45rem;
+}
+
+.payout-desk p,
+.payout-desk h2 {
+  margin: 0;
+}
+
+.payout-desk h2 {
+  margin-top: 0.15rem;
+  font-size: 1rem;
+}
+
+.payout-desk .hint,
+.payout-desk .payout-summary {
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.payout-desk form {
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.payout-lookup {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  max-width: 32rem;
+}
+
+.payout-fields {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1.15fr) 6.5rem minmax(8rem, 1.15fr) minmax(10rem, 1.2fr);
+  gap: 0.4rem 0.65rem;
+  align-items: end;
+}
+
+.payout-desk label {
+  gap: 0.15rem;
+  font-size: 0.82rem;
+}
+
+.payout-desk input,
+.payout-desk select {
+  padding: 0.35rem 0.5rem;
+}
+
+.payout-record > button {
+  margin-top: 0.1rem;
+}
+
 .agent-chip-list {
   display: flex;
   flex-wrap: wrap;
@@ -1497,9 +1556,30 @@ form.ui-form.customer-edit select {
   font-size: 0.875rem;
 }
 
+@media (max-width: 960px) {
+  .payout-fields {
+    grid-template-columns: minmax(0, 1.4fr) 6.5rem minmax(0, 1fr);
+  }
+
+  .payout-fields label:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 800px) {
   .ui-page-compact form.ui-form {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .payout-lookup,
+  .payout-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .payout-fields label:last-child {
+    grid-column: auto;
   }
 }
 
