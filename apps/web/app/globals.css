@@ -2533,6 +2533,23 @@ main.workspace-main:has(.send-flow) {
   align-items: center;
 }
 
+dialog.send-confirm {
+  width: min(32rem, calc(100% - 2rem));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 1.25rem;
+  color: inherit;
+  background: var(--surface);
+}
+
+dialog.send-confirm::backdrop {
+  background: rgb(15 23 32 / 45%);
+}
+
+dialog.send-confirm h2 {
+  margin: 0 0 0.75rem;
+}
+
 .send-capacity {
   display: flex;
   flex-wrap: wrap;

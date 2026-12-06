@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { apiDownload, apiRequest, formatMinor, idempotencyKey } from "../../../lib/api";
+import { apiDownload, apiRequest, formatMinor } from "../../../lib/api";
+import { cancelTransfer, completeTransfer } from "../../../lib/transfer-complete";
 import { useSessionToken } from "../../../lib/use-session-token";
 
 type Receipt = {
@@ -49,7 +50,7 @@ export default function TransferPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [confirmReview, setConfirmReview] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   async function load() {
     if (!token) {
@@ -82,29 +83,32 @@ export default function TransferPage() {
     void load();
   }, [token, transferId]);
 
-  async function command(path: string, key?: string, body?: Record<string, boolean>) {
-    const result = await apiRequest<{ confirmationRequired?: boolean; notice?: string; decision?: string }>(path, token, {
-      method: "POST",
-      headers: key ? { "idempotency-key": key } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
+  async function finish(): Promise<void> {
+    setBusy(true);
+    setError("");
+    const result = await completeTransfer(token, transferId, {
+      reviewed: draft?.reviewed === true,
+      confirmReview: true,
     });
+    setBusy(false);
     if (!result.ok) {
-      setError(result.error);
+      setError(result.message);
       return;
     }
-    if (result.data.confirmationRequired) {
-      setConfirmReview(true);
-      setNotice(result.data.notice ?? "This amount requires compliance approval. The receiver cannot collect until approved.");
+    setNotice(result.notice);
+    await load();
+  }
+
+  async function drop(): Promise<void> {
+    setBusy(true);
+    setError("");
+    const result = await cancelTransfer(token, transferId);
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
-    if (result.data.decision === "BLOCK_AT_COUNTER") {
-      setConfirmReview(false);
-      setNotice(result.data.notice ?? "This amount cannot be sent under the applicable rule.");
-      await load();
-      return;
-    }
-    setConfirmReview(false);
-    setNotice("Saved.");
+    setNotice("Cancelled.");
     await load();
   }
 
@@ -154,18 +158,14 @@ export default function TransferPage() {
         </p>
       ) : null}
       <div className="actions">
-        {draft && !draft.reviewed ? (
-          <button type="button" onClick={() => void command(`/transfers/${transferId}/review`)}>
-            Review
+        {draft?.status === "DRAFT" ? (
+          <button type="button" disabled={busy || draft.sendReceiptReady === false} onClick={() => void finish()}>
+            Complete
           </button>
         ) : null}
         {draft?.status === "DRAFT" ? (
-          <button
-            type="button"
-            disabled={draft.sendReceiptReady === false}
-            onClick={() => void command(`/transfers/${transferId}/commit`, idempotencyKey())}
-          >
-            Commit
+          <button type="button" disabled={busy} onClick={() => void drop()}>
+            Cancel
           </button>
         ) : null}
         {issued ? (
@@ -188,24 +188,6 @@ export default function TransferPage() {
             }}
           >
             PDF
-          </button>
-        ) : null}
-        {draft?.status === "DRAFT" ? (
-          <button type="button" onClick={() => void command(`/transfers/${transferId}/cancellation`, idempotencyKey())}>
-            Cancel
-          </button>
-        ) : null}
-        {receipt || draft ? (
-          <button
-            type="button"
-            onClick={() => void command(`/transfers/${transferId}/submission`, idempotencyKey(), { confirmReview })}
-          >
-            {confirmReview ? "Submit for review" : "Submit"}
-          </button>
-        ) : null}
-        {receipt || draft ? (
-          <button type="button" onClick={() => void command(`/transfers/${transferId}/dispatch`)}>
-            Dispatch
           </button>
         ) : null}
       </div>

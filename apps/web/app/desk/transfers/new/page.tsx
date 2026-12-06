@@ -2,9 +2,9 @@
 
 import { digitPlaceholder, maskNationalDigits, mobileEntry, normalizeBusinessPhone } from "@remit/contracts";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiRequest, idempotencyKey } from "../../../lib/api";
+import { cancelTransfer, completeTransfer } from "../../../lib/transfer-complete";
 import { useCityCatalog } from "../../../lib/city-catalog";
 import { useCountryCatalog } from "../../../lib/country-catalog";
 import {
@@ -167,8 +167,24 @@ export default function NewTransferPage() {
   const listGeneration = useRef(0);
   const quoteGeneration = useRef(0);
   const formEpoch = useRef(0);
-  const router = useRouter();
   const lookupGeneration = useRef(0);
+  const confirmRef = useRef<HTMLDialogElement>(null);
+  const [confirmSend, setConfirmSend] = useState<{ id: string; needsApproval: boolean; summary: string } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [confirmError, setConfirmError] = useState("");
+
+  useEffect(() => {
+    const dialog = confirmRef.current;
+    if (!dialog) {
+      return;
+    }
+    if (confirmSend && !dialog.open) {
+      dialog.showModal();
+    }
+    if (!confirmSend && dialog.open) {
+      dialog.close();
+    }
+  }, [confirmSend]);
 
   function headers(): Record<string, string> {
     return { "x-membership-id": readMembershipId() };
@@ -884,46 +900,15 @@ export default function NewTransferPage() {
                       );
                       return;
                     }
-                    if (current.decision === "REQUIRE_APPROVAL") {
-                      const reviewed = await apiRequest(`/transfers/${result.data.id}/review`, token, {
-                        method: "POST",
-                        headers: headers(),
-                      });
-                      const committed = await apiRequest(`/transfers/${result.data.id}/commit`, token, {
-                        method: "POST",
-                        headers: { ...headers(), "idempotency-key": idempotencyKey() },
-                      });
-                      const submitted = await apiRequest<{ confirmationRequired?: boolean; notice?: string; decision?: string }>(
-                        `/transfers/${result.data.id}/submission`,
-                        token,
-                        {
-                          method: "POST",
-                          headers: { ...headers(), "idempotency-key": idempotencyKey() },
-                          body: JSON.stringify({ confirmReview: true }),
-                        },
-                      );
-                      if (!reviewed.ok || !committed.ok || !submitted.ok) {
-                        setAmountError("The transfer was not submitted for review.");
-                        return;
-                      }
-                      if (submitted.data.confirmationRequired) {
-                        setEligibility({
-                          decision: "REQUIRE_APPROVAL",
-                          notice: submitted.data.notice ?? current.notice,
-                          amount: minor,
-                        });
-                        return;
-                      }
-                      if (submitted.data.decision === "BLOCK_AT_COUNTER") {
-                        setEligibility({
-                          decision: "BLOCK_AT_COUNTER",
-                          notice: submitted.data.notice ?? "This amount cannot be sent under the applicable rule.",
-                          amount: minor,
-                        });
-                        return;
-                      }
-                    }
-                    router.push(`/desk/transfers/${result.data.id}`);
+                    const amountText = exponent !== null && currencyCode ? formatMinorUnits(minor, exponent, currencyCode) : minor;
+                    const feeText = exponent !== null && currencyCode ? formatMinorUnits(deskQuote.feeMinor, exponent, currencyCode) : deskQuote.feeMinor;
+                    const totalText = exponent !== null && currencyCode ? formatMinorUnits(deskQuote.totalMinor, exponent, currencyCode) : deskQuote.totalMinor;
+                    setConfirmError("");
+                    setConfirmSend({
+                      id: result.data.id,
+                      needsApproval: current.decision === "REQUIRE_APPROVAL",
+                      summary: `${partyName(sender)} to ${partyName(party)} · send ${amountText} · fee ${deskQuote.chargedPercent}% · ${feeText} · total ${totalText}`,
+                    });
                   })();
                 }}
               >
@@ -1228,6 +1213,66 @@ export default function NewTransferPage() {
               : "Checking how much this desk can send."}
         </p>
       )}
+      <dialog
+        ref={confirmRef}
+        className="send-confirm"
+        onCancel={(event) => event.preventDefault()}
+      >
+        <h2>Confirm transfer</h2>
+        <p>{confirmSend?.summary}</p>
+        {confirmSend?.needsApproval ? (
+          <p className="send-note">This amount requires compliance approval. The receiver cannot collect until approved.</p>
+        ) : null}
+        {confirmError ? <p className="error">{confirmError}</p> : null}
+        <div className="send-actions">
+          <Button
+            disabled={confirmBusy || !confirmSend}
+            onClick={() => {
+              if (!confirmSend) {
+                return;
+              }
+              setConfirmBusy(true);
+              setConfirmError("");
+              void completeTransfer(token, confirmSend.id, {
+                reviewed: false,
+                confirmReview: true,
+              }).then((result) => {
+                setConfirmBusy(false);
+                if (!result.ok) {
+                  setConfirmError(result.message);
+                  return;
+                }
+                setPendingNote(result.notice);
+                setConfirmSend(null);
+              });
+            }}
+          >
+            Complete
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={confirmBusy || !confirmSend}
+            onClick={() => {
+              if (!confirmSend) {
+                return;
+              }
+              setConfirmBusy(true);
+              setConfirmError("");
+              void cancelTransfer(token, confirmSend.id).then((result) => {
+                setConfirmBusy(false);
+                if (!result.ok) {
+                  setConfirmError(result.message);
+                  return;
+                }
+                setPendingNote("Cancelled.");
+                setConfirmSend(null);
+              });
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      </dialog>
     </section>
   );
 }
