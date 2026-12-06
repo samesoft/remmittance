@@ -94,6 +94,7 @@ function PayoutPlaceFields({
           ))}
         </select>
       </label>
+      {country ? (
       <label>
         City
         <select value={city} onChange={(event) => onCity(event.target.value)}>
@@ -105,8 +106,9 @@ function PayoutPlaceFields({
           ))}
         </select>
       </label>
+      ) : null}
       {countries.length === 0 ? <p className="send-note">No country is listed yet.</p> : null}
-      {citiesReady && cities.length === 0 ? <p className="send-note">No city is listed for this country.</p> : null}
+      {citiesReady && country && cities.length === 0 ? <p className="send-note">No city is listed for this country.</p> : null}
     </>
   );
 }
@@ -136,8 +138,9 @@ export default function NewTransferPage() {
   const [receiverQuery, setReceiverQuery] = useState("");
   const [receiverListError, setReceiverListError] = useState("");
   const [receiversLoaded, setReceiversLoaded] = useState(false);
-  const [existingQuery, setExistingQuery] = useState("");
   const [existingError, setExistingError] = useState("");
+  const [receiverMiss, setReceiverMiss] = useState(false);
+  const [enterNewReceiver, setEnterNewReceiver] = useState(false);
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
   const [purposes, setPurposes] = useState<Purpose[]>([]);
   const [purposeError, setPurposeError] = useState("");
@@ -173,12 +176,16 @@ export default function NewTransferPage() {
     setDestinationCountry(code);
     setDestinationCity("");
     setReceiverDigits("");
+    setReceiverMiss(false);
+    setExistingError("");
     receiverIntakeId.current = "";
     writeCounterTransfer({ ...readCounterTransfer(), destinationCountry: code, destinationCity: "" });
   }
 
   function chooseCity(city: string): void {
     setDestinationCity(city);
+    setReceiverMiss(false);
+    setExistingError("");
     writeCounterTransfer({ ...readCounterTransfer(), destinationCountry, destinationCity: city });
   }
 
@@ -246,6 +253,9 @@ export default function NewTransferPage() {
       setSenderMiss(false);
       setLookupError("");
       setSenderDigits("");
+      setReceiverMiss(false);
+      setEnterNewReceiver(false);
+      setExistingError("");
       setSelectedCountry(null);
       setDestinationCountry("");
       setDestinationCity("");
@@ -471,30 +481,81 @@ export default function NewTransferPage() {
     setSenderMiss(false);
     setLookupError("");
     setSenderDigits("");
+    setReceiverMiss(false);
+    setEnterNewReceiver(false);
+    setExistingError("");
     remember(clearTransferParties(readCounterTransfer()));
   }
 
   function chooseReceiver(item: ReceiverItem): void {
-    setSelectedCountry(item.residenceCountry);
-    remember(applyReceiver(readCounterTransfer(), { ...item, awaiting: false }));
+    setReceiverMiss(false);
+    setEnterNewReceiver(false);
+    setExistingError("");
+    const residence = item.residenceCountry && /^[A-Z]{2}$/.test(item.residenceCountry) ? item.residenceCountry : "";
+    setSelectedCountry(residence || item.residenceCountry);
+    const current = readCounterTransfer();
+    if (!current.destinationCountry && residence) {
+      setDestinationCountry(residence);
+      setDestinationCity("");
+    }
+    remember(
+      applyReceiver(
+        {
+          ...current,
+          destinationCountry: current.destinationCountry || residence,
+          destinationCity: current.destinationCountry ? current.destinationCity : "",
+        },
+        { ...item, awaiting: false },
+      ),
+    );
   }
 
-  async function findExistingReceiver(event: FormEvent): Promise<void> {
-    event.preventDefault();
+  async function findReceiverByMobile(): Promise<void> {
     setExistingError("");
-    const found = await findCustomer(existingQuery);
+    setReceiverMiss(false);
+    const entry = mobileEntry(destinationCountry);
+    if (!destinationCountry || !entry) {
+      setExistingError("Choose the receiver country first.");
+      return;
+    }
+    if (!destinationCityNames.includes(destinationCity)) {
+      setExistingError(
+        destinationCityCatalog.ready && destinationCityNames.length === 0
+          ? "No city is listed for this country."
+          : "Choose the city.",
+      );
+      return;
+    }
+    if (receiverDigits.length !== entry.digitCount) {
+      setExistingError(`Enter the ${entry.digitCount} digits of the mobile number.`);
+      return;
+    }
+    const phone = normalizeBusinessPhone(receiverDigits, destinationCountry);
+    if (!phone.ok || !phone.e164) {
+      setExistingError("Enter a valid mobile number for this country.");
+      return;
+    }
+    if (phone.e164 === usable(draft.sender)?.mobile) {
+      setExistingError("The receiver is a different person from the sender.");
+      return;
+    }
+    const found = await findCustomer(phone.e164);
     if ("stale" in found) {
       return;
     }
     if ("error" in found) {
-      setExistingError(found.miss ? "No customer you can serve was found." : found.error);
+      if (found.miss) {
+        setReceiverMiss(true);
+        return;
+      }
+      setExistingError(found.error);
       return;
     }
     if (found.party.customerId === usable(draft.sender)?.customerId) {
       setExistingError("The receiver is a different person from the sender.");
       return;
     }
-    setSelectedCountry(null);
+    setSelectedCountry(destinationCountry);
     remember(applyReceiver(readCounterTransfer(), found.party));
   }
 
@@ -654,6 +715,10 @@ export default function NewTransferPage() {
     return () => window.clearTimeout(timer);
   }, [token, minor, destinationCountry, chosenGrantId, membershipId, currencyCode]);
   const showReceiverSearch = receiverQuery.trim().length > 0 || receivers.length >= 8 || receiverCursor !== null;
+  const unlinkedReceiver = receiversLoaded && receivers.length === 0;
+  const showNewReceiver = !receiver && (unlinkedReceiver || enterNewReceiver || receiverListError !== "");
+  const cityChosen = destinationCityNames.includes(destinationCity);
+  const showReceiverMobile = showNewReceiver && receiverPhone !== null && cityChosen;
   const senderEntry = mobileEntry(currentDeskCountry() ?? "");
   const parsedSender = senderEntry && currentDeskCountry()
     ? normalizeBusinessPhone(senderDigits, currentDeskCountry() ?? undefined)
@@ -691,406 +756,428 @@ export default function NewTransferPage() {
       </div>
 
       {creditOpen ? (
-      <div className="send-columns">
-      <div>
-      {sender ? (
-        <div className="send-row">
-          <strong>{partyName(sender)}</strong>
-          <span>{maskMobile(sender.mobile)}</span>
-          <Button variant="quiet" onClick={changeSender}>
-            Change
-          </Button>
-        </div>
-      ) : (
-        <form className="send-search" onSubmit={(event) => void findSender(event)}>
-          <label>
-            Mobile number
-            <span className="send-phone">
-              <input
-                className="send-calling-code"
-                value={senderEntry ? `+${senderEntry.callingCode}` : ""}
-                readOnly
-                tabIndex={-1}
-                aria-label="Calling code"
-              />
-              <input
-                value={senderEntry ? maskNationalDigits(senderDigits, senderEntry.groups) : ""}
-                placeholder={senderEntry ? digitPlaceholder(senderEntry.groups) : "Country is not set"}
-                inputMode="numeric"
-                autoComplete="off"
-                disabled={!senderEntry}
-                aria-label="Mobile number"
-                onChange={(event) => {
-                  const digits = event.target.value.replace(/\D/g, "").slice(0, senderEntry?.digitCount ?? 0);
-                  setSenderDigits(digits);
-                  setSenderMiss(false);
-                  setLookupError("");
-                }}
-              />
-            </span>
-          </label>
-          <p className="send-note">Search uses the mobile number only. A match is the current number holder. It is not proof of identity.</p>
-          <Button type="submit">Find sender</Button>
-          {lookupError ? <InlineAlert tone="danger">{lookupError}</InlineAlert> : null}
-          {senderMiss && missedSender ? (
-            <>
-              <InlineAlert tone="info">Sender not found.</InlineAlert>
-              <ButtonLink
-                href={`/desk/intake?slot=sender&mobile=${encodeURIComponent(missedSender.e164)}&digits=${encodeURIComponent(missedSender.digits)}&calling=${encodeURIComponent(missedSender.callingCode)}`}
-                variant="secondary"
-                onClick={() => register("sender")}
-              >
-                Sender not found
-              </ButtonLink>
-            </>
-          ) : null}
-        </form>
-      )}
-      </div>
-      <div>
-
-      {sender && !receiver ? (
-        <div className="send-receivers">
-          <h2>Receiver</h2>
-          <form className="send-search" onSubmit={(event) => void findExistingReceiver(event)}>
-            <label>
-              Existing customer mobile or reference
-              <input value={existingQuery} onChange={(event) => setExistingQuery(event.target.value)} />
-            </label>
-            <Button type="submit" variant="secondary">Find</Button>
-            {existingError ? <p className="send-note">{existingError === "No customer you can serve was found." ? "No match. Enter the receiver here and send. Registration happens with this transfer." : existingError}</p> : null}
-          </form>
-          {showReceiverSearch ? (
-            <form
-              className="send-search"
-              onSubmit={(event) => {
-                event.preventDefault();
-                listGeneration.current += 1;
-                setReceiversLoaded(false);
-                void loadReceivers(sender.customerId, receiverQuery, null, false);
-              }}
-            >
-              <label>
-                Search receivers
-                <input value={receiverQuery} onChange={(event) => setReceiverQuery(event.target.value)} />
-              </label>
-              <Button type="submit" variant="secondary">
-                Search
-              </Button>
-            </form>
-          ) : null}
-          {!receiversLoaded && !receiverListError ? <p className="send-note">Loading receivers.</p> : null}
-          {receiverListError ? <InlineAlert tone="danger">{receiverListError}</InlineAlert> : null}
-          {receiversLoaded && receivers.length === 0 ? (
-            <p className="send-note">No receivers to choose.</p>
-          ) : null}
-          {receivers.length > 0 ? (
-            <fieldset className="send-choice">
-              <legend>Receivers from transfers you sent</legend>
-              {receivers.map((item) => {
-                const selected = false;
-                return (
-                  <label key={item.customerId} className={selected ? "is-selected" : undefined}>
-                    <input
-                      type="radio"
-                      name="receiver"
-                      checked={selected}
-                      onChange={() => chooseReceiver(item)}
-                    />
-                    <span>{partyName(item)}</span>
-                    <span>{countryLabel(item.residenceCountry, countryNames)}</span>
-                    <span>{maskMobile(item.mobile)}</span>
-                  </label>
-                );
-              })}
-            </fieldset>
-          ) : null}
-          {receiverCursor ? (
-            <Button
-              variant="secondary"
-              onClick={() => void loadReceivers(sender.customerId, receiverQuery, receiverCursor, true)}
-            >
-              More
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {sender ? (
-        <div className="send-amount">
-          {receiver ? (
-          <div className="send-row">
-            <strong>{partyName(receiver)}</strong>
-            <span>{countryLabel(selectedCountry, countryNames)}</span>
-            <span>{maskMobile(receiver.mobile)}</span>
-            <Button
-              variant="quiet"
-              onClick={() => {
-                setSelectedCountry(null);
-                receiverIntakeId.current = "";
-                remember(applyReceiver(readCounterTransfer(), null));
-              }}
-            >
-              Change
-            </Button>
-          </div>
-          ) : (
-            <p className="send-note">Enter the receiver on this screen. Sending registers them with the transfer.</p>
-          )}
-          {currencyCode && exponent !== null ? (
-            <form
-              className="send-grid"
-              onSubmit={async (event) => {
-                event.preventDefault();
-                setAmountError("");
-                if (!minor || exponent === null) {
-                  setAmountError("Enter the send amount in the currency's decimal places.");
-                  return;
-                }
-                if (selectedPurpose?.explanationRequired && draft.explanation.trim().length === 0) {
-                  setAmountError("Other needs an explanation.");
-                  return;
-                }
-                if (!quoteMatches || !deskQuote || deskQuote.available !== true) {
-                  setAmountError(
-                    deskQuote && deskQuote.available === false
-                      ? deskQuote.explanation
-                      : "The fee is not ready. Review stays closed until a current quote is shown.",
-                  );
-                  return;
-                }
-                const current = eligibility?.amount === minor ? eligibility : null;
-                if (!current) {
-                  const preview = await apiRequest<{ decision: string; notice: string }>(
-                    "/transfers/sender-limit-preview",
-                    token,
-                    {
-                      method: "POST",
-                      headers: headers(),
-                      body: JSON.stringify({ senderCustomerId: sender.customerId, sourceAmountMinor: Number(minor) }),
-                    },
-                  );
-                  if (!preview.ok) {
-                    setAmountError("The sending limit could not be checked.");
+        sender ? (
+          <>
+            <div className="send-sender">
+              <div className="send-row">
+                <strong>{partyName(sender)}</strong>
+                <span>{maskMobile(sender.mobile)}</span>
+                <Button variant="quiet" onClick={changeSender}>
+                  Change
+                </Button>
+              </div>
+            </div>
+            <form className="send-columns" onSubmit={async (event) => {
+                  event.preventDefault();
+                  setAmountError("");
+                  if (!currencyCode || exponent === null) {
                     return;
                   }
-                  setEligibility({ decision: preview.data.decision, notice: preview.data.notice, amount: minor });
-                  return;
-                }
-                if (current.decision === "BLOCK_AT_COUNTER") {
-                  return;
-                }
-                void (async () => {
-                  const party = await ensureReceiverCustomer();
-                  if (!party) {
+                  if (!minor) {
+                    setAmountError("Enter the send amount in the currency's decimal places.");
                     return;
                   }
-                  const result = await apiRequest<{ id: string }>("/transfers", token, {
-                    method: "POST",
-                    headers: { ...headers(), "idempotency-key": idempotencyKey() },
-                    body: JSON.stringify({
-                      senderCustomerId: sender.customerId,
-                      receiverCustomerId: party.customerId,
-                      sourceAmountMinor: Number(minor),
-                      feeMinor: Number(deskQuote.feeMinor),
-                      quoteId: deskQuote.id,
-                      destinationCountry,
-                      destinationCity,
-                    }),
-                  });
-                  if (!result.ok) {
-                    setDeskQuote(null);
+                  if (selectedPurpose?.explanationRequired && draft.explanation.trim().length === 0) {
+                    setAmountError("Other needs an explanation.");
+                    return;
+                  }
+                  if (!quoteMatches || !deskQuote || deskQuote.available !== true) {
                     setAmountError(
-                      result.error === "quote_expired"
-                        ? "This quote expired. The fee will be calculated again."
-                        : result.error === "fee_changed"
-                          ? "The reviewed fee no longer matches. Wait for the new quote."
-                          : "The transfer was not created. The fee was not assumed to be zero.",
+                      deskQuote && deskQuote.available === false
+                        ? deskQuote.explanation
+                        : "The fee is not ready. Review stays closed until a current quote is shown.",
                     );
                     return;
                   }
-                  if (current.decision === "REQUIRE_APPROVAL") {
-                    const reviewed = await apiRequest(`/transfers/${result.data.id}/review`, token, {
-                      method: "POST",
-                      headers: headers(),
-                    });
-                    const committed = await apiRequest(`/transfers/${result.data.id}/commit`, token, {
-                      method: "POST",
-                      headers: { ...headers(), "idempotency-key": idempotencyKey() },
-                    });
-                    const submitted = await apiRequest<{ confirmationRequired?: boolean; notice?: string; decision?: string }>(
-                      `/transfers/${result.data.id}/submission`,
+                  const current = eligibility?.amount === minor ? eligibility : null;
+                  if (!current) {
+                    const preview = await apiRequest<{ decision: string; notice: string }>(
+                      "/transfers/sender-limit-preview",
                       token,
                       {
                         method: "POST",
-                        headers: { ...headers(), "idempotency-key": idempotencyKey() },
-                        body: JSON.stringify({ confirmReview: true }),
+                        headers: headers(),
+                        body: JSON.stringify({ senderCustomerId: sender.customerId, sourceAmountMinor: Number(minor) }),
                       },
                     );
-                    if (!reviewed.ok || !committed.ok || !submitted.ok) {
-                      setAmountError("The transfer was not submitted for review.");
+                    if (!preview.ok) {
+                      setAmountError("The sending limit could not be checked.");
                       return;
                     }
-                    if (submitted.data.confirmationRequired) {
-                      setEligibility({
-                        decision: "REQUIRE_APPROVAL",
-                        notice: submitted.data.notice ?? current.notice,
-                        amount: minor,
-                      });
-                      return;
-                    }
-                    if (submitted.data.decision === "BLOCK_AT_COUNTER") {
-                      setEligibility({
-                        decision: "BLOCK_AT_COUNTER",
-                        notice: submitted.data.notice ?? "This amount cannot be sent under the applicable rule.",
-                        amount: minor,
-                      });
-                      return;
-                    }
+                    setEligibility({ decision: preview.data.decision, notice: preview.data.notice, amount: minor });
+                    return;
                   }
-                  router.push(`/desk/transfers/${result.data.id}`);
-                })();
-              }}
-            >
-              <PayoutPlaceFields
-                countries={catalogCountries}
-                country={destinationCountry}
-                city={destinationCity}
-                cities={destinationCityNames}
-                citiesReady={destinationCityCatalog.ready}
-                onCountry={chooseCountry}
-                onCity={chooseCity}
-              />
-              {!receiver ? (
-                <>
-                  <label>
-                    Mobile number
-                    {receiverPhone ? (
-                      <span className="send-phone">
-                        <input className="send-calling-code" value={`+${receiverPhone.callingCode}`} readOnly tabIndex={-1} aria-label="Calling code" />
-                        <input
-                          value={maskNationalDigits(receiverDigits, receiverPhone.groups)}
-                          placeholder={digitPlaceholder(receiverPhone.groups)}
-                          inputMode="numeric"
-                          aria-label="Receiver mobile number"
-                          onChange={(event) => {
-                            receiverIntakeId.current = "";
-                            setReceiverDigits(event.target.value.replace(/\D/g, "").slice(0, receiverPhone.digitCount));
-                          }}
-                        />
-                      </span>
-                    ) : (
-                      <input disabled value="" placeholder="Choose the receiver country first" aria-label="Receiver mobile number" />
-                    )}
-                  </label>
-                  <label>
-                    First name
-                    <input value={receiverFirst} onChange={(event) => { receiverIntakeId.current = ""; setReceiverFirst(event.target.value); }} />
-                  </label>
-                  <label>
-                    Middle name
-                    <input value={receiverMiddle} onChange={(event) => { receiverIntakeId.current = ""; setReceiverMiddle(event.target.value); }} />
-                  </label>
-                  <label>
-                    Last name
-                    <input value={receiverLast} onChange={(event) => { receiverIntakeId.current = ""; setReceiverLast(event.target.value); }} />
-                  </label>
-                </>
-              ) : null}
-              <label>
-                Send amount
-                <input
-                  value={draft.amount}
-                  onChange={(event) => {
-                    setChosenGrantId(null);
-                    setEligibility(null);
-                    remember({ ...readCounterTransfer(), amount: event.target.value });
-                  }}
-                  inputMode="decimal"
-                />
-              </label>
-              <p className="send-note">Currency {currencyCode}</p>
-              {minor ? <p className="send-note">Send amount {formatMinorUnits(minor, exponent, currencyCode)}</p> : null}
-              {quoteMatches && deskQuote?.available ? (
-                <p className="send-note">
-                  Amount due {formatMinorUnits(deskQuote.totalMinor, exponent, currencyCode)}
-                  {" · "}Fee {deskQuote.chargedPercent}% ({formatMinorUnits(deskQuote.feeMinor, exponent, currencyCode)})
-                </p>
-              ) : null}
-              {deskQuote?.available && deskQuote.offer ? (
-                <Button type="button" variant="secondary" onClick={() => setChosenGrantId(deskQuote.offer?.grantId ?? null)}>
-                  {deskQuote.offer.label}
-                </Button>
-              ) : null}
-              {deskQuote && deskQuote.available === false ? (
-                <InlineAlert tone="danger">
-                  {deskQuote.explanation}
-                  {deskQuote.explanation.startsWith("No approved default fee") ? (
+                  if (current.decision === "BLOCK_AT_COUNTER") {
+                    return;
+                  }
+                  if (!usable(readCounterTransfer().receiver) && !receiverMiss) {
+                    setAmountError("Find the receiver mobile number. The name form opens when nobody matches.");
+                    return;
+                  }
+                  void (async () => {
+                    const party = await ensureReceiverCustomer();
+                    if (!party) {
+                      return;
+                    }
+                    const result = await apiRequest<{ id: string }>("/transfers", token, {
+                      method: "POST",
+                      headers: { ...headers(), "idempotency-key": idempotencyKey() },
+                      body: JSON.stringify({
+                        senderCustomerId: sender.customerId,
+                        receiverCustomerId: party.customerId,
+                        sourceAmountMinor: Number(minor),
+                        feeMinor: Number(deskQuote.feeMinor),
+                        quoteId: deskQuote.id,
+                        destinationCountry,
+                        destinationCity,
+                      }),
+                    });
+                    if (!result.ok) {
+                      setDeskQuote(null);
+                      setAmountError(
+                        result.error === "quote_expired"
+                          ? "This quote expired. The fee will be calculated again."
+                          : result.error === "fee_changed"
+                            ? "The reviewed fee no longer matches. Wait for the new quote."
+                            : "The transfer was not created. The fee was not assumed to be zero.",
+                      );
+                      return;
+                    }
+                    if (current.decision === "REQUIRE_APPROVAL") {
+                      const reviewed = await apiRequest(`/transfers/${result.data.id}/review`, token, {
+                        method: "POST",
+                        headers: headers(),
+                      });
+                      const committed = await apiRequest(`/transfers/${result.data.id}/commit`, token, {
+                        method: "POST",
+                        headers: { ...headers(), "idempotency-key": idempotencyKey() },
+                      });
+                      const submitted = await apiRequest<{ confirmationRequired?: boolean; notice?: string; decision?: string }>(
+                        `/transfers/${result.data.id}/submission`,
+                        token,
+                        {
+                          method: "POST",
+                          headers: { ...headers(), "idempotency-key": idempotencyKey() },
+                          body: JSON.stringify({ confirmReview: true }),
+                        },
+                      );
+                      if (!reviewed.ok || !committed.ok || !submitted.ok) {
+                        setAmountError("The transfer was not submitted for review.");
+                        return;
+                      }
+                      if (submitted.data.confirmationRequired) {
+                        setEligibility({
+                          decision: "REQUIRE_APPROVAL",
+                          notice: submitted.data.notice ?? current.notice,
+                          amount: minor,
+                        });
+                        return;
+                      }
+                      if (submitted.data.decision === "BLOCK_AT_COUNTER") {
+                        setEligibility({
+                          decision: "BLOCK_AT_COUNTER",
+                          notice: submitted.data.notice ?? "This amount cannot be sent under the applicable rule.",
+                          amount: minor,
+                        });
+                        return;
+                      }
+                    }
+                    router.push(`/desk/transfers/${result.data.id}`);
+                  })();
+                }}
+              >
+                <div className="send-receiver">
+                  <h2>Receiver</h2>
+                  {receiver ? (
+                    <div className="send-row">
+                      <strong>{partyName(receiver)}</strong>
+                      <span>{countryLabel(selectedCountry, countryNames)}</span>
+                      <span>{maskMobile(receiver.mobile)}</span>
+                      <Button
+                        variant="quiet"
+                        onClick={() => {
+                          setSelectedCountry(null);
+                          setReceiverMiss(false);
+                          setExistingError("");
+                          receiverIntakeId.current = "";
+                          remember(applyReceiver(readCounterTransfer(), null));
+                        }}
+                      >
+                        Change
+                      </Button>
+                    </div>
+                  ) : (
                     <>
-                      {" "}
-                      A platform finance user sets the default fee, or a corridor rate for this direction, under Settings → Fees & commissions, then publishes it.
-                      {canSetFees ? <> <Link href="/platform/settings/fees">Open fees.</Link></> : null}
+                      {!receiversLoaded && !receiverListError ? <p className="send-note">Loading receivers.</p> : null}
+                      {receiverListError ? <InlineAlert tone="danger">{receiverListError}</InlineAlert> : null}
+                      {receivers.length > 0 ? (
+                        <>
+                          {showReceiverSearch ? (
+                            <div className="send-search">
+                              <label>
+                                Search receivers
+                                <input
+                                  value={receiverQuery}
+                                  onChange={(event) => setReceiverQuery(event.target.value)}
+                                  onKeyDown={(event) => {
+                                    if (event.key !== "Enter") {
+                                      return;
+                                    }
+                                    event.preventDefault();
+                                    listGeneration.current += 1;
+                                    setReceiversLoaded(false);
+                                    void loadReceivers(sender.customerId, receiverQuery, null, false);
+                                  }}
+                                />
+                              </label>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => {
+                                  listGeneration.current += 1;
+                                  setReceiversLoaded(false);
+                                  void loadReceivers(sender.customerId, receiverQuery, null, false);
+                                }}
+                              >
+                                Search
+                              </Button>
+                            </div>
+                          ) : null}
+                        <fieldset className="send-choice">
+                          <legend>Receivers from transfers you sent</legend>
+                          {receivers.map((item) => (
+                            <label key={item.customerId}>
+                              <input type="radio" name="receiver" checked={false} onChange={() => chooseReceiver(item)} />
+                              <span>{partyName(item)}</span>
+                              <span>{countryLabel(item.residenceCountry, countryNames)}</span>
+                              <span>{maskMobile(item.mobile)}</span>
+                            </label>
+                          ))}
+                        </fieldset>
+                        </>
+                      ) : null}
+                      {receiverCursor ? (
+                        <Button
+                          variant="secondary"
+                          onClick={() => void loadReceivers(sender.customerId, receiverQuery, receiverCursor, true)}
+                        >
+                          More
+                        </Button>
+                      ) : null}
+                      {receivers.length > 0 && !enterNewReceiver ? (
+                        <Button type="button" variant="secondary" onClick={() => setEnterNewReceiver(true)}>
+                          Different receiver
+                        </Button>
+                      ) : null}
+                    </>
+                  )}
+                  <div className="send-place">
+                    <PayoutPlaceFields
+                      countries={catalogCountries}
+                      country={destinationCountry}
+                      city={destinationCity}
+                      cities={destinationCityNames}
+                      citiesReady={destinationCityCatalog.ready}
+                      onCountry={chooseCountry}
+                      onCity={chooseCity}
+                    />
+                    {destinationCountry && !destinationCityCatalog.ready ? <p className="send-note">Loading cities.</p> : null}
+                  </div>
+                  {showReceiverMobile && receiverPhone ? (
+                    <div className="send-find">
+                      <label>
+                        Mobile number
+                        <span className="send-phone">
+                          <input
+                            className="send-calling-code"
+                            value={`+${receiverPhone.callingCode}`}
+                            readOnly
+                            tabIndex={-1}
+                            aria-label="Calling code"
+                          />
+                          <input
+                            value={maskNationalDigits(receiverDigits, receiverPhone.groups)}
+                            placeholder={digitPlaceholder(receiverPhone.groups)}
+                            inputMode="numeric"
+                            aria-label="Receiver mobile number"
+                            onChange={(event) => {
+                              receiverIntakeId.current = "";
+                              setReceiverMiss(false);
+                              setExistingError("");
+                              setReceiverDigits(event.target.value.replace(/\D/g, "").slice(0, receiverPhone.digitCount));
+                            }}
+                          />
+                        </span>
+                      </label>
+                      <Button type="button" variant="secondary" onClick={() => void findReceiverByMobile()}>
+                        Find
+                      </Button>
+                    </div>
+                  ) : null}
+                  {existingError ? <p className="send-note">{existingError}</p> : null}
+                  {receiverMiss && !receiver ? (
+                    <>
+                      <p className="send-note">No match. Enter the receiver here and send. Registration happens with this transfer.</p>
+                      <div className="send-names">
+                        <label>
+                          First name
+                          <input value={receiverFirst} onChange={(event) => { receiverIntakeId.current = ""; setReceiverFirst(event.target.value); }} />
+                        </label>
+                        <label>
+                          Last name
+                          <input value={receiverLast} onChange={(event) => { receiverIntakeId.current = ""; setReceiverLast(event.target.value); }} />
+                        </label>
+                        <label>
+                          Middle name
+                          <input value={receiverMiddle} onChange={(event) => { receiverIntakeId.current = ""; setReceiverMiddle(event.target.value); }} />
+                        </label>
+                      </div>
                     </>
                   ) : null}
-                </InlineAlert>
-              ) : null}
+                </div>
+                <div className="send-transfer">
+                  <h2>Transfer</h2>
+                  <label>
+                    Send amount
+                    <input
+                      value={draft.amount}
+                      onChange={(event) => {
+                        setChosenGrantId(null);
+                        setEligibility(null);
+                        remember({ ...readCounterTransfer(), amount: event.target.value });
+                      }}
+                      inputMode="decimal"
+                    />
+                  </label>
+                  {currencyCode ? <p className="send-note">Currency {currencyCode}</p> : null}
+                  {minor !== null && exponent !== null && currencyCode ? (
+                    <p className="send-note">Send amount {formatMinorUnits(minor, exponent, currencyCode)}</p>
+                  ) : null}
+                  {quoteMatches && deskQuote?.available && exponent !== null && currencyCode ? (
+                    <p className="send-note">
+                      Amount due {formatMinorUnits(deskQuote.totalMinor, exponent, currencyCode)}
+                      {" · "}Fee {deskQuote.chargedPercent}% ({formatMinorUnits(deskQuote.feeMinor, exponent, currencyCode)})
+                    </p>
+                  ) : null}
+                  {deskQuote?.available && deskQuote.offer ? (
+                    <Button type="button" variant="secondary" onClick={() => setChosenGrantId(deskQuote.offer?.grantId ?? null)}>
+                      {deskQuote.offer.label}
+                    </Button>
+                  ) : null}
+                  {deskQuote && deskQuote.available === false ? (
+                    <InlineAlert tone="danger">
+                      {deskQuote.explanation}
+                      {deskQuote.explanation.startsWith("No approved default fee") ? (
+                        <>
+                          {" "}
+                          A platform finance user sets the default fee, or a corridor rate for this direction, under Settings → Fees & commissions, then publishes it.
+                          {canSetFees ? <> <Link href="/platform/settings/fees">Open fees.</Link></> : null}
+                        </>
+                      ) : null}
+                    </InlineAlert>
+                  ) : null}
+                  <label>
+                    Purpose of transfer
+                    <select
+                      value={draft.purposeCode}
+                      onChange={(event) =>
+                        remember({ ...readCounterTransfer(), purposeCode: event.target.value, explanation: "" })
+                      }
+                    >
+                      <option value="">Choose a purpose</option>
+                      {purposes.map((purpose) => (
+                        <option key={purpose.code} value={purpose.code}>
+                          {purpose.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {selectedPurpose?.explanationRequired ? (
+                    <label>
+                      Explanation
+                      <input
+                        value={draft.explanation}
+                        onChange={(event) => remember({ ...readCounterTransfer(), explanation: event.target.value })}
+                      />
+                    </label>
+                  ) : null}
+                  {purposeError ? <InlineAlert tone="danger">{purposeError}</InlineAlert> : null}
+                  {amountError ? <InlineAlert tone="danger">{amountError}</InlineAlert> : null}
+                  {eligibility && eligibility.amount === minor ? <p className="send-note">{eligibility.notice}</p> : null}
+                  <div className="send-actions">
+                    {reviewAllowed && eligibility?.decision === "BLOCK_AT_COUNTER" && eligibility.amount === minor ? (
+                      <Button type="button" variant="secondary" onClick={() => setEligibility(null)}>
+                        Edit amount
+                      </Button>
+                    ) : null}
+                    {reviewAllowed && !(eligibility?.decision === "BLOCK_AT_COUNTER" && eligibility.amount === minor) ? (
+                      <Button type="submit" disabled={!quoteMatches}>
+                        {!eligibility || eligibility.amount !== minor || (!receiver && !receiverMiss)
+                          ? "Check amount"
+                          : !receiver
+                            ? "Register and send"
+                            : eligibility.decision === "REQUIRE_APPROVAL"
+                              ? "Submit for review"
+                              : "Review transfer"}
+                      </Button>
+                    ) : null}
+                    {reviewAllowed && eligibility?.decision === "REQUIRE_APPROVAL" && eligibility.amount === minor ? (
+                      <Button type="button" variant="secondary" onClick={() => setEligibility(null)}>
+                        Edit amount
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+            </form>
+          </>
+        ) : (
+          <>
+            <form className="send-search" onSubmit={(event) => void findSender(event)}>
               <label>
-                Purpose of transfer
-                <select
-                  value={draft.purposeCode}
-                  onChange={(event) =>
-                    remember({ ...readCounterTransfer(), purposeCode: event.target.value, explanation: "" })
-                  }
-                >
-                  <option value="">Choose a purpose</option>
-                  {purposes.map((purpose) => (
-                    <option key={purpose.code} value={purpose.code}>
-                      {purpose.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {selectedPurpose?.explanationRequired ? (
-                <label>
-                  Explanation
+                Mobile number
+                <span className="send-phone">
                   <input
-                    value={draft.explanation}
-                    onChange={(event) => remember({ ...readCounterTransfer(), explanation: event.target.value })}
+                    className="send-calling-code"
+                    value={senderEntry ? `+${senderEntry.callingCode}` : ""}
+                    readOnly
+                    tabIndex={-1}
+                    aria-label="Calling code"
                   />
-                </label>
-              ) : null}
-              {purposeError ? <InlineAlert tone="danger">{purposeError}</InlineAlert> : null}
-              {amountError ? <InlineAlert tone="danger">{amountError}</InlineAlert> : null}
-              {eligibility && eligibility.amount === minor ? <p className="send-note">{eligibility.notice}</p> : null}
-              {reviewAllowed && eligibility?.decision === "BLOCK_AT_COUNTER" && eligibility.amount === minor ? (
-                <Button type="button" variant="secondary" onClick={() => setEligibility(null)}>
-                  Edit amount
-                </Button>
-              ) : null}
-              {reviewAllowed && !(eligibility?.decision === "BLOCK_AT_COUNTER" && eligibility.amount === minor) ? (
-                <Button type="submit" disabled={!quoteMatches}>
-                  {!eligibility || eligibility.amount !== minor
-                    ? "Check amount"
-                    : !receiver
-                      ? "Register and send"
-                      : eligibility.decision === "REQUIRE_APPROVAL"
-                        ? "Submit for review"
-                        : "Review transfer"}
-                </Button>
-              ) : null}
-              {reviewAllowed && eligibility?.decision === "REQUIRE_APPROVAL" && eligibility.amount === minor ? (
-                <Button type="button" variant="secondary" onClick={() => setEligibility(null)}>
-                  Edit amount
-                </Button>
+                  <input
+                    value={senderEntry ? maskNationalDigits(senderDigits, senderEntry.groups) : ""}
+                    placeholder={senderEntry ? digitPlaceholder(senderEntry.groups) : "Country is not set"}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    disabled={!senderEntry}
+                    aria-label="Mobile number"
+                    onChange={(event) => {
+                      const digits = event.target.value.replace(/\D/g, "").slice(0, senderEntry?.digitCount ?? 0);
+                      setSenderDigits(digits);
+                      setSenderMiss(false);
+                      setLookupError("");
+                    }}
+                  />
+                </span>
+              </label>
+              <Button type="submit">Find sender</Button>
+              <p className="send-note">Search uses the mobile number only. A match is the current number holder. It is not proof of identity.</p>
+              {lookupError ? <InlineAlert tone="danger">{lookupError}</InlineAlert> : null}
+              {senderMiss && missedSender ? (
+                <>
+                  <InlineAlert tone="info">Sender not found.</InlineAlert>
+                  <ButtonLink
+                    href={`/desk/intake?slot=sender&mobile=${encodeURIComponent(missedSender.e164)}&digits=${encodeURIComponent(missedSender.digits)}&calling=${encodeURIComponent(missedSender.callingCode)}`}
+                    variant="secondary"
+                    onClick={() => register("sender")}
+                  >
+                    Sender not found
+                  </ButtonLink>
+                </>
               ) : null}
             </form>
-          ) : null}
-        </div>
-      ) : (
-        <p className="send-note">Find the sender to enter the receiver and the amount on this screen.</p>
-      )}
-      </div>
-      </div>
+            <p className="send-note">Find the sender to enter the receiver and the amount on this screen.</p>
+          </>
+        )
       ) : (
         <p className="send-note">
           {capacity
