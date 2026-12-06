@@ -3587,6 +3587,31 @@ main.workspace-main:has(.day-report) {
   text-decoration: line-through;
 }
 
+.day-report tr.is-unbalanced {
+  background: var(--color-danger-surface);
+}
+
+.journal-detail {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.journal-detail h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.journal-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: baseline;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
 .receipt-slip {
   margin: 0 0 var(--space-2);
 }

@@ -113,6 +113,16 @@ export type {
   TransferDayReportRepository,
   TransferDayReportResult,
 } from "./transfer-day-report";
+export { assembleJournal, createTransferJournal, journalDayTotals } from "./transfer-journal";
+export type {
+  JournalDayTotals,
+  JournalEntryView,
+  JournalLineView,
+  JournalSourceLine,
+  TransferJournalReport,
+  TransferJournalRepository,
+  TransferJournalResult,
+} from "./transfer-journal";
 export type { Capacity, DashboardBody, DashboardRead, DashboardRepository, DashboardResult } from "./dashboard";
 export { createFeeSchedule } from "./fee-schedule";
 export type { FeeCatalog, FeeResult, FeeScheduleRepository } from "./fee-schedule";

@@ -22,6 +22,7 @@ const operatorLinks = [
   ["Desk", "/desk"],
   ["New transfer", "/desk/transfers/new"],
   ["Today's transfers", "/desk/transfers/report"],
+  ["Journal", "/desk/transfers/journal"],
   ["Register sender", "/desk/intake"],
   ["Payout", "/desk/payout"],
   ["Serve a customer", "/desk/customers"],

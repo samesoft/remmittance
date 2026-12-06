@@ -49,6 +49,9 @@ test("a role sees a menu only when that route is assigned", () => {
   assert.equal(menuAllows("/desk/transfers/new", ["/desk/transfers/new"]), true);
   assert.equal(menuAllows("/desk/transfers/report", ["/desk/transfers/report"]), true);
   assert.equal(menuAllows("/desk/transfers/report", ["/desk"]), false);
+  assert.equal(menuAllows("/desk/transfers/journal", ["/desk/transfers/journal"]), true);
+  assert.equal(menuAllows("/desk/transfers/journal", ["/desk/transfers/report"]), false);
+  assert.equal(menuAllows("/desk/transfers/journal", ["/desk"]), false);
   assert.equal(menuAllows("/desk/funding", ["/desk"]), false);
   assert.equal(menuAllows("/platform/main-agents/new", ["/platform/main-agents"]), true);
   assert.equal(menuAllows("/platform/role-menus", []), true);
@@ -70,6 +73,7 @@ test("an operator workspace does not list platform tasks", () => {
   assert.equal(hrefs.includes("/platform/main-agents"), false);
   assert.equal(hrefs.includes("/platform/company"), false);
   assert.equal(hrefs.includes("/desk/transfers/report"), true);
+  assert.equal(hrefs.includes("/desk/transfers/journal"), true);
 });
 
 test("the saved membership chooses which main-agent workspace is active", () => {

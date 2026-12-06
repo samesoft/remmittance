@@ -6,7 +6,7 @@ import { apiRequest } from "../../../lib/api";
 import { formatMinorUnits } from "../../../lib/money";
 import { useSession } from "../../../lib/session";
 import { readMembershipId, subscribeMembership } from "../../../lib/workspace";
-import { Button, DataTable, EmptyState, InlineAlert, PageHeader } from "../../../ui/components";
+import { Button, ButtonLink, DataTable, EmptyState, InlineAlert, PageHeader } from "../../../ui/components";
 import { ListPage } from "../../../ui/patterns";
 
 type ReportRow = {
@@ -151,6 +151,9 @@ export default function TransferDayReportPage() {
           }
           action={
             <span className="print-hide">
+              <ButtonLink href="/desk/transfers/journal" variant="secondary">
+                Journal
+              </ButtonLink>
               <Button variant="secondary" onClick={() => window.print()} disabled={!report?.timezoneConfigured}>
                 Print
               </Button>

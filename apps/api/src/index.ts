@@ -55,6 +55,7 @@ const app = buildApp({
   fees: database.fees,
   transferPricing: database.transferPricing,
   transferDayReport: database.transferDayReport,
+  transferJournal: database.transferJournal,
   compliance: database.compliance,
   agentLegal: database.agentLegal,
   agentSetup: database.agentSetup,

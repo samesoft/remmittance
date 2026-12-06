@@ -12,6 +12,7 @@ export function DeskFrame({ children }: { children: ReactNode }) {
     pathname === "/desk" ||
     pathname === "/desk/transfers/new" ||
     pathname === "/desk/transfers/report" ||
+    pathname === "/desk/transfers/journal" ||
     pathname === "/desk/controls" ||
     pathname === "/desk/funding" ||
     pathname.startsWith("/desk/funding/") ||
