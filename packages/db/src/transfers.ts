@@ -86,6 +86,9 @@ async function call<T>(run: () => Promise<T | undefined>): Promise<FinanceResult
     if (text.includes("issuer_not_approved")) {
       return { status: "conflict", reason: "issuer_not_approved" };
     }
+    if (text.includes("invalid purpose")) {
+      return { status: "invalid", reason: "invalid_purpose" };
+    }
     const mapped = mapFinanceError(error);
     if (mapped) {
       return mapped;

@@ -37,6 +37,15 @@ function failureMessage(error: string, step: "reserve" | "send" | "cancel" | "di
   if (error === "inactive") {
     return "This agent or branch is not active.";
   }
+  if (error === "invalid_purpose" || error === "invalid purpose") {
+    return "Choose a purpose of transfer. This draft has none, so it cannot be sent.";
+  }
+  if (error === "invalid_request" || error === "invalid") {
+    return "This transfer could not be completed. Check the amount, the purpose, and the receiver, then try again.";
+  }
+  if (error === "explanation_required") {
+    return "Other needs an explanation.";
+  }
   if (error === "conflict" && step === "reserve") {
     return "The amount due is more than the credit left for this branch.";
   }

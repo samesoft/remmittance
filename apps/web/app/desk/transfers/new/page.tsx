@@ -834,6 +834,10 @@ export default function NewTransferPage() {
                     setAmountError("Enter the send amount in the currency's decimal places.");
                     return;
                   }
+                  if (!draft.purposeCode) {
+                    setAmountError("Choose a purpose of transfer.");
+                    return;
+                  }
                   if (selectedPurpose?.explanationRequired && draft.explanation.trim().length === 0) {
                     setAmountError("Other needs an explanation.");
                     return;
@@ -846,7 +850,7 @@ export default function NewTransferPage() {
                     );
                     return;
                   }
-                  const current = eligibility?.amount === minor ? eligibility : null;
+                  let current = eligibility?.amount === minor ? eligibility : null;
                   if (!current) {
                     const preview = await apiRequest<{ decision: string; notice: string }>(
                       "/transfers/sender-limit-preview",
@@ -861,8 +865,8 @@ export default function NewTransferPage() {
                       setAmountError("The sending limit could not be checked.");
                       return;
                     }
-                    setEligibility({ decision: preview.data.decision, notice: preview.data.notice, amount: minor });
-                    return;
+                    current = { decision: preview.data.decision, notice: preview.data.notice, amount: minor };
+                    setEligibility(current);
                   }
                   if (current.decision === "BLOCK_AT_COUNTER") {
                     return;
@@ -898,6 +902,19 @@ export default function NewTransferPage() {
                             ? "The reviewed fee no longer matches. Wait for the new quote."
                             : "The transfer was not created. The fee was not assumed to be zero.",
                       );
+                      return;
+                    }
+                    const purpose = await apiRequest(`/transfers/${result.data.id}/purpose`, token, {
+                      method: "POST",
+                      headers: headers(),
+                      body: JSON.stringify({
+                        code: draft.purposeCode,
+                        explanation: draft.explanation.trim() || null,
+                      }),
+                    });
+                    if (!purpose.ok) {
+                      await cancelTransfer(token, result.data.id);
+                      setAmountError(purpose.error === "explanation_required" ? "Other needs an explanation." : "Choose a purpose of transfer.");
                       return;
                     }
                     const amountText = exponent !== null && currencyCode ? formatMinorUnits(minor, exponent, currencyCode) : minor;
@@ -1138,13 +1155,7 @@ export default function NewTransferPage() {
                     ) : null}
                     {reviewAllowed && !(eligibility?.decision === "BLOCK_AT_COUNTER" && eligibility.amount === minor) ? (
                       <Button type="submit" disabled={!quoteMatches}>
-                        {!eligibility || eligibility.amount !== minor || (!receiver && !receiverMiss)
-                          ? "Check amount"
-                          : !receiver
-                            ? "Register and send"
-                            : eligibility.decision === "REQUIRE_APPROVAL"
-                              ? "Submit for review"
-                              : "Review transfer"}
+                        Submit
                       </Button>
                     ) : null}
                     {reviewAllowed && eligibility?.decision === "REQUIRE_APPROVAL" && eligibility.amount === minor ? (
