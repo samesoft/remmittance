@@ -32,6 +32,8 @@ import { PrismaClient } from "./generated/prisma/client";
 import { checkDatabase, type DatabaseProbe } from "./check-database";
 
 const connectionTimeoutMillis = 5_000;
+const idleTimeoutMillis = 10 * 60 * 1000;
+const warmIntervalMillis = 60_000;
 const runtimeRoleStatement = "SET ROLE app_runtime";
 
 export type Database = {
@@ -79,6 +81,9 @@ type ConnectCallback = (
 
 function restrictPoolToRuntimeRole(pool: Pool): void {
   const connect = pool.connect.bind(pool) as Pool["connect"];
+  // SET ROLE survives for the life of the session. Repeating it on every checkout
+  // was an extra round trip to Supabase before every query, including a refresh.
+  const roleReady = new WeakSet<PoolClient>();
 
   pool.connect = ((callback?: ConnectCallback) => {
     if (callback) {
@@ -87,12 +92,17 @@ function restrictPoolToRuntimeRole(pool: Pool): void {
           callback(error, client, done);
           return;
         }
+        if (roleReady.has(client)) {
+          callback(undefined, client, done);
+          return;
+        }
         client.query(runtimeRoleStatement, (setRoleError: Error) => {
           if (setRoleError) {
             done(setRoleError);
             callback(setRoleError, undefined, done);
             return;
           }
+          roleReady.add(client);
           callback(undefined, client, done);
         });
       });
@@ -100,12 +110,16 @@ function restrictPoolToRuntimeRole(pool: Pool): void {
     }
 
     return connect().then(async (client) => {
+      if (roleReady.has(client)) {
+        return client;
+      }
       try {
         await client.query(runtimeRoleStatement);
       } catch (error) {
         client.release(error instanceof Error ? error : new Error("SET ROLE failed"));
         throw error;
       }
+      roleReady.add(client);
       return client;
     });
   }) as Pool["connect"];
@@ -129,7 +143,8 @@ export function createDatabase(
     connectionTimeoutMillis,
     max: 5,
     keepAlive: true,
-    idleTimeoutMillis: 30_000,
+    keepAliveInitialDelayMillis: 10_000,
+    idleTimeoutMillis,
   });
 
   pool.on("error", () => {
@@ -139,6 +154,15 @@ export function createDatabase(
   if (options.restrictToRuntimeRole) {
     restrictPoolToRuntimeRole(pool);
   }
+
+  // Supabase closes a direct session that sits idle. A quiet SELECT keeps one
+  // connection open so the next page refresh does not pay a new TLS handshake.
+  const warm = () => {
+    void pool.query("SELECT 1").catch(() => undefined);
+  };
+  warm();
+  const warmer = setInterval(warm, warmIntervalMillis);
+  warmer.unref();
 
   const prisma = new PrismaClient({
     adapter: new PrismaPg(pool, { disposeExternalPool: false }),
@@ -177,6 +201,7 @@ export function createDatabase(
       return checkDatabase(prisma as unknown as DatabaseProbe);
     },
     async disconnect(): Promise<void> {
+      clearInterval(warmer);
       await prisma.$disconnect();
       await pool.end();
     },

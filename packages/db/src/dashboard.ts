@@ -276,6 +276,9 @@ export function operatorSpendable(input: {
 export function createDashboard(prisma: PrismaClient): DashboardRepository {
   return {
     async read(input) {
+      if (input.report === "operator") {
+        return readOperatorReport(prisma, input);
+      }
       const scope = await loadScope(prisma, input.appUserId, input.membershipId);
       if (!scope) {
         return { status: "forbidden" };
@@ -289,7 +292,7 @@ export function createDashboard(prisma: PrismaClient): DashboardRepository {
           prisma,
           scope.main_agent_id,
           input.report === "main_agent" ? null : scope.sub_agent_id,
-          input.report === "operator" ? input.membershipId : null,
+          null,
         ),
         readAsOf(prisma),
         scope.compliance_timezone ? readWindow(prisma, scope.compliance_timezone) : Promise.resolve(null),
@@ -311,28 +314,10 @@ export function createDashboard(prisma: PrismaClient): DashboardRepository {
             currency,
             window,
             input.report === "main_agent" ? null : scope.sub_agent_id,
-            input.report === "operator" ? input.membershipId : null,
+            null,
           )
         : Promise.resolve(new Map<string, Totals>());
       const exponentPromise = readExponent(prisma, currency);
-      if (input.report === "operator") {
-        const [exponent, summaryTotals, pendingReviewCount, openDraftId] = await Promise.all([
-          exponentPromise,
-          summaryPromise,
-          countPendingReviews(prisma, input.membershipId, currency),
-          readOpenDraft(prisma, scope.main_agent_id, input.appUserId),
-        ]);
-        return {
-          status: "ok",
-          value: {
-            ...reportBase(input.membershipId, scope, snapshot, main, input.report, configured, currency, exponent, asOf, window, summaryTotals),
-            permission: "dashboard.operator_report",
-            subAgentId: scope.sub_agent_id,
-            pendingReviewCount,
-            openDraftId,
-          },
-        };
-      }
       if (input.report === "branch_team") {
         const [exponent, summaryTotals, page] = await Promise.all([
           exponentPromise,
@@ -537,6 +522,296 @@ function reportingFrom(
   };
 }
 
+async function readOperatorReport(prisma: PrismaClient, input: DashboardRead): Promise<DashboardResult> {
+  const bundle = await loadOperatorBundle(prisma, input.appUserId, input.membershipId);
+  if (!bundle) {
+    return { status: "forbidden" };
+  }
+  const scope = bundle.scope;
+  const allowed = dashboardPermission(scope.role);
+  if (!allowed || allowed.report !== "operator" || scope.membership_deactivated || scope.user_disabled || scope.main_deactivated) {
+    return { status: "forbidden" };
+  }
+  if (!bundle.snapshot.currencyCode) {
+    return { status: "invalid" };
+  }
+  const currency = bundle.snapshot.currencyCode.trim();
+  const configured = bundle.window !== null;
+  const main = mainSpendable({
+    status: scope.main_status,
+    deactivated: scope.main_deactivated !== null,
+    mainAvailableMinor: big(bundle.snapshot.mainAvailableMinor),
+  });
+  return {
+    status: "ok",
+    value: {
+      ...reportBase(
+        input.membershipId,
+        scope,
+        bundle.snapshot,
+        main,
+        "operator",
+        configured,
+        currency,
+        bundle.exponent,
+        bundle.asOf,
+        bundle.window,
+        bundle.summaryTotals,
+      ),
+      permission: "dashboard.operator_report",
+      subAgentId: scope.sub_agent_id,
+      pendingReviewCount: bundle.pendingReviewCount,
+      openDraftId: bundle.openDraftId,
+    },
+  };
+}
+
+type OperatorBundle = {
+  scope: ScopeRow;
+  snapshot: SnapshotRow;
+  asOf: Date;
+  window: Window | null;
+  exponent: number | null;
+  summaryTotals: Map<string, Totals>;
+  pendingReviewCount: number;
+  openDraftId: string | null;
+};
+
+type OperatorBundleRow = {
+  role: string;
+  main_agent_id: string;
+  sub_agent_id: string;
+  membership_deactivated: Date | null;
+  user_disabled: Date | null;
+  main_status: OrganizationStatus;
+  main_deactivated: Date | null;
+  compliance_timezone: string | null;
+  branch_status: OrganizationStatus;
+  branch_deactivated: Date | null;
+  snapshot: SnapshotRow | string | null;
+  as_of: Date;
+  tz_ok: boolean;
+  today_start: Date | null;
+  today_end: Date | null;
+  month_start: Date | null;
+  month_end: Date | null;
+  exponent: number | string | null;
+  pending_count: string | null;
+  open_draft_id: string | null;
+  kind: string | null;
+  today_count: string | null;
+  today_principal: string | null;
+  month_count: string | null;
+  month_principal: string | null;
+};
+
+async function loadOperatorBundle(
+  prisma: PrismaClient,
+  appUserId: string,
+  membershipId: string,
+): Promise<OperatorBundle | null> {
+  // One round trip. The previous operator dashboard waited on scope, then the
+  // funding snapshot, then the counts, and each of those waited on Supabase.
+  const rows = await prisma.$queryRaw<OperatorBundleRow[]>`
+    WITH scope AS (
+      SELECT m.role::text AS role,
+             m.main_agent_id,
+             m.sub_agent_id,
+             m.deactivated_at AS membership_deactivated,
+             u.disabled_at AS user_disabled,
+             ma.status::text AS main_status,
+             ma.deactivated_at AS main_deactivated,
+             ma.compliance_timezone,
+             sa.status::text AS branch_status,
+             sa.deactivated_at AS branch_deactivated,
+             (
+               m.role::text = 'OPERATOR'
+               AND m.deactivated_at IS NULL
+               AND u.disabled_at IS NULL
+               AND ma.deactivated_at IS NULL
+             ) AS open_report
+      FROM app.memberships m
+      JOIN app.app_users u ON u.id = m.app_user_id
+      JOIN app.main_agents ma ON ma.id = m.main_agent_id
+      JOIN app.sub_agents sa ON sa.id = m.sub_agent_id AND sa.main_agent_id = m.main_agent_id
+      WHERE m.id = ${membershipId}::uuid
+        AND m.app_user_id = ${appUserId}::uuid
+    ),
+    timed AS (
+      SELECT clock_timestamp() AS as_of,
+             s.compliance_timezone AS tz,
+             s.compliance_timezone IS NOT NULL
+               AND EXISTS (
+                 SELECT 1 FROM pg_timezone_names n WHERE n.name = s.compliance_timezone
+               ) AS tz_ok
+      FROM scope s
+    ),
+    bounds AS (
+      SELECT t.as_of,
+             t.tz_ok,
+             CASE WHEN t.tz_ok THEN (date_trunc('day', timezone(t.tz, t.as_of)) AT TIME ZONE t.tz) END AS today_start,
+             CASE WHEN t.tz_ok THEN ((date_trunc('day', timezone(t.tz, t.as_of)) + interval '1 day') AT TIME ZONE t.tz) END AS today_end,
+             CASE WHEN t.tz_ok THEN (date_trunc('month', timezone(t.tz, t.as_of)) AT TIME ZONE t.tz) END AS month_start,
+             CASE WHEN t.tz_ok THEN ((date_trunc('month', timezone(t.tz, t.as_of)) + interval '1 month') AT TIME ZONE t.tz) END AS month_end
+      FROM timed t
+    ),
+    snap AS (
+      SELECT CASE
+               WHEN s.open_report THEN app.finance_snapshot(s.main_agent_id, s.sub_agent_id, ${membershipId}::uuid)
+               ELSE NULL
+             END AS result
+      FROM scope s
+    )
+    SELECT s.role,
+           s.main_agent_id::text AS main_agent_id,
+           s.sub_agent_id::text AS sub_agent_id,
+           s.membership_deactivated,
+           s.user_disabled,
+           s.main_status,
+           s.main_deactivated,
+           s.compliance_timezone,
+           s.branch_status,
+           s.branch_deactivated,
+           snap.result AS snapshot,
+           b.as_of,
+           b.tz_ok,
+           b.today_start,
+           b.today_end,
+           b.month_start,
+           b.month_end,
+           CASE
+             WHEN snap.result IS NULL THEN NULL
+             ELSE (
+               SELECT c.minor_unit_exponent
+               FROM app.currencies c
+               WHERE c.code = btrim(snap.result->>'currencyCode')
+             )
+           END AS exponent,
+           CASE
+             WHEN snap.result IS NULL THEN NULL
+             ELSE (
+               SELECT COUNT(*)::text
+               FROM app.remittances r
+               JOIN app.remittance_agent_participations p
+                 ON p.remittance_id = r.id
+                AND p.main_agent_id = r.main_agent_id
+                AND p.side = 'SEND'
+                AND p.membership_id = ${membershipId}::uuid
+               WHERE r.status = 'PENDING_COMPLIANCE'
+                 AND btrim(r.currency_code) = btrim(snap.result->>'currencyCode')
+             )
+           END AS pending_count,
+           CASE
+             WHEN NOT s.open_report THEN NULL
+             ELSE (
+               SELECT r.id::text
+               FROM app.remittances r
+               WHERE r.main_agent_id = s.main_agent_id
+                 AND r.actor_user_id = ${appUserId}::uuid
+                 AND r.status = 'DRAFT'
+               ORDER BY r.updated_at DESC
+               LIMIT 1
+             )
+           END AS open_draft_id,
+           g.kind,
+           g.today_count,
+           g.today_principal,
+           g.month_count,
+           g.month_principal
+    FROM scope s
+    CROSS JOIN bounds b
+    CROSS JOIN snap
+    LEFT JOIN LATERAL (
+      SELECT f.kind::text AS kind,
+             COUNT(*) FILTER (WHERE e.recorded_at >= b.today_start AND e.recorded_at < b.today_end)::text AS today_count,
+             COALESCE(SUM(f.principal_minor) FILTER (WHERE e.recorded_at >= b.today_start AND e.recorded_at < b.today_end), 0)::bigint::text AS today_principal,
+             COUNT(*)::text AS month_count,
+             COALESCE(SUM(f.principal_minor), 0)::bigint::text AS month_principal
+      FROM app.completed_send_facts f
+      JOIN app.audit_events e ON e.id = f.audit_event_id
+      WHERE snap.result IS NOT NULL
+        AND b.tz_ok
+        AND f.main_agent_id = s.main_agent_id
+        AND btrim(f.currency_code) = btrim(snap.result->>'currencyCode')
+        AND e.recorded_at >= b.month_start
+        AND e.recorded_at < b.month_end
+        AND f.sub_agent_id = s.sub_agent_id
+        AND f.membership_id = ${membershipId}::uuid
+      GROUP BY f.kind
+    ) g ON true
+  `;
+  const row = rows[0];
+  if (!row) {
+    return null;
+  }
+  const window = row.tz_ok && row.today_start && row.today_end && row.month_start && row.month_end
+    ? {
+        asOf: row.as_of,
+        todayStart: row.today_start,
+        todayEnd: row.today_end,
+        monthStart: row.month_start,
+        monthEnd: row.month_end,
+      }
+    : null;
+  return {
+    scope: {
+      role: row.role,
+      main_agent_id: row.main_agent_id,
+      sub_agent_id: row.sub_agent_id,
+      membership_deactivated: row.membership_deactivated,
+      user_disabled: row.user_disabled,
+      main_status: row.main_status,
+      main_deactivated: row.main_deactivated,
+      compliance_timezone: row.compliance_timezone,
+      branch_status: row.branch_status,
+      branch_deactivated: row.branch_deactivated,
+    },
+    snapshot: snapshotFrom(row.snapshot),
+    asOf: row.as_of,
+    window,
+    exponent: exponentFrom(row.exponent),
+    summaryTotals: totalsByKind(
+      rows.flatMap((item) => {
+        if (!item.kind || item.today_count == null || item.today_principal == null || item.month_count == null || item.month_principal == null) {
+          return [];
+        }
+        return [{
+          kind: item.kind,
+          today_count: item.today_count,
+          today_principal: item.today_principal,
+          month_count: item.month_count,
+          month_principal: item.month_principal,
+        }];
+      }),
+    ),
+    pendingReviewCount: Number(row.pending_count ?? "0"),
+    openDraftId: row.open_draft_id,
+  };
+}
+
+function snapshotFrom(value: OperatorBundleRow["snapshot"]): SnapshotRow {
+  if (value == null) {
+    return {};
+  }
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value) as SnapshotRow;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return value;
+}
+
+function exponentFrom(value: number | string | null): number | null {
+  if (value == null || value === "") {
+    return null;
+  }
+  const exponent = Number(value);
+  return Number.isInteger(exponent) && exponent >= 0 && exponent <= 6 ? exponent : null;
+}
+
 async function loadScope(prisma: PrismaClient, appUserId: string, membershipId: string): Promise<ScopeRow | null> {
   const rows = await prisma.$queryRaw<ScopeRow[]>`
     SELECT m.role::text AS role,
@@ -599,34 +874,6 @@ async function countPendingCompliance(prisma: PrismaClient, mainAgentId: string,
       AND btrim(currency_code) = ${currency}
   `;
   return Number(rows[0]?.count ?? "0");
-}
-
-async function countPendingReviews(prisma: PrismaClient, membershipId: string, currency: string): Promise<number> {
-  const rows = await prisma.$queryRaw<Array<{ count: string }>>`
-    SELECT COUNT(*)::text AS count
-    FROM app.remittances r
-    JOIN app.remittance_agent_participations p
-      ON p.remittance_id = r.id
-     AND p.main_agent_id = r.main_agent_id
-     AND p.side = 'SEND'
-     AND p.membership_id = ${membershipId}::uuid
-    WHERE r.status = 'PENDING_COMPLIANCE'
-      AND btrim(r.currency_code) = ${currency}
-  `;
-  return Number(rows[0]?.count ?? "0");
-}
-
-async function readOpenDraft(prisma: PrismaClient, mainAgentId: string, appUserId: string): Promise<string | null> {
-  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT r.id::text AS id
-    FROM app.remittances r
-    WHERE r.main_agent_id = ${mainAgentId}::uuid
-      AND r.actor_user_id = ${appUserId}::uuid
-      AND r.status = 'DRAFT'
-    ORDER BY r.updated_at DESC
-    LIMIT 1
-  `;
-  return rows[0]?.id ?? null;
 }
 
 async function readAsOf(prisma: PrismaClient): Promise<Date> {
