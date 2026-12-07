@@ -11,6 +11,7 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/platform/company", label: "Company" },
     { href: "/platform/users", label: "Users" },
     { href: "/platform/role-menus", label: "Role menus" },
+    { href: "/platform/journal", label: "Journal" },
     { href: "/platform/main-agents", label: "Main agents" },
     { href: "/platform/customers", label: "Customer report" },
     { href: "/platform/settings/customer-forms", label: "Customer forms" },
@@ -41,7 +42,6 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/desk", label: "Desk" },
     { href: "/desk/transfers/new", label: "New transfer" },
     { href: "/desk/transfers/report", label: "Today's transfers" },
-    { href: "/desk/transfers/journal", label: "Journal" },
     { href: "/desk/intake", label: "Customer intake" },
     { href: "/desk/payout", label: "Payout" },
     { href: "/desk/customers", label: "Serve a customer" },
@@ -54,6 +54,7 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
   ],
   funding: [
     { href: "/desk/funding", label: "Funding" },
+    { href: "/platform/journal", label: "Journal" },
     { href: "/platform/settings/fees", label: "Fees & commissions" },
     { href: "/desk/reconciliation", label: "Reconciliation" },
     { href: "/desk/controls", label: "Financial controls" },
@@ -64,6 +65,7 @@ export const menuCatalog: NavTask[] = [
   { href: "/platform/company", label: "Company" },
   { href: "/platform/users", label: "Platform users" },
   { href: "/platform/role-menus", label: "Role menus" },
+  { href: "/platform/journal", label: "Journal" },
   { href: "/platform/main-agents", label: "Main agents" },
   { href: "/platform/customers", label: "Customer report" },
   { href: "/platform/settings/customer-forms", label: "Customer forms" },
@@ -85,7 +87,6 @@ export const menuCatalog: NavTask[] = [
   { href: "/desk", label: "Desk" },
   { href: "/desk/transfers/new", label: "New transfer" },
   { href: "/desk/transfers/report", label: "Today's transfers" },
-  { href: "/desk/transfers/journal", label: "Journal" },
   { href: "/desk/intake", label: "Customer intake" },
   { href: "/desk/payout", label: "Payout" },
   { href: "/desk/customers", label: "Serve a customer" },
@@ -159,6 +160,13 @@ export function workspaceForPath(
   workspaceId = "",
 ): WorkspaceChoice | null {
   const choices = workspaceChoices(principal);
+  if (pathname === "/platform/journal" || pathname.startsWith("/platform/journal/")) {
+    return (
+      choices.find((choice) => choice.kind === "organization") ??
+      choices.find((choice) => choice.kind === "funding") ??
+      null
+    );
+  }
   if (pathname.startsWith("/platform/settings/fees")) {
     return (
       choices.find((choice) => choice.kind === "organization") ??

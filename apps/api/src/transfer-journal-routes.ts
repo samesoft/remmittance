@@ -7,10 +7,8 @@ type TransferJournalRouteOptions = {
   transferJournal: TransferJournalRepository;
 };
 
-const membershipIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export function registerTransferJournalRoutes(app: FastifyInstance, options: TransferJournalRouteOptions): void {
-  app.get("/me/transfer-journal", async (request, reply) => {
+  app.get("/platform/journal", async (request, reply) => {
     const authenticated = await options.authenticate(request.headers.authorization);
     if (authenticated.status === "unauthorized") {
       reply.code(401).send({ error: "unauthorized" });
@@ -20,19 +18,12 @@ export function registerTransferJournalRoutes(app: FastifyInstance, options: Tra
       reply.code(403).send({ error: "forbidden" });
       return;
     }
-    const header = request.headers["x-membership-id"];
-    const membershipValue = Array.isArray(header) ? header[0] : header;
-    if (typeof membershipValue !== "string" || !membershipIdPattern.test(membershipValue)) {
-      reply.code(400).send({ error: "invalid_request" });
-      return;
-    }
-    if (!operatorMembership(authenticated.principal, membershipValue)) {
+    if (!systemUser(authenticated.principal)) {
       reply.code(403).send({ error: "forbidden" });
       return;
     }
     const result = await options.transferJournal.read({
       appUserId: authenticated.principal.appUserId,
-      membershipId: membershipValue,
     });
     if (result.status === "forbidden") {
       reply.code(403).send({ error: "forbidden" });
@@ -43,6 +34,6 @@ export function registerTransferJournalRoutes(app: FastifyInstance, options: Tra
   });
 }
 
-function operatorMembership(caller: Principal, membershipId: string): boolean {
-  return caller.memberships.some((membership) => membership.id === membershipId && membership.role === "OPERATOR");
+function systemUser(caller: Principal): boolean {
+  return caller.platformRoles.includes("PLATFORM_ADMIN") || caller.platformRoles.includes("PLATFORM_FINANCE");
 }

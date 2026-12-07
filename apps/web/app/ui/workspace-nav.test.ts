@@ -40,6 +40,7 @@ test("platform pages use the organization menu even when the person also operate
   assert.ok(hrefs.includes("/platform/customers"));
   assert.ok(hrefs.includes("/platform/users"));
   assert.ok(hrefs.includes("/platform/role-menus"));
+  assert.ok(hrefs.includes("/platform/journal"));
   assert.equal(hrefs.includes("/desk"), false);
   assert.equal(hrefs.includes("/desk/transfers/new"), false);
   assert.equal(workspaceDisplayName(active).includes("11111111"), false);
@@ -49,9 +50,9 @@ test("a role sees a menu only when that route is assigned", () => {
   assert.equal(menuAllows("/desk/transfers/new", ["/desk/transfers/new"]), true);
   assert.equal(menuAllows("/desk/transfers/report", ["/desk/transfers/report"]), true);
   assert.equal(menuAllows("/desk/transfers/report", ["/desk"]), false);
-  assert.equal(menuAllows("/desk/transfers/journal", ["/desk/transfers/journal"]), true);
-  assert.equal(menuAllows("/desk/transfers/journal", ["/desk/transfers/report"]), false);
-  assert.equal(menuAllows("/desk/transfers/journal", ["/desk"]), false);
+  assert.equal(menuAllows("/platform/journal", ["/platform/journal"]), true);
+  assert.equal(menuAllows("/platform/journal", ["/desk/transfers/report"]), false);
+  assert.equal(menuAllows("/platform/journal", ["/desk"]), false);
   assert.equal(menuAllows("/desk/funding", ["/desk"]), false);
   assert.equal(menuAllows("/platform/main-agents/new", ["/platform/main-agents"]), true);
   assert.equal(menuAllows("/platform/role-menus", []), true);
@@ -73,7 +74,7 @@ test("an operator workspace does not list platform tasks", () => {
   assert.equal(hrefs.includes("/platform/main-agents"), false);
   assert.equal(hrefs.includes("/platform/company"), false);
   assert.equal(hrefs.includes("/desk/transfers/report"), true);
-  assert.equal(hrefs.includes("/desk/transfers/journal"), true);
+  assert.equal(hrefs.includes("/platform/journal"), false);
 });
 
 test("the saved membership chooses which main-agent workspace is active", () => {
@@ -172,4 +173,6 @@ test("financial controls follow the open workspace", () => {
   financeOnly.platformRoles = ["PLATFORM_FINANCE"];
   financeOnly.memberships = [];
   assert.equal(workspaceForPath(financeOnly, "/desk/controls")?.kind, "funding");
+  assert.equal(workspaceForPath(financeOnly, "/platform/journal")?.kind, "funding");
+  assert.equal(tasksForWorkspace(workspaceForPath(financeOnly, "/platform/journal")!).some((task) => task.href === "/platform/journal"), true);
 });

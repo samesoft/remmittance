@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { apiRequest } from "../../../lib/api";
-import { formatMinorUnits } from "../../../lib/money";
-import { useSession } from "../../../lib/session";
-import { readMembershipId, subscribeMembership } from "../../../lib/workspace";
-import { Button, ButtonLink, DataTable, EmptyState, InlineAlert, PageHeader } from "../../../ui/components";
-import { ListPage } from "../../../ui/patterns";
+import { apiRequest } from "../../lib/api";
+import { formatMinorUnits } from "../../lib/money";
+import { useSession } from "../../lib/session";
+import { Button, DataTable, EmptyState, InlineAlert, PageHeader } from "../../ui/components";
+import { ListPage } from "../../ui/patterns";
 
 type JournalLine = {
   account: string;
@@ -32,6 +31,7 @@ type JournalEntry = {
   feeMinor: string;
   totalMinor: string;
   currencyCode: string;
+  agentName: string;
   lines: JournalLine[];
   debitMinor: string;
   creditMinor: string;
@@ -123,26 +123,18 @@ function labelOf(map: Record<string, string>, value: string): string {
 
 export default function TransferJournalPage() {
   const session = useSession();
-  const [membershipId, setMembershipId] = useState("");
   const [report, setReport] = useState<JournalReport | null>(null);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
-    setMembershipId(readMembershipId());
-    return subscribeMembership(() => setMembershipId(readMembershipId()));
-  }, []);
-
-  useEffect(() => {
-    if (!session.token || !membershipId) {
+    if (!session.token) {
       return;
     }
     let active = true;
     setLoaded(false);
-    void apiRequest<JournalReport>("/me/transfer-journal", session.token, {
-      headers: { "x-membership-id": membershipId },
-    }).then((result) => {
+    void apiRequest<JournalReport>("/platform/journal", session.token).then((result) => {
       if (!active) {
         return;
       }
@@ -151,7 +143,7 @@ export default function TransferJournalPage() {
         setReport(null);
         setError(
           result.status === 403
-            ? "This report lists journal entries for transfers you sent. It is not the branch book."
+            ? "The journal is open to system users who have this page."
             : "The journal could not be loaded.",
         );
         return;
@@ -163,7 +155,7 @@ export default function TransferJournalPage() {
     return () => {
       active = false;
     };
-  }, [session.token, membershipId]);
+  }, [session.token]);
 
   const exponent = report?.currencyExponent ?? null;
   const currency = report?.currencyCode ?? report?.totals?.currencyCode ?? "";
@@ -178,14 +170,11 @@ export default function TransferJournalPage() {
           title="Journal"
           description={
             report
-              ? `${report.businessName} · ${report.branchName} · ${report.operatorName}`
-              : "Posted entries for transfers you sent today."
+              ? `${report.businessName} · ${report.operatorName}`
+              : "Posted entries for today across every agent."
           }
           action={
             <span className="print-hide">
-              <ButtonLink href="/desk/transfers/report" variant="secondary">
-                Today's transfers
-              </ButtonLink>
               <Button variant="secondary" onClick={() => window.print()} disabled={!report?.timezoneConfigured}>
                 Print
               </Button>
@@ -195,8 +184,7 @@ export default function TransferJournalPage() {
       }
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
-      {!membershipId && session.token ? <p className="send-note">Choose a workspace to see the journal.</p> : null}
-      {!loaded && !error && membershipId ? <p className="send-note">Loading the journal.</p> : null}
+      {!loaded && !error && session.token ? <p className="send-note">Loading the journal.</p> : null}
       {report && !report.timezoneConfigured ? (
         <EmptyState
           title="The day is not configured"
@@ -225,7 +213,7 @@ export default function TransferJournalPage() {
           {report.entries.length === 0 ? (
             <EmptyState
               title="No journal entries posted today"
-              description="A transfer appears here when its capture or reversal is posted today. Reserving it does not post a journal."
+              description="Nothing has been posted in this company day. Reserving a transfer does not post a journal. A capture, top-up, repayment, or reversal does."
             />
           ) : (
             <DataTable
@@ -233,6 +221,7 @@ export default function TransferJournalPage() {
               caption={`Journal entries posted on ${report.dateLabel ?? "today"}`}
               columns={[
                 { key: "time", header: "Time" },
+                { key: "agent", header: "Agent" },
                 { key: "kind", header: "Kind" },
                 { key: "reference", header: "Reference" },
                 { key: "sender", header: "Sender" },
@@ -262,16 +251,19 @@ export default function TransferJournalPage() {
                   },
                   cells: {
                     time: clock(entry.postedAt, report.timezone),
+                    agent: entry.agentName,
                     kind: labelOf(kindLabel, entry.kind),
-                    reference: (
+                    reference: entry.transferId ? (
                       <Link href={`/desk/transfers/${entry.transferId}`} onClick={(event) => event.stopPropagation()}>
                         {entry.transferReference}
                       </Link>
+                    ) : (
+                      entry.transferReference || "—"
                     ),
                     sender: entry.senderName,
                     receiver: entry.receiverName,
                     purpose: entry.purposeLabel ?? "—",
-                    status: statusLabel[entry.status] ?? entry.status,
+                    status: entry.status ? (statusLabel[entry.status] ?? entry.status) : "—",
                     debit: amount(entry.debitMinor),
                     credit: amount(entry.creditMinor),
                   },
@@ -284,7 +276,8 @@ export default function TransferJournalPage() {
               <h2>Details</h2>
               {selected ? (
                 <p className="journal-facts">
-                  <strong>{selected.transferReference}</strong>
+                  <strong>{selected.transferReference || "—"}</strong>
+                  <span>{selected.agentName}</span>
                   <span>{labelOf(kindLabel, selected.kind)}</span>
                   <span>{clock(selected.postedAt, report.timezone)}</span>
                   <span>Sender {selected.senderName}</span>
@@ -294,7 +287,7 @@ export default function TransferJournalPage() {
                   <span>Send {money(selected.sourceAmountMinor, exponent, selected.currencyCode || currency)}</span>
                   <span>Fee {money(selected.feeMinor, exponent, selected.currencyCode || currency)}</span>
                   <span>Due {money(selected.totalMinor, exponent, selected.currencyCode || currency)}</span>
-                  <span>{statusLabel[selected.status] ?? selected.status}</span>
+                  <span>{selected.status ? (statusLabel[selected.status] ?? selected.status) : "—"}</span>
                   {selected.debitMinor !== selected.creditMinor ? <span>This entry does not balance.</span> : null}
                 </p>
               ) : (

@@ -24,6 +24,7 @@ export type JournalEntryView = {
   feeMinor: string;
   totalMinor: string;
   currencyCode: string;
+  agentName: string;
   lines: JournalLineView[];
   debitMinor: string;
   creditMinor: string;
@@ -46,6 +47,7 @@ export type JournalSourceLine = {
   feeMinor: string;
   totalMinor: string;
   currencyCode: string;
+  agentName: string;
   account: string;
   debitMinor: string;
   creditMinor: string;
@@ -78,15 +80,13 @@ export type TransferJournalResult =
   | { status: "forbidden" };
 
 export type TransferJournalRepository = {
-  read(input: { appUserId: string; membershipId: string }): Promise<TransferJournalResult>;
+  read(input: { appUserId: string }): Promise<TransferJournalResult>;
 };
 
 type ScopeRow = {
-  main_agent_id: string;
   operator_name: string;
   business_name: string;
-  branch_name: string;
-  compliance_timezone: string | null;
+  timezone: string | null;
   currency_code: string | null;
   currency_exponent: number | string | null;
 };
@@ -113,6 +113,7 @@ type JournalRow = {
   fee_minor: string;
   total_minor: string;
   currency_code: string;
+  agent_name: string;
   account: string;
   debit_minor: string;
   credit_minor: string;
@@ -146,6 +147,7 @@ export function assembleJournal(lines: readonly JournalSourceLine[]): JournalEnt
         feeMinor: line.feeMinor,
         totalMinor: line.totalMinor,
         currencyCode: line.currencyCode,
+        agentName: line.agentName,
         lines: [],
         debitMinor: "0",
         creditMinor: "0",
@@ -212,7 +214,7 @@ function blankReport(scope: ScopeRow): TransferJournalReport {
   return {
     operatorName: scope.operator_name,
     businessName: scope.business_name,
-    branchName: scope.branch_name,
+    branchName: "",
     timezone: null,
     timezoneConfigured: false,
     dateLabel: null,
@@ -228,29 +230,28 @@ export function createTransferJournal(prisma: PrismaClient): TransferJournalRepo
   return {
     async read(input) {
       const scopeRows = await prisma.$queryRaw<ScopeRow[]>`
-        SELECT m.main_agent_id::text AS main_agent_id,
-               u.display_name AS operator_name,
-               ma.name AS business_name,
-               sa.name AS branch_name,
-               ma.compliance_timezone,
-               btrim(ma.sending_currency_code) AS currency_code,
-               c.minor_unit_exponent AS currency_exponent
-        FROM app.memberships m
-        JOIN app.app_users u ON u.id = m.app_user_id
-        JOIN app.main_agents ma ON ma.id = m.main_agent_id
-        JOIN app.sub_agents sa ON sa.id = m.sub_agent_id AND sa.main_agent_id = m.main_agent_id
-        LEFT JOIN app.currencies c ON c.code = ma.sending_currency_code
-        WHERE m.id = ${input.membershipId}::uuid
-          AND m.app_user_id = ${input.appUserId}::uuid
-          AND m.deactivated_at IS NULL
+        SELECT u.display_name AS operator_name,
+               COALESCE(NULLIF(btrim(c.trading_name), ''), c.legal_name) AS business_name,
+               c.timezone,
+               btrim(c.default_currency_code) AS currency_code,
+               cur.minor_unit_exponent AS currency_exponent
+        FROM app.platform_grants g
+        JOIN app.app_users u ON u.id = g.app_user_id
+        JOIN app.role_menu_grants menu
+          ON menu.role = g.role::text
+         AND menu.href = '/platform/journal'
+        JOIN app.platform_companies c ON TRUE
+        LEFT JOIN app.currencies cur ON cur.code = c.default_currency_code
+        WHERE g.app_user_id = ${input.appUserId}::uuid
           AND u.disabled_at IS NULL
-          AND m.role = 'OPERATOR'
+          AND g.role::text IN ('PLATFORM_ADMIN', 'PLATFORM_FINANCE')
+        LIMIT 1
       `;
       const scope = scopeRows[0];
       if (!scope) {
         return { status: "forbidden" };
       }
-      const timezone = scope.compliance_timezone?.trim() ?? "";
+      const timezone = scope.timezone?.trim() ?? "";
       if (!timezone) {
         return { status: "ok", value: blankReport(scope) };
       }
@@ -262,41 +263,39 @@ export function createTransferJournal(prisma: PrismaClient): TransferJournalRepo
         SELECT e.id::text AS entry_id,
                e.posted_at,
                e.kind::text AS kind,
-               r.id::text AS transfer_id,
-               r.transfer_reference,
-               r.status::text AS status,
+               COALESCE(r.id::text, '') AS transfer_id,
+               COALESCE(NULLIF(btrim(r.transfer_reference), ''), NULLIF(btrim(rc.reference), ''), '') AS transfer_reference,
+               COALESCE(r.status::text, '') AS status,
                btrim(concat_ws(' ', nullif(btrim(r.sender_given_name), ''), nullif(btrim(r.sender_family_name), ''))) AS sender_name,
                btrim(concat_ws(' ', nullif(btrim(r.receiver_given_name), ''), nullif(btrim(r.receiver_family_name), ''))) AS receiver_name,
                btrim(r.destination_country) AS destination_country,
                cc.name AS destination_country_name,
                nullif(btrim(r.destination_city), '') AS destination_city,
                COALESCE(NULLIF(btrim(r.purpose_label), ''), NULLIF(btrim(r.purpose_code), '')) AS purpose_label,
-               r.source_amount_minor::text AS source_amount_minor,
-               r.fee_minor::text AS fee_minor,
-               r.total_debit_minor::text AS total_minor,
+               COALESCE(r.source_amount_minor, rc.amount_minor, 0)::text AS source_amount_minor,
+               COALESCE(r.fee_minor, 0)::text AS fee_minor,
+               COALESCE(r.total_debit_minor, rc.amount_minor, 0)::text AS total_minor,
                btrim(e.currency_code) AS currency_code,
+               ma.name AS agent_name,
                a.kind::text AS account,
                l.debit_minor::text AS debit_minor,
                l.credit_minor::text AS credit_minor
         FROM app.journal_entries e
-        JOIN app.remittances r
-          ON r.id = e.remittance_id
-         AND r.main_agent_id = e.main_agent_id
-        JOIN app.remittance_agent_participations p
-          ON p.remittance_id = r.id
-         AND p.main_agent_id = r.main_agent_id
-         AND p.side = 'SEND'
-         AND p.membership_id = ${input.membershipId}::uuid
+        JOIN app.main_agents ma ON ma.id = e.main_agent_id
         JOIN app.journal_lines l
           ON l.journal_entry_id = e.id
          AND l.main_agent_id = e.main_agent_id
         JOIN app.ledger_accounts a
           ON a.id = l.ledger_account_id
          AND a.main_agent_id = l.main_agent_id
+        LEFT JOIN app.remittances r
+          ON r.id = e.remittance_id
+         AND r.main_agent_id = e.main_agent_id
+        LEFT JOIN app.receipts rc
+          ON rc.id = e.receipt_id
+         AND rc.main_agent_id = e.main_agent_id
         LEFT JOIN app.country_catalog cc ON cc.code = r.destination_country
-        WHERE e.main_agent_id = ${scope.main_agent_id}::uuid
-          AND e.remittance_id IS NOT NULL
-          AND e.posted_at >= ${dayWindow.todayStart}
+        WHERE e.posted_at >= ${dayWindow.todayStart}
           AND e.posted_at < ${dayWindow.todayEnd}
         ORDER BY e.posted_at ASC, e.id ASC,
           CASE a.kind
@@ -315,7 +314,7 @@ export function createTransferJournal(prisma: PrismaClient): TransferJournalRepo
         value: {
           operatorName: scope.operator_name,
           businessName: scope.business_name,
-          branchName: scope.branch_name,
+          branchName: "",
           timezone,
           timezoneConfigured: true,
           dateLabel: dayLabel(dayWindow.todayStart, timezone),
@@ -338,8 +337,8 @@ function mapLine(row: JournalRow): JournalSourceLine {
     transferId: row.transfer_id,
     transferReference: row.transfer_reference,
     status: row.status,
-    senderName: row.sender_name,
-    receiverName: row.receiver_name,
+    senderName: row.transfer_id ? row.sender_name : "—",
+    receiverName: row.transfer_id ? row.receiver_name : "—",
     destinationCountry: row.destination_country,
     destinationCountryName: row.destination_country_name,
     destinationCity: row.destination_city,
@@ -348,6 +347,7 @@ function mapLine(row: JournalRow): JournalSourceLine {
     feeMinor: row.fee_minor,
     totalMinor: row.total_minor,
     currencyCode: row.currency_code,
+    agentName: row.agent_name,
     account: row.account,
     debitMinor: row.debit_minor,
     creditMinor: row.credit_minor,

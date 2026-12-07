@@ -796,9 +796,6 @@ export default function NewTransferPage() {
             <ButtonLink href="/desk/transfers/report" variant="secondary">
               Today's transfers
             </ButtonLink>
-            <ButtonLink href="/desk/transfers/journal" variant="secondary">
-              Journal
-            </ButtonLink>
           </span>
         }
       />

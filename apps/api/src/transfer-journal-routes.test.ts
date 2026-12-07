@@ -4,31 +4,28 @@ import type { Principal, TransferJournalReport } from "@remit/db";
 import type { Authenticated } from "./authenticate";
 import { buildApp } from "./server";
 
-const operatorId = "11111111-1111-4111-8111-111111111111";
-const otherId = "22222222-2222-4222-8222-222222222222";
-
-function caller(role: Principal["memberships"][number]["role"], membershipId = operatorId): Principal {
+function caller(platformRoles: Principal["platformRoles"]): Principal {
   return {
     appUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     authUserId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-    platformRoles: [],
+    platformRoles,
     memberships: [
       {
-        id: membershipId,
+        id: "11111111-1111-4111-8111-111111111111",
         mainAgentId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
         subAgentId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
         businessName: "Idle LTM",
         branchName: "Karamel Mall",
-        role,
+        role: "OPERATOR",
       },
     ],
   };
 }
 
 const report: TransferJournalReport = {
-  operatorName: "User One",
-  businessName: "Idle LTM",
-  branchName: "Karamel Mall",
+  operatorName: "Platform Finance",
+  businessName: "Same Soft",
+  branchName: "",
   timezone: "America/Chicago",
   timezoneConfigured: true,
   dateLabel: "Sunday, 6 December 2026",
@@ -39,11 +36,11 @@ const report: TransferJournalReport = {
   totals: { count: 0, debitMinor: "0", creditMinor: "0", currencyCode: "USD", balanced: true },
 };
 
-test("the journal is the signed-in operator's own posted entries", async () => {
-  let seen: { appUserId: string; membershipId: string } | undefined;
+test("a platform user with journal access reads the posted entries", async () => {
+  let seen: { appUserId: string } | undefined;
   const app = buildApp({
     checkDatabase: async () => true,
-    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller("OPERATOR") }),
+    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller(["PLATFORM_FINANCE"]) }),
     transferJournal: {
       async read(input) {
         seen = input;
@@ -52,34 +49,24 @@ test("the journal is the signed-in operator's own posted entries", async () => {
     },
   });
   try {
-    const missing = await app.inject({ method: "GET", url: "/me/transfer-journal", headers: { authorization: "Bearer token" } });
-    assert.equal(missing.statusCode, 400);
-
-    const other = await app.inject({
+    const response = await app.inject({
       method: "GET",
-      url: "/me/transfer-journal",
-      headers: { authorization: "Bearer token", "x-membership-id": otherId },
+      url: "/platform/journal",
+      headers: { authorization: "Bearer token" },
     });
-    assert.equal(other.statusCode, 403);
-
-    const own = await app.inject({
-      method: "GET",
-      url: "/me/transfer-journal",
-      headers: { authorization: "Bearer token", "x-membership-id": operatorId },
-    });
-    assert.equal(own.statusCode, 200);
-    assert.equal(own.headers["cache-control"], "no-store");
-    assert.deepEqual(own.json(), report);
-    assert.deepEqual(seen, { appUserId: caller("OPERATOR").appUserId, membershipId: operatorId });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(response.json(), report);
+    assert.deepEqual(seen, { appUserId: caller(["PLATFORM_FINANCE"]).appUserId });
   } finally {
     await app.close();
   }
 });
 
-test("a branch administrator cannot read the operator journal", async () => {
+test("an operator cannot read the journal", async () => {
   const app = buildApp({
     checkDatabase: async () => true,
-    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller("BRANCH_ADMIN") }),
+    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller([]) }),
     transferJournal: {
       async read() {
         throw new Error("the journal must not be read");
@@ -89,8 +76,8 @@ test("a branch administrator cannot read the operator journal", async () => {
   try {
     const response = await app.inject({
       method: "GET",
-      url: "/me/transfer-journal",
-      headers: { authorization: "Bearer token", "x-membership-id": operatorId },
+      url: "/platform/journal",
+      headers: { authorization: "Bearer token" },
     });
     assert.equal(response.statusCode, 403);
     assert.deepEqual(response.json(), { error: "forbidden" });
@@ -99,10 +86,10 @@ test("a branch administrator cannot read the operator journal", async () => {
   }
 });
 
-test("a journal read that is not this operator is forbidden", async () => {
+test("a platform user without the journal menu is forbidden", async () => {
   const app = buildApp({
     checkDatabase: async () => true,
-    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller("OPERATOR") }),
+    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller(["PLATFORM_ADMIN"]) }),
     transferJournal: {
       async read() {
         return { status: "forbidden" };
@@ -112,8 +99,8 @@ test("a journal read that is not this operator is forbidden", async () => {
   try {
     const response = await app.inject({
       method: "GET",
-      url: "/me/transfer-journal",
-      headers: { authorization: "Bearer token", "x-membership-id": operatorId },
+      url: "/platform/journal",
+      headers: { authorization: "Bearer token" },
     });
     assert.equal(response.statusCode, 403);
   } finally {

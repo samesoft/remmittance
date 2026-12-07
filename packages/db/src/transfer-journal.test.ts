@@ -19,6 +19,7 @@ function line(patch: Partial<JournalSourceLine> & Pick<JournalSourceLine, "entry
     feeMinor: "1000",
     totalMinor: "21000",
     currencyCode: "USD",
+    agentName: "Idle LTM",
     ...patch,
   };
 }
