@@ -15,4 +15,12 @@ test("a country supplies its calling code and the mobile digit groups", () => {
   assert.equal(unitedStates.digitCount, 10);
   assert.equal(digitPlaceholder(unitedStates.groups).replace(/[^_]/g, "").length, 10);
   assert.equal(mobileEntry("ZZ"), null);
+
+  const somalia = mobileEntry("SO");
+  assert.ok(somalia);
+  assert.equal(somalia.callingCode, "252");
+  assert.equal(somalia.digitCount, 9);
+  assert.deepEqual(somalia.groups, [2, 3, 4]);
+  assert.equal(digitPlaceholder(somalia.groups).replace(/[^_]/g, "").length, 9);
+  assert.equal(maskNationalDigits("616661849", somalia.groups), "61 666 1849");
 });

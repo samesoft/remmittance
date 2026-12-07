@@ -9,6 +9,11 @@ import examples from "libphonenumber-js/mobile/examples";
 
 const countries = new Set<string>(getCountries());
 
+/** National lengths the desk requires when the library example is an older shorter form. */
+const nationalDigitLength: Partial<Record<CountryCode, number>> = {
+  SO: 9,
+};
+
 export type CallingCountry = {
   code: string;
   name: string;
@@ -84,15 +89,20 @@ export function mobileEntry(country: string): MobileEntry | null {
   if (!example || national.length === 0) {
     return null;
   }
-  let display = example.formatNational();
+  const digitCount = nationalDigitLength[callingCountry] ?? national.length;
+  const sample = digitCount === national.length ? national : `${national}${"0".repeat(digitCount)}`.slice(0, digitCount);
+  const formatted = digitCount === national.length
+    ? example.formatNational()
+    : parsePhoneNumberFromString(sample, callingCountry)?.formatNational() ?? sample;
+  let display = formatted;
   if (display.startsWith("0")) {
     display = display.slice(1).trimStart();
   }
   const groups = display.split(/\D+/).filter((part) => part.length > 0).map((part) => part.length);
-  if (groups.reduce((sum, size) => sum + size, 0) !== national.length) {
-    return { callingCode, digitCount: national.length, groups: [national.length] };
+  if (groups.reduce((sum, size) => sum + size, 0) !== digitCount) {
+    return { callingCode, digitCount, groups: [digitCount] };
   }
-  return { callingCode, digitCount: national.length, groups };
+  return { callingCode, digitCount, groups };
 }
 
 export function maskNationalDigits(digits: string, groups: number[]): string {
