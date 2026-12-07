@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assembleJournal, journalDayTotals, type JournalSourceLine } from "./transfer-journal";
+import { assembleJournal, journalDateRange, journalDayTotals, journalPeriodLabel, type JournalSourceLine } from "./transfer-journal";
 
 function line(patch: Partial<JournalSourceLine> & Pick<JournalSourceLine, "entryId" | "account" | "debitMinor" | "creditMinor">): JournalSourceLine {
   return {
@@ -97,4 +97,23 @@ test("mixed currencies are not added together", () => {
 
 test("a missing currency does not invent a zero posting", () => {
   assert.equal(journalDayTotals([], null), null);
+});
+
+test("a journal range is both dates or neither", () => {
+  assert.deepEqual(journalDateRange(undefined, undefined), { ok: true });
+  assert.deepEqual(journalDateRange("2026-12-01", "2026-12-07"), { ok: true, from: "2026-12-01", to: "2026-12-07" });
+  assert.deepEqual(journalDateRange("2026-12-08", "2026-12-07"), { ok: false });
+  assert.deepEqual(journalDateRange("2026-02-31", "2026-03-01"), { ok: false });
+  assert.deepEqual(journalDateRange("2026-12-01", undefined), { ok: false });
+});
+
+test("a one-day period keeps a single label and a longer period names both days", () => {
+  assert.equal(
+    journalPeriodLabel("2026-12-07T00:00:00.000Z", "2026-12-08T00:00:00.000Z", "UTC"),
+    "Monday, 7 December 2026",
+  );
+  assert.equal(
+    journalPeriodLabel("2026-12-07T00:00:00.000Z", "2026-12-09T00:00:00.000Z", "UTC"),
+    "Monday, 7 December 2026 to Tuesday, 8 December 2026",
+  );
 });

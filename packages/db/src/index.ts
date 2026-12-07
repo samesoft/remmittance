@@ -113,7 +113,7 @@ export type {
   TransferDayReportRepository,
   TransferDayReportResult,
 } from "./transfer-day-report";
-export { assembleJournal, createTransferJournal, journalDayTotals } from "./transfer-journal";
+export { assembleJournal, createTransferJournal, journalDateRange, journalDayTotals, journalPeriodLabel } from "./transfer-journal";
 export type {
   JournalDayTotals,
   JournalEntryView,

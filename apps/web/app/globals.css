@@ -989,6 +989,24 @@ main.ui-state {
   gap: 8px;
 }
 
+form.ui-form.journal-filters {
+  max-width: none;
+  grid-template-columns: 11rem 11rem auto;
+  gap: 6px 10px;
+  align-items: end;
+}
+
+form.ui-form.journal-filters label {
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+}
+
+form.ui-form.journal-filters input {
+  min-height: 32px;
+  max-width: none;
+}
+
 form.ui-form.customer-report-filters {
   max-width: none;
   grid-template-columns: minmax(9rem, 14rem) minmax(10rem, 16rem) minmax(9rem, 13rem) auto;

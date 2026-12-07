@@ -1,4 +1,4 @@
-import type { Principal, TransferJournalRepository } from "@remit/db";
+import { journalDateRange, type Principal, type TransferJournalRepository } from "@remit/db";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
 
@@ -22,8 +22,15 @@ export function registerTransferJournalRoutes(app: FastifyInstance, options: Tra
       reply.code(403).send({ error: "forbidden" });
       return;
     }
+    const query = request.query as { from?: unknown; to?: unknown };
+    const dates = journalDateRange(query.from, query.to);
+    if (!dates.ok) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
     const result = await options.transferJournal.read({
       appUserId: authenticated.principal.appUserId,
+      ...(dates.from && dates.to ? { from: dates.from, to: dates.to } : {}),
     });
     if (result.status === "forbidden") {
       reply.code(403).send({ error: "forbidden" });

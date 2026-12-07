@@ -53,6 +53,8 @@ type JournalReport = {
   timezone: string | null;
   timezoneConfigured: boolean;
   dateLabel: string | null;
+  from: string | null;
+  to: string | null;
   currencyCode: string | null;
   currencyExponent: number | null;
   entries: JournalEntry[];
@@ -94,13 +96,14 @@ function money(minor: string, exponent: number | null, currency: string): string
   return formatMinorUnits(minor, exponent, currency);
 }
 
-function clock(value: string, timezone: string | null): string {
+function clock(value: string, timezone: string | null, withDate: boolean): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
     return "Unknown";
   }
   try {
     return new Intl.DateTimeFormat("en-GB", {
+      ...(withDate ? { day: "2-digit", month: "short" } : {}),
       hour: "2-digit",
       minute: "2-digit",
       timeZone: timezone ?? "UTC",
@@ -128,6 +131,9 @@ export default function TransferJournalPage() {
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [applied, setApplied] = useState<{ from: string; to: string } | null>(null);
 
   useEffect(() => {
     if (!session.token) {
@@ -135,7 +141,10 @@ export default function TransferJournalPage() {
     }
     let active = true;
     setLoaded(false);
-    void apiRequest<JournalReport>("/platform/journal", session.token).then((result) => {
+    const path = applied
+      ? `/platform/journal?from=${encodeURIComponent(applied.from)}&to=${encodeURIComponent(applied.to)}`
+      : "/platform/journal";
+    void apiRequest<JournalReport>(path, session.token).then((result) => {
       if (!active) {
         return;
       }
@@ -143,25 +152,39 @@ export default function TransferJournalPage() {
       if (!result.ok) {
         setReport(null);
         setError(
-          result.status === 403
-            ? "The journal is open to system users who have this page."
-            : "The journal could not be loaded.",
+          result.status === 400
+            ? "Enter a from date that is on or before the to date."
+            : result.status === 403
+              ? "The journal is open to system users who have this page."
+              : "The journal could not be loaded.",
         );
         return;
       }
       setReport(result.data);
+      setFromDate((current) => current || result.data.from || "");
+      setToDate((current) => current || result.data.to || "");
       setSelectedId(null);
       setError("");
     });
     return () => {
       active = false;
     };
-  }, [session.token]);
+  }, [session.token, applied]);
+
+  function applyRange(event: { preventDefault(): void }): void {
+    event.preventDefault();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate) || fromDate > toDate) {
+      setError("Enter a from date that is on or before the to date.");
+      return;
+    }
+    setApplied({ from: fromDate, to: toDate });
+  }
 
   const exponent = report?.currencyExponent ?? null;
   const currency = report?.currencyCode ?? report?.totals?.currencyCode ?? "";
   const selected = report?.entries.find((entry) => entry.id === selectedId) ?? null;
   const detailEntries = report?.entries ?? [];
+  const severalDays = Boolean(report?.from && report.to && report.from !== report.to);
 
   return (
     <ListPage
@@ -172,7 +195,7 @@ export default function TransferJournalPage() {
           description={
             report
               ? `${report.businessName} · ${report.operatorName}`
-              : "Posted entries for today across every agent."
+              : "Posted entries across every agent. Dates use the company timezone."
           }
           action={
             <span className="print-hide">
@@ -182,6 +205,21 @@ export default function TransferJournalPage() {
             </span>
           }
         />
+      }
+      filters={
+        <form className="ui-form journal-filters print-hide" onSubmit={applyRange}>
+          <label>
+            From
+            <input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} required />
+          </label>
+          <label>
+            To
+            <input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} required />
+          </label>
+          <Button type="submit" variant="secondary" disabled={!loaded && !error}>
+            Apply
+          </Button>
+        </form>
       }
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
@@ -213,8 +251,8 @@ export default function TransferJournalPage() {
           </p>
           {report.entries.length === 0 ? (
             <EmptyState
-              title="No journal entries posted today"
-              description="Nothing has been posted in this company day. Reserving a transfer does not post a journal. A capture, top-up, repayment, or reversal does."
+              title={severalDays ? "No journal entries in this period" : "No journal entries posted on this day"}
+              description="Nothing was posted in the dates you chose. Reserving a transfer does not post a journal. A capture, top-up, repayment, or reversal does."
             />
           ) : (
             <DataTable
@@ -251,7 +289,7 @@ export default function TransferJournalPage() {
                     });
                   },
                   cells: {
-                    time: clock(entry.postedAt, report.timezone),
+                    time: clock(entry.postedAt, report.timezone, severalDays),
                     agent: entry.agentName,
                     kind: labelOf(kindLabel, entry.kind),
                     reference: entry.transferId ? (
@@ -280,7 +318,7 @@ export default function TransferJournalPage() {
                   <strong>{selected.transferReference || "—"}</strong>
                   <span>{selected.agentName}</span>
                   <span>{labelOf(kindLabel, selected.kind)}</span>
-                  <span>{clock(selected.postedAt, report.timezone)}</span>
+                  <span>{clock(selected.postedAt, report.timezone, severalDays)}</span>
                   <span>Sender {selected.senderName}</span>
                   <span>Receiver {selected.receiverName}</span>
                   <span>{place(selected)}</span>
@@ -293,7 +331,7 @@ export default function TransferJournalPage() {
                 </p>
               ) : (
                 <p className="send-note print-hide">
-                  Select an entry to see the sender, receiver, destination, and amounts on that transfer. The lines below are every posting from today.
+                  Select an entry to see the sender, receiver, destination, and amounts on that transfer. The lines below are the postings in this period.
                 </p>
               )}
               <DataTable
@@ -312,7 +350,7 @@ export default function TransferJournalPage() {
                     id: `${entry.id}-${index}`,
                     selected: entry.id === selectedId,
                     cells: {
-                      time: index === 0 ? <span id={`journal-line-${entry.id}`}>{clock(entry.postedAt, report.timezone)}</span> : clock(entry.postedAt, report.timezone),
+                      time: index === 0 ? <span id={`journal-line-${entry.id}`}>{clock(entry.postedAt, report.timezone, severalDays)}</span> : clock(entry.postedAt, report.timezone, severalDays),
                       reference: entry.transferReference,
                       kind: labelOf(kindLabel, entry.kind),
                       account: labelOf(accountLabel, line.account),

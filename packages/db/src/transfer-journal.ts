@@ -68,6 +68,8 @@ export type TransferJournalReport = {
   timezone: string | null;
   timezoneConfigured: boolean;
   dateLabel: string | null;
+  from: string | null;
+  to: string | null;
   period: { start: string; end: string } | null;
   currencyCode: string | null;
   currencyExponent: number | null;
@@ -79,9 +81,52 @@ export type TransferJournalResult =
   | { status: "ok"; value: TransferJournalReport }
   | { status: "forbidden" };
 
-export type TransferJournalRepository = {
-  read(input: { appUserId: string }): Promise<TransferJournalResult>;
+export type TransferJournalRead = {
+  appUserId: string;
+  from?: string;
+  to?: string;
 };
+
+export type TransferJournalRepository = {
+  read(input: TransferJournalRead): Promise<TransferJournalResult>;
+};
+
+const calendarDatePattern = /^\d{4}-\d{2}-\d{2}$/;
+
+function calendarDate(value: string): boolean {
+  if (!calendarDatePattern.test(value)) {
+    return false;
+  }
+  const [year, month, day] = value.split("-").map(Number);
+  if (!year || !month || !day) {
+    return false;
+  }
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/** Both dates, or neither. Neither means the company day that is in progress. */
+export function journalDateRange(
+  from: unknown,
+  to: unknown,
+): { ok: true; from?: string; to?: string } | { ok: false } {
+  if (from === undefined && to === undefined) {
+    return { ok: true };
+  }
+  if (typeof from !== "string" || typeof to !== "string" || !calendarDate(from) || !calendarDate(to) || from > to) {
+    return { ok: false };
+  }
+  return { ok: true, from, to };
+}
+
+/** Inclusive calendar range. `end` is the first instant after the last day. */
+export function journalPeriodLabel(start: Date | string, end: Date | string, timezone: string): string {
+  const endDate = end instanceof Date ? end : new Date(end);
+  const lastInstant = new Date(endDate.getTime() - 1);
+  const startLabel = dayLabel(start, timezone);
+  const endLabel = dayLabel(lastInstant, timezone);
+  return startLabel === endLabel ? startLabel : `${startLabel} to ${endLabel}`;
+}
 
 type ScopeRow = {
   operator_name: string;
@@ -92,8 +137,10 @@ type ScopeRow = {
 };
 
 type WindowRow = {
-  today_start: Date;
-  today_end: Date;
+  range_start: Date;
+  range_end: Date;
+  from_date: string;
+  to_date: string;
 };
 
 type JournalRow = {
@@ -218,6 +265,8 @@ function blankReport(scope: ScopeRow): TransferJournalReport {
     timezone: null,
     timezoneConfigured: false,
     dateLabel: null,
+    from: null,
+    to: null,
     period: null,
     currencyCode: scope.currency_code,
     currencyExponent: exponentOf(scope.currency_exponent),
@@ -255,8 +304,8 @@ export function createTransferJournal(prisma: PrismaClient): TransferJournalRepo
       if (!timezone) {
         return { status: "ok", value: blankReport(scope) };
       }
-      const dayWindow = await readWindow(prisma, timezone);
-      if (!dayWindow) {
+      const range = await readRange(prisma, timezone, input.from ?? null, input.to ?? null);
+      if (!range) {
         return { status: "ok", value: blankReport(scope) };
       }
       const journalRows = await prisma.$queryRaw<JournalRow[]>`
@@ -295,8 +344,8 @@ export function createTransferJournal(prisma: PrismaClient): TransferJournalRepo
           ON rc.id = e.receipt_id
          AND rc.main_agent_id = e.main_agent_id
         LEFT JOIN app.country_catalog cc ON cc.code = r.destination_country
-        WHERE e.posted_at >= ${dayWindow.todayStart}
-          AND e.posted_at < ${dayWindow.todayEnd}
+        WHERE e.posted_at >= ${range.start}
+          AND e.posted_at < ${range.end}
         ORDER BY e.posted_at ASC, e.id ASC,
           CASE a.kind
             WHEN 'PREPAID' THEN 1
@@ -317,8 +366,10 @@ export function createTransferJournal(prisma: PrismaClient): TransferJournalRepo
           branchName: "",
           timezone,
           timezoneConfigured: true,
-          dateLabel: dayLabel(dayWindow.todayStart, timezone),
-          period: { start: iso(dayWindow.todayStart), end: iso(dayWindow.todayEnd) },
+          dateLabel: journalPeriodLabel(range.start, range.end, timezone),
+          from: range.fromDate,
+          to: range.toDate,
+          period: { start: iso(range.start), end: iso(range.end) },
           currencyCode,
           currencyExponent: exponentOf(scope.currency_exponent),
           entries,
@@ -354,17 +405,31 @@ function mapLine(row: JournalRow): JournalSourceLine {
   };
 }
 
-async function readWindow(prisma: PrismaClient, timezone: string): Promise<{ todayStart: Date; todayEnd: Date } | null> {
+async function readRange(
+  prisma: PrismaClient,
+  timezone: string,
+  from: string | null,
+  to: string | null,
+): Promise<{ start: Date; end: Date; fromDate: string; toDate: string } | null> {
   try {
-    const rows = await prisma.$queryRaw<WindowRow[]>`
-      SELECT (date_trunc('day', timezone(${timezone}, clock_timestamp())) AT TIME ZONE ${timezone}) AS today_start,
-             ((date_trunc('day', timezone(${timezone}, clock_timestamp())) + interval '1 day') AT TIME ZONE ${timezone}) AS today_end
-    `;
+    const rows = from && to
+      ? await prisma.$queryRaw<WindowRow[]>`
+          SELECT (${from}::date::timestamp AT TIME ZONE ${timezone}) AS range_start,
+                 ((${to}::date + 1)::timestamp AT TIME ZONE ${timezone}) AS range_end,
+                 ${from} AS from_date,
+                 ${to} AS to_date
+        `
+      : await prisma.$queryRaw<WindowRow[]>`
+          SELECT (date_trunc('day', timezone(${timezone}, clock_timestamp())) AT TIME ZONE ${timezone}) AS range_start,
+                 ((date_trunc('day', timezone(${timezone}, clock_timestamp())) + interval '1 day') AT TIME ZONE ${timezone}) AS range_end,
+                 to_char(timezone(${timezone}, clock_timestamp()), 'YYYY-MM-DD') AS from_date,
+                 to_char(timezone(${timezone}, clock_timestamp()), 'YYYY-MM-DD') AS to_date
+        `;
     const row = rows[0];
-    if (!row) {
+    if (!row?.from_date || !row.to_date) {
       return null;
     }
-    return { todayStart: row.today_start, todayEnd: row.today_end };
+    return { start: row.range_start, end: row.range_end, fromDate: row.from_date, toDate: row.to_date };
   } catch {
     return null;
   }
