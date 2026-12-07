@@ -401,7 +401,7 @@ export default function CreateMainAgentPage() {
             <Link className="ui-button ui-button-secondary" href="/platform/main-agents" onClick={leave}>
               Cancel
             </Link>
-            <Button type="submit" name="create" disabled={pending || created !== null}>
+            <Button type="submit" name="create" pending={pending} disabled={pending || created !== null}>
               {pending ? "Creating..." : "Create main agent"}
             </Button>
           </div>

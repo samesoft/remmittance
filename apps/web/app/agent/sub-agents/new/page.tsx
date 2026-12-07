@@ -722,8 +722,8 @@ export default function CreateBranchPage() {
           <Button variant="secondary" onClick={cancel}>
             Cancel
           </Button>
-          <Button type="submit" disabled={pending} aria-busy={pending}>
-            Create branch
+          <Button type="submit" pending={pending} disabled={pending}>
+            {pending ? "Creating..." : "Create branch"}
           </Button>
         </div>
       </form>

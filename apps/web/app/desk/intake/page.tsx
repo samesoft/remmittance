@@ -281,6 +281,10 @@ export default function DeskIntakePage() {
     }
     const phoneEntry = mobileEntry(residenceCountry);
     const phone = phoneEntry ? composeE164(phoneEntry.callingCode, mobileDigits) : null;
+    if (mobileDigits && phoneEntry && mobileDigits.length !== phoneEntry.digitCount) {
+      setError(`Enter the ${phoneEntry.digitCount} digits of the mobile number.`);
+      return;
+    }
     if (mobileDigits && !phone) {
       setError("Enter the mobile number after the country code.");
       return;
@@ -655,7 +659,9 @@ export default function DeskIntakePage() {
               ) : null}
               <div className="actions intake-span">
                 <Link href={fromTransfer ? "/desk/transfers/new" : "/desk"}>Cancel</Link>
-                <button type="submit" disabled={pending}>{slot === "receiver" ? "Save receiver & continue" : "Save sender & continue"}</button>
+                <button type="submit" className={pending ? "is-pending" : undefined} disabled={pending} aria-busy={pending || undefined}>
+                  {pending ? "Saving..." : slot === "receiver" ? "Save receiver & continue" : "Save sender & continue"}
+                </button>
               </div>
             </form>
           ) : (
@@ -698,8 +704,12 @@ export default function DeskIntakePage() {
                 <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
                 The customer agreed to receive a WhatsApp message
               </label>
-              <button type="submit" disabled={pending || callingCodes.length === 0}>Send a WhatsApp link</button>
-              <button type="button" disabled={pending || callingCodes.length === 0} onClick={() => void createManualLink()}>Create link</button>
+              <button type="submit" className={pending ? "is-pending" : undefined} disabled={pending || callingCodes.length === 0} aria-busy={pending || undefined}>
+                {pending ? "Sending..." : "Send a WhatsApp link"}
+              </button>
+              <button type="button" className={pending ? "is-pending" : undefined} disabled={pending || callingCodes.length === 0} aria-busy={pending || undefined} onClick={() => void createManualLink()}>
+                {pending ? "Saving..." : "Create link"}
+              </button>
               {manualLink ? (
                 <label>
                   Registration link

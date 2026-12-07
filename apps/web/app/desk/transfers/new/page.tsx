@@ -33,6 +33,8 @@ import { useSession } from "../../../lib/session";
 import { entryPreview } from "../../../ui/preview-principals";
 import { readMembershipId, subscribeMembership } from "../../../lib/workspace";
 import { Button, ButtonLink, InlineAlert, PageHeader } from "../../../ui/components";
+import { LoadingState } from "../../../ui/states";
+import { useSaveLock } from "../../../ui/use-save-lock";
 import { IssuedReceiptSlip } from "../../../ui/issued-receipt";
 
 type Lookup = {
@@ -171,6 +173,8 @@ export default function NewTransferPage() {
   const formEpoch = useRef(0);
   const lookupGeneration = useRef(0);
   const [sending, setSending] = useState(false);
+  const sendLock = useRef(false);
+  const lookup = useSaveLock();
   const [capacityEpoch, setCapacityEpoch] = useState(0);
   const [senderReceipt, setSenderReceipt] = useState<{
     transferId: string;
@@ -504,23 +508,26 @@ export default function NewTransferPage() {
       setLookupError("Enter a valid mobile number for this country.");
       return;
     }
-    const found = await findCustomer(phone.e164);
-    if ("stale" in found) {
-      return;
-    }
-    if ("error" in found) {
-      setLookupError(found.error);
-      setSenderMiss(found.miss);
-      return;
-    }
-    listGeneration.current += 1;
-    setReceivers([]);
-    setReceiverCursor(null);
-    setReceiversLoaded(false);
-    setReceiverQuery("");
-    setSelectedCountry(null);
-    remember(applySender(readCounterTransfer(), found.party));
-    void loadReceivers(found.party.customerId, "", null, false);
+    const senderNumber = phone.e164;
+    await lookup.run(async () => {
+      const found = await findCustomer(senderNumber);
+      if ("stale" in found) {
+        return;
+      }
+      if ("error" in found) {
+        setLookupError(found.error);
+        setSenderMiss(found.miss);
+        return;
+      }
+      listGeneration.current += 1;
+      setReceivers([]);
+      setReceiverCursor(null);
+      setReceiversLoaded(false);
+      setReceiverQuery("");
+      setSelectedCountry(null);
+      remember(applySender(readCounterTransfer(), found.party));
+      void loadReceivers(found.party.customerId, "", null, false);
+    }, "sender");
   }
 
   function changeSender(): void {
@@ -592,24 +599,27 @@ export default function NewTransferPage() {
       setExistingError("The receiver is a different person from the sender.");
       return;
     }
-    const found = await findCustomer(phone.e164);
-    if ("stale" in found) {
-      return;
-    }
-    if ("error" in found) {
-      if (found.miss) {
-        setReceiverMiss(true);
+    const receiverNumber = phone.e164;
+    await lookup.run(async () => {
+      const found = await findCustomer(receiverNumber);
+      if ("stale" in found) {
         return;
       }
-      setExistingError(found.error);
-      return;
-    }
-    if (found.party.customerId === usable(draft.sender)?.customerId) {
-      setExistingError("The receiver is a different person from the sender.");
-      return;
-    }
-    setSelectedCountry(destinationCountry);
-    remember(applyReceiver(readCounterTransfer(), found.party));
+      if ("error" in found) {
+        if (found.miss) {
+          setReceiverMiss(true);
+          return;
+        }
+        setExistingError(found.error);
+        return;
+      }
+      if (found.party.customerId === usable(draft.sender)?.customerId) {
+        setExistingError("The receiver is a different person from the sender.");
+        return;
+      }
+      setSelectedCountry(destinationCountry);
+      remember(applyReceiver(readCounterTransfer(), found.party));
+    }, "receiver");
   }
 
   function register(slot: "sender" | "receiver"): void {
@@ -831,7 +841,7 @@ export default function NewTransferPage() {
           onDismiss={() => setSenderReceipt(null)}
         />
       ) : null}
-      {setup.status === "loading" ? <p className="send-note">Checking workspace setup.</p> : null}
+      {setup.status === "loading" ? <LoadingState label="Checking workspace setup." /> : null}
       {setup.status === "error" ? <InlineAlert tone="danger">Unable to load the workspace setup.</InlineAlert> : null}
       {setup.status === "ready" && setup.missing.length > 0 ? (
         <InlineAlert tone="info">
@@ -886,6 +896,10 @@ export default function NewTransferPage() {
                     );
                     return;
                   }
+                  if (sendLock.current) {
+                    return;
+                  }
+                  sendLock.current = true;
                   setSending(true);
                   let current = eligibility?.amount === minor ? eligibility : null;
                   if (!current) {
@@ -900,18 +914,21 @@ export default function NewTransferPage() {
                     );
                     if (!preview.ok) {
                       setAmountError("The sending limit could not be checked.");
-                      setSending(false);
+                      sendLock.current = false;
+                    setSending(false);
                       return;
                     }
                     current = { decision: preview.data.decision, notice: preview.data.notice, amount: minor };
                     setEligibility(current);
                   }
                   if (current.decision === "BLOCK_AT_COUNTER") {
+                    sendLock.current = false;
                     setSending(false);
                     return;
                   }
                   if (!usable(readCounterTransfer().receiver) && !receiverMiss) {
                     setAmountError("Find the receiver mobile number. The name form opens when nobody matches.");
+                    sendLock.current = false;
                     setSending(false);
                     return;
                   }
@@ -984,7 +1001,8 @@ export default function NewTransferPage() {
                       error: issued.ok ? "" : "The sender receipt is not ready to print. Open the transfer and try again.",
                     });
                     } finally {
-                      setSending(false);
+                      sendLock.current = false;
+                    setSending(false);
                     }
                   })();
                 }}
@@ -1011,7 +1029,7 @@ export default function NewTransferPage() {
                     </div>
                   ) : (
                     <>
-                      {!receiversLoaded && !receiverListError ? <p className="send-note">Loading receivers.</p> : null}
+                      {!receiversLoaded && !receiverListError ? <LoadingState label="Loading receivers." /> : null}
                       {receiverListError ? <InlineAlert tone="danger">{receiverListError}</InlineAlert> : null}
                       {receivers.length > 0 ? (
                         <>
@@ -1084,7 +1102,7 @@ export default function NewTransferPage() {
                       onCountry={chooseCountry}
                       onCity={chooseCity}
                     />
-                    {destinationCountry && !destinationCityCatalog.ready ? <p className="send-note">Loading cities.</p> : null}
+                    {destinationCountry && !destinationCityCatalog.ready ? <LoadingState label="Loading cities." /> : null}
                   </div>
                   {showReceiverMobile && receiverPhone ? (
                     <div className="send-find">
@@ -1112,8 +1130,8 @@ export default function NewTransferPage() {
                           />
                         </span>
                       </label>
-                      <Button type="button" variant="secondary" onClick={() => void findReceiverByMobile()}>
-                        Find
+                      <Button type="button" variant="secondary" pending={lookup.busy("receiver")} disabled={lookup.pending} onClick={() => void findReceiverByMobile()}>
+                        {lookup.busy("receiver") ? "Loading..." : "Find"}
                       </Button>
                     </div>
                   ) : null}
@@ -1214,8 +1232,8 @@ export default function NewTransferPage() {
                       </Button>
                     ) : null}
                     {reviewAllowed && !(eligibility?.decision === "BLOCK_AT_COUNTER" && eligibility.amount === minor) ? (
-                      <Button type="submit" disabled={!quoteMatches || sending}>
-                        Submit
+                      <Button type="submit" pending={sending} disabled={!quoteMatches || sending}>
+                        {sending ? "Sending..." : "Submit"}
                       </Button>
                     ) : null}
                     {reviewAllowed && eligibility?.decision === "REQUIRE_APPROVAL" && eligibility.amount === minor ? (
@@ -1256,7 +1274,9 @@ export default function NewTransferPage() {
                   />
                 </span>
               </label>
-              <Button type="submit">Find sender</Button>
+              <Button type="submit" pending={lookup.busy("sender")} disabled={lookup.pending}>
+                {lookup.busy("sender") ? "Loading..." : "Find sender"}
+              </Button>
               <p className="send-note">Search uses the mobile number only. A match is the current number holder. It is not proof of identity.</p>
               {lookupError ? <InlineAlert tone="danger">{lookupError}</InlineAlert> : null}
               {senderMiss && missedSender ? (
@@ -1275,14 +1295,12 @@ export default function NewTransferPage() {
             <p className="send-note">Find the sender to enter the receiver and the amount on this screen.</p>
           </>
         )
+      ) : capacity ? (
+        <p className="send-note">This desk has no credit to send. The transfer form stays closed until available to send is above zero.</p>
+      ) : capacityNote ? (
+        <p className="send-note">Available to send could not be loaded, so the transfer form stays closed.</p>
       ) : (
-        <p className="send-note">
-          {capacity
-            ? "This desk has no credit to send. The transfer form stays closed until available to send is above zero."
-            : capacityNote
-              ? "Available to send could not be loaded, so the transfer form stays closed."
-              : "Checking how much this desk can send."}
-        </p>
+        <LoadingState label="Checking how much this desk can send." />
       )}
     </section>
   );

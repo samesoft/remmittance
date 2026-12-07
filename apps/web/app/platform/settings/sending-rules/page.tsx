@@ -7,6 +7,7 @@ import { useCountryCatalog } from "../../../lib/country-catalog";
 import { useSession } from "../../../lib/session";
 import { Button, FieldCaption, FormTabs, InlineAlert, PageHeader, StatusBadge } from "../../../ui/components";
 import { FormPage } from "../../../ui/patterns";
+import { useSaveLock } from "../../../ui/use-save-lock";
 import { entryPreview } from "../../../ui/preview-principals";
 import { statusTone } from "../../../ui/status";
 
@@ -68,6 +69,7 @@ const modeLabels: Record<(typeof modes)[number], string> = {
 
 export default function SendingRulesPage() {
   const session = useSession();
+  const saveLock = useSaveLock();
   const [rules, setRules] = useState<Rule[]>([]);
   const [country, setCountry] = useState("");
   const [exactLimitAction, setExactLimitAction] = useState("CONTINUE");
@@ -258,21 +260,23 @@ export default function SendingRulesPage() {
       setNotice("This preview does not save the draft.");
       return;
     }
-    const result = await apiRequest<Rule>(targetId ? `/sending-rules/${targetId}` : "/sending-rules", session.token, {
-      method: targetId ? "PUT" : "POST",
-      body: JSON.stringify(body),
-    });
-    if (!result.ok) {
-      setError(ruleError(result.error));
-      if (result.error === "country_requires_explicit_mode" || result.error === "amount_required" || result.error === "bands") {
-        setTab("limits");
+    await saveLock.run(async () => {
+      const result = await apiRequest<Rule>(targetId ? `/sending-rules/${targetId}` : "/sending-rules", session.token, {
+        method: targetId ? "PUT" : "POST",
+        body: JSON.stringify(body),
+      });
+      if (!result.ok) {
+        setError(ruleError(result.error));
+        if (result.error === "country_requires_explicit_mode" || result.error === "amount_required" || result.error === "bands") {
+          setTab("limits");
+        }
+        return;
       }
-      return;
-    }
-    setEditingId(result.data.id);
-    setSavedTimezone(result.data.timezone);
-    setNotice(`Draft saved. Effective single ${amountText(result.data.preview.single)}. Effective monthly ${amountText(result.data.preview.monthly)}. ${result.data.preview.thresholdMeaning}`);
-    load();
+      setEditingId(result.data.id);
+      setSavedTimezone(result.data.timezone);
+      setNotice(`Draft saved. Effective single ${amountText(result.data.preview.single)}. Effective monthly ${amountText(result.data.preview.monthly)}. ${result.data.preview.thresholdMeaning}`);
+      load();
+    }, "draft");
   }
 
   async function removeDraft(rule: Rule): Promise<void> {
@@ -290,16 +294,18 @@ export default function SendingRulesPage() {
       setNotice("This preview does not delete the draft.");
       return;
     }
-    const result = await apiRequest<{ id: string }>(`/sending-rules/${rule.id}`, session.token, { method: "DELETE" });
-    if (!result.ok) {
-      setError(result.error === "immutable" ? "A published rule stays as it was published." : "The draft could not be deleted.");
-      return;
-    }
-    if (editingId === rule.id) {
-      clearDraft();
-    }
-    setNotice("Draft deleted. Published rules are unchanged.");
-    load();
+    await saveLock.run(async () => {
+      const result = await apiRequest<{ id: string }>(`/sending-rules/${rule.id}`, session.token, { method: "DELETE" });
+      if (!result.ok) {
+        setError(result.error === "immutable" ? "A published rule stays as it was published." : "The draft could not be deleted.");
+        return;
+      }
+      if (editingId === rule.id) {
+        clearDraft();
+      }
+      setNotice("Draft deleted. Published rules are unchanged.");
+      load();
+    }, `delete:${rule.id}`);
   }
 
   async function publish(id: string): Promise<void> {
@@ -309,13 +315,15 @@ export default function SendingRulesPage() {
       setNotice("This preview does not publish the draft.");
       return;
     }
-    const result = await apiRequest<Rule>(`/sending-rules/${id}/publication`, session.token, { method: "POST" });
-    if (!result.ok) {
-      setError("The draft could not be published.");
-      return;
-    }
-    setNotice("Published. This version is immutable.");
-    load();
+    await saveLock.run(async () => {
+      const result = await apiRequest<Rule>(`/sending-rules/${id}/publication`, session.token, { method: "POST" });
+      if (!result.ok) {
+        setError("The draft could not be published.");
+        return;
+      }
+      setNotice("Published. This version is immutable.");
+      load();
+    }, `publish:${id}`);
   }
 
   return (
@@ -452,7 +460,9 @@ export default function SendingRulesPage() {
       </div>
       <p>A stricter approved customer limit can require review sooner. It cannot turn a country hard block into a review. A missing policy does not mean unlimited.</p>
       <div className="ui-rules-actions">
-        <Button onClick={() => void saveRule()} disabled={!country}>{editingId || rules.some((rule) => rule.status === "DRAFT" && sameScope(rule, country, region)) ? "Save changes" : "Save draft"}</Button>
+        <Button onClick={() => void saveRule()} pending={saveLock.busy("draft")} disabled={!country || saveLock.pending}>
+          {saveLock.busy("draft") ? "Saving..." : editingId || rules.some((rule) => rule.status === "DRAFT" && sameScope(rule, country, region)) ? "Save changes" : "Save draft"}
+        </Button>
         {editingId ? <Button variant="secondary" onClick={clearDraft}>Cancel edit</Button> : null}
       </div>
       {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
@@ -480,8 +490,12 @@ export default function SendingRulesPage() {
                 {rule.status === "DRAFT" ? (
                   <div className="ui-rules-actions">
                     <Button variant="secondary" onClick={() => beginEdit(rule)}>Edit</Button>
-                    <Button variant="secondary" onClick={() => void removeDraft(rule)}>Delete</Button>
-                    <Button onClick={() => void publish(rule.id)}>Publish</Button>
+                    <Button variant="secondary" pending={saveLock.busy(`delete:${rule.id}`)} disabled={saveLock.pending} onClick={() => void removeDraft(rule)}>
+                      {saveLock.busy(`delete:${rule.id}`) ? "Saving..." : "Delete"}
+                    </Button>
+                    <Button pending={saveLock.busy(`publish:${rule.id}`)} disabled={saveLock.pending} onClick={() => void publish(rule.id)}>
+                      {saveLock.busy(`publish:${rule.id}`) ? "Publishing..." : "Publish"}
+                    </Button>
                   </div>
                 ) : null}
               </td>

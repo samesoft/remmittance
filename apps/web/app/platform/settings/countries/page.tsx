@@ -109,7 +109,7 @@ export default function CountriesPage() {
             ))}
           </select>
         </label>
-        <Button disabled={pending || code.length === 0} onClick={() => void addCountry()}>
+        <Button pending={pending} disabled={pending || code.length === 0} onClick={() => void addCountry()}>
           {pending ? "Saving..." : "Add country"}
         </Button>
         {saved.length === 0 ? <p>No countries have been added yet.</p> : null}

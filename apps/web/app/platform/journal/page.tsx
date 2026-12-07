@@ -7,6 +7,7 @@ import { formatMinorUnits } from "../../lib/money";
 import { useSession } from "../../lib/session";
 import { Button, DataTable, EmptyState, InlineAlert, PageHeader } from "../../ui/components";
 import { ListPage } from "../../ui/patterns";
+import { LoadingState } from "../../ui/states";
 
 type JournalLine = {
   account: string;
@@ -184,7 +185,7 @@ export default function TransferJournalPage() {
       }
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
-      {!loaded && !error && session.token ? <p className="send-note">Loading the journal.</p> : null}
+      {!loaded && !error && session.token ? <LoadingState label="Loading the journal." /> : null}
       {report && !report.timezoneConfigured ? (
         <EmptyState
           title="The day is not configured"

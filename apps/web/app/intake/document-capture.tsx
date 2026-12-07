@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiBaseUrl } from "../lib/api";
 import { entryPreview } from "../ui/preview-principals";
 
@@ -25,6 +25,7 @@ export function DocumentCapture(props: CaptureProps) {
   const [files, setFiles] = useState<Record<string, File>>({});
   const [feedback, setFeedback] = useState("");
   const [pending, setPending] = useState(false);
+  const uploadLock = useRef(false);
 
   function headers(): Record<string, string> {
     if (props.intakeToken) {
@@ -56,6 +57,10 @@ export function DocumentCapture(props: CaptureProps) {
   }, [props.intakeToken, props.intakeId, props.operatorToken]);
 
   async function upload(rule: Rule, side: "FRONT" | "BACK", file: File): Promise<void> {
+    if (uploadLock.current) {
+      return;
+    }
+    uploadLock.current = true;
     setPending(true);
     setFeedback("");
     const key = `${rule.documentType}-${side}`;
@@ -70,6 +75,7 @@ export function DocumentCapture(props: CaptureProps) {
     });
     if (!opened.ok) {
       setFeedback("Retry the upload.");
+      uploadLock.current = false;
       setPending(false);
       return;
     }
@@ -80,7 +86,8 @@ export function DocumentCapture(props: CaptureProps) {
       body: file,
       cache: "no-store",
     });
-    setPending(false);
+    uploadLock.current = false;
+      setPending(false);
     if (!stored.ok) {
       const failed = (await stored.json()) as { feedback?: string };
       setFeedback(failed.feedback ?? "Retry the upload.");
@@ -116,6 +123,7 @@ export function DocumentCapture(props: CaptureProps) {
   return (
     <section data-capture={props.cameraOnly ? "camera" : "desk"}>
       <h2>{props.cameraOnly ? "Take a picture" : "Document"}</h2>
+      {pending ? <p className="ui-loading" role="status">Saving the document.</p> : null}
       {props.cameraOnly ? <p>A readable picture fills the name and date of birth. Check the spelling before you send.</p> : null}
       {previewCamera ? (
         <label className="camera-capture">
@@ -150,6 +158,7 @@ export function DocumentCapture(props: CaptureProps) {
                     type="file"
                     accept="image/*"
                     capture="environment"
+                    disabled={pending}
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       event.currentTarget.value = "";
@@ -167,6 +176,7 @@ export function DocumentCapture(props: CaptureProps) {
                       type="file"
                       accept="image/*"
                       capture="environment"
+                      disabled={pending}
                       onChange={(event) => {
                         const file = event.target.files?.[0];
                         if (file) {
@@ -180,6 +190,7 @@ export function DocumentCapture(props: CaptureProps) {
                     <input
                       type="file"
                       accept="image/jpeg,image/png,application/pdf"
+                      disabled={pending}
                       onChange={(event) => {
                         const file = event.target.files?.[0];
                         if (file) {
@@ -191,8 +202,8 @@ export function DocumentCapture(props: CaptureProps) {
                 </>
               )}
               {files[key] ? (
-                <button type="button" disabled={pending} onClick={() => void upload(rule, side, files[key] as File)}>
-                  Retry
+                <button type="button" className={pending ? "is-pending" : undefined} disabled={pending} aria-busy={pending || undefined} onClick={() => void upload(rule, side, files[key] as File)}>
+                  {pending ? "Saving..." : "Retry"}
                 </button>
               ) : null}
               {previews[key] ? (

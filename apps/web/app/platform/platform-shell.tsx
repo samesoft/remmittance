@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useSession } from "../lib/session";
+import { LoadingState } from "../ui/states";
 
 export function PlatformShell({ children }: { children: ReactNode }) {
   const session = useSession();
@@ -42,7 +43,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
         <Link href="/platform/settings/transfer-purposes">Transfer purposes</Link>
         <Link href="/desk">Desk</Link>
       </nav>
-      {loading ? <p>Loading the session.</p> : null}
+      {loading ? <LoadingState label="Loading the session." /> : null}
       {admin ? children : null}
     </div>
   );

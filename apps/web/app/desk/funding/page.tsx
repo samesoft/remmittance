@@ -6,6 +6,8 @@ import { useSession } from "../../lib/session";
 import { readMembershipId } from "../../lib/workspace";
 import { Button, InlineAlert, PageHeader } from "../../ui/components";
 import { FormPage } from "../../ui/patterns";
+import { LoadingState } from "../../ui/states";
+import { useSaveLock } from "../../ui/use-save-lock";
 
 type NamedAgent = { id: string; name: string };
 
@@ -27,6 +29,8 @@ export default function FundingPage() {
   const [reference, setReference] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [agentsLoaded, setAgentsLoaded] = useState(false);
+  const saveLock = useSaveLock();
 
   useEffect(() => {
     if (!session.token || !finance) {
@@ -35,6 +39,7 @@ export default function FundingPage() {
     const memberships = session.principal?.memberships ?? [];
     void apiRequest<{ mainAgents: Array<{ id: string; code: string; name: string }> }>("/main-agents", session.token).then(
       (result) => {
+        setAgentsLoaded(true);
         const listed = result.ok
           ? result.data.mainAgents.map((agent) => ({ id: agent.id, name: agent.name.trim() || agent.code.trim() }))
           : memberships.map((membership) => ({ id: membership.mainAgentId, name: membership.businessName.trim() }));
@@ -84,17 +89,19 @@ export default function FundingPage() {
       setError("Enter a credit limit in dollars and cents.");
       return;
     }
-    const result = await apiRequest(`/main-agents/${tenantId}/funding-facility`, session.token, {
-      method: "PUT",
-      body: JSON.stringify({ amountMinor, currencyCode: "USD" }),
-    });
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setNotice("Approved credit saved. This does not post a deposit.");
-    setError("");
-    setCredit("");
+    await saveLock.run(async () => {
+      const result = await apiRequest(`/main-agents/${tenantId}/funding-facility`, session.token, {
+        method: "PUT",
+        body: JSON.stringify({ amountMinor, currencyCode: "USD" }),
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setNotice("Approved credit saved. This does not post a deposit.");
+      setError("");
+      setCredit("");
+    }, "credit");
   }
 
   async function recordDeposit(event: FormEvent) {
@@ -108,25 +115,27 @@ export default function FundingPage() {
       setError("Enter a deposit amount in dollars and cents.");
       return;
     }
-    const result = await apiRequest(`/adjustments`, session.token, {
-      method: "POST",
-      headers: { "idempotency-key": idempotencyKey() },
-      body: JSON.stringify({
-        mainAgentId: tenantId,
-        kind: "PREPAID_TOPUP",
-        amountMinor,
-        currencyCode: "USD",
-        reference,
-      }),
-    });
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setNotice("Deposit recorded. The prepaid balance includes this amount.");
-    setError("");
-    setAmount("");
-    setReference("");
+    await saveLock.run(async () => {
+      const result = await apiRequest(`/adjustments`, session.token, {
+        method: "POST",
+        headers: { "idempotency-key": idempotencyKey() },
+        body: JSON.stringify({
+          mainAgentId: tenantId,
+          kind: "PREPAID_TOPUP",
+          amountMinor,
+          currencyCode: "USD",
+          reference,
+        }),
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setNotice("Deposit recorded. The prepaid balance includes this amount.");
+      setError("");
+      setAmount("");
+      setReference("");
+    }, "deposit");
   }
 
   return (
@@ -141,6 +150,7 @@ export default function FundingPage() {
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
+      {finance && !agentsLoaded && !error ? <LoadingState label="Loading main agents." /> : null}
       {finance ? (
         <>
           <div className="ui-form">
@@ -171,8 +181,8 @@ export default function FundingPage() {
               <input value={credit} onChange={(event) => setCredit(event.target.value)} inputMode="decimal" required />
             </label>
             <p className="hint">This ceiling does not post a deposit or add prepaid money.</p>
-            <Button type="submit" disabled={!tenantId}>
-              Save credit limit
+            <Button type="submit" pending={saveLock.busy("credit")} disabled={!tenantId || saveLock.pending}>
+              {saveLock.busy("credit") ? "Saving..." : "Save credit limit"}
             </Button>
           </form>
           <form className="ui-form" onSubmit={(event) => void recordDeposit(event)}>
@@ -185,8 +195,8 @@ export default function FundingPage() {
               <input value={reference} onChange={(event) => setReference(event.target.value)} required />
             </label>
             <p className="hint">A deposit increases prepaid only. It does not raise a branch cap or create a second pool of money.</p>
-            <Button type="submit" disabled={!tenantId}>
-              Record deposit
+            <Button type="submit" pending={saveLock.busy("deposit")} disabled={!tenantId || saveLock.pending}>
+              {saveLock.busy("deposit") ? "Saving..." : "Record deposit"}
             </Button>
           </form>
         </>

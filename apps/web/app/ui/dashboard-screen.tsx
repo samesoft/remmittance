@@ -359,11 +359,14 @@ function MainAgentOverview({
         }
       />
       {loading ? (
+        <>
+        <LoadingState label="Loading the dashboard." />
         <div className="dash-kpis" aria-busy="true" aria-label="Loading the dashboard.">
           {["Available funding", "Sent today", "Sent this month", "Pending compliance"].map((label) => (
             <div key={label} className="ui-fact dash-skeleton" />
           ))}
         </div>
+        </>
       ) : null}
       {failed ? (
         <div className="ui-empty" role="alert">

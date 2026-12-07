@@ -5,11 +5,21 @@ import { cloneElement, isValidElement, type ButtonHTMLAttributes, type InputHTML
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "quiet";
+  pending?: boolean;
   ref?: Ref<HTMLButtonElement>;
 };
 
-export function Button({ variant = "primary", className, type = "button", ref, ...props }: ButtonProps) {
-  return <button ref={ref} type={type} className={join("ui-button", `ui-button-${variant}`, className)} {...props} />;
+export function Button({ variant = "primary", className, type = "button", ref, pending = false, disabled, ...props }: ButtonProps) {
+  return (
+    <button
+      ref={ref}
+      type={type}
+      {...props}
+      className={join("ui-button", `ui-button-${variant}`, pending ? "is-pending" : undefined, className)}
+      disabled={Boolean(disabled) || pending}
+      aria-busy={pending || undefined}
+    />
+  );
 }
 
 export function ButtonLink({

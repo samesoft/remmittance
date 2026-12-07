@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { readMembershipId, saveMembershipId } from "../lib/workspace";
 import { useSession } from "../lib/session";
+import { LoadingState } from "../ui/states";
 
 const roles = ["MAIN_ADMIN", "MAIN_AGENT_ADMIN"] as const;
 
@@ -55,7 +56,7 @@ export function AgentShell({ children }: { children: ReactNode }) {
         <Link href="/desk">Desk</Link>
       </nav>
       {session.error ? <p className="error">{session.error}</p> : null}
-      {loading ? <p>Loading the session.</p> : null}
+      {loading ? <LoadingState label="Loading the session." /> : null}
       {!loading && matches.length === 0 ? <p>This screen is limited to a main-agent administrator.</p> : null}
       {matches.length > 1 ? (
         <label>

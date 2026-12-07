@@ -101,7 +101,7 @@ export default function ExchangeRatePage() {
       <div className="ui-form ui-exchange">
         {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
         {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
-        {!quote ? <p>Loading the exchange rate.</p> : null}
+        {!quote ? <p className="ui-loading" role="status">Loading the exchange rate.</p> : null}
         {quote && !quote.operatingCountry ? (
           <p>Set this main agent's operating country on the legal profile before choosing a rate.</p>
         ) : null}
@@ -127,7 +127,7 @@ export default function ExchangeRatePage() {
               </label>
             )}
             {quote.locked ? null : (
-              <Button disabled={pending || rate.trim().length === 0} onClick={() => void save()}>
+              <Button pending={pending} disabled={pending || rate.trim().length === 0} onClick={() => void save()}>
                 {pending ? "Saving..." : "Save rate"}
               </Button>
             )}

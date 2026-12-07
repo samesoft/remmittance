@@ -197,7 +197,7 @@ export default function CompanyPage() {
         {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
         {saved ? <InlineAlert tone="success">{saved}</InlineAlert> : null}
         <div className="ui-form-actions">
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" pending={pending} disabled={pending}>
             {pending ? "Saving..." : "Save company"}
           </Button>
         </div>

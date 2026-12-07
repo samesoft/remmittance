@@ -7,7 +7,9 @@ import { useCountryCatalog } from "../../../lib/country-catalog";
 import { useSession } from "../../../lib/session";
 import { Button, DataTable, EmptyState, FieldCaption, InlineAlert, PageHeader, StatusBadge } from "../../../ui/components";
 import { ListPage } from "../../../ui/patterns";
+import { LoadingState } from "../../../ui/states";
 import { entryPreview } from "../../../ui/preview-principals";
+import { useSaveLock } from "../../../ui/use-save-lock";
 import { statusTone } from "../../../ui/status";
 
 type Requirement = {
@@ -28,7 +30,9 @@ type Requirement = {
 export default function AgentRequirementsPage() {
   const session = useSession();
   const [rows, setRows] = useState<Requirement[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
+  const saveLock = useSaveLock();
   const [title, setTitle] = useState("");
   const [country, setCountry] = useState("");
   const [region, setRegion] = useState("");
@@ -46,9 +50,11 @@ export default function AgentRequirementsPage() {
 
   function load(): void {
     if (entryPreview || !session.token || !admin) {
+      setLoaded(true);
       return;
     }
     void apiRequest<Requirement[]>("/agent-requirements", session.token).then((result) => {
+      setLoaded(true);
       if (!result.ok) {
         setError(result.error);
         return;
@@ -69,6 +75,7 @@ export default function AgentRequirementsPage() {
       return;
     }
     setError("");
+    await saveLock.run(async () => {
     const items = [{ kind: "REGISTRATION", code: registrationCode, requirement: registrationNeed }];
     if (documentCode.trim()) {
       items.push({ kind: "DOCUMENT", code: documentCode.trim(), requirement: documentNeed });
@@ -94,6 +101,7 @@ export default function AgentRequirementsPage() {
     }
     setTitle("");
     load();
+    }, "draft");
   }
 
   return (
@@ -193,10 +201,13 @@ export default function AgentRequirementsPage() {
             <option value="BLOCK_NEW_TRANSFERS">Block new transfers</option>
           </select>
         </label>
-        <Button type="submit">Save draft</Button>
+        <Button type="submit" pending={saveLock.busy("draft")} disabled={saveLock.pending}>
+          {saveLock.busy("draft") ? "Saving..." : "Save draft"}
+        </Button>
       </form>
+      {admin && !entryPreview && !loaded && !error ? <LoadingState label="Loading agent requirements." /> : null}
       <div>
-      {rows.length === 0 ? (
+      {loaded && rows.length === 0 ? (
         <EmptyState title="No agent requirements yet" description="Save one default checklist. It covers every country until a country rule replaces it." />
       ) : (
         <DataTable

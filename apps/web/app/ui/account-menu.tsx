@@ -125,7 +125,7 @@ export function AccountMenu({
             </FormField>
             {error ? <p className="error">{error}</p> : null}
             {notice ? <p>{notice}</p> : null}
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" pending={pending} disabled={pending}>
               {pending ? "Saving..." : "Save"}
             </Button>
           </form>

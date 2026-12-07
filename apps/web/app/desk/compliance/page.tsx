@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { saveControl } from "../../ui/save-lock";
+import { LoadingState } from "../../ui/states";
+import { useSaveLock } from "../../ui/use-save-lock";
 
 type HistoryEntry = {
   action: string;
@@ -53,6 +56,8 @@ function amount(value: number | null, currency: string): string {
 export default function ComplianceQueuePage() {
   const session = useSession();
   const [cases, setCases] = useState<ComplianceCase[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const saveLock = useSaveLock();
   const [selectedId, setSelectedId] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -61,6 +66,7 @@ export default function ComplianceQueuePage() {
 
   async function load() {
     const result = await apiRequest<ComplianceCase[]>("/compliance/cases", session.token);
+    setLoaded(true);
     if (!result.ok) {
       setCases([]);
       setError(
@@ -91,7 +97,9 @@ export default function ComplianceQueuePage() {
     if (!selected) {
       return;
     }
-    const result = await apiRequest<DecisionResponse>(`/compliance/cases/${selected.id}/decision`, session.token, {
+    const caseId = selected.id;
+    await saveLock.run(async () => {
+    const result = await apiRequest<DecisionResponse>(`/compliance/cases/${caseId}/decision`, session.token, {
       method: "POST",
       body: JSON.stringify({
         action,
@@ -123,6 +131,7 @@ export default function ComplianceQueuePage() {
     setError("");
     setReason("");
     await load();
+    }, action);
   }
 
   return (
@@ -132,7 +141,8 @@ export default function ComplianceQueuePage() {
       <p><a href="/desk/compliance/report">Case report</a></p>
       {error ? <p className="error">{error}</p> : null}
       {notice ? <p>{notice}</p> : null}
-      {!error && cases.length === 0 ? <p>No transfers are waiting for review.</p> : null}
+      {!loaded && !error ? <LoadingState label="Loading compliance cases." /> : null}
+      {loaded && !error && cases.length === 0 ? <p>No transfers are waiting for review.</p> : null}
       <ul>
         {cases.map((item) => (
           <li key={item.id}>
@@ -173,11 +183,19 @@ export default function ComplianceQueuePage() {
             <textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} />
           </label>
           <div>
-            <button type="button" onClick={() => void decide("APPROVE")}>Approve this transfer</button>
-            <button type="button" onClick={() => void decide("REJECT")}>Reject</button>
-            <button type="button" onClick={() => void decide("REQUEST_INFORMATION")}>Request information</button>
+            <button type="button" {...saveControl(saveLock.busy("APPROVE"), saveLock.pending)} onClick={() => void decide("APPROVE")}>
+              {saveLock.busy("APPROVE") ? "Saving..." : "Approve this transfer"}
+            </button>
+            <button type="button" {...saveControl(saveLock.busy("REJECT"), saveLock.pending)} onClick={() => void decide("REJECT")}>
+              {saveLock.busy("REJECT") ? "Saving..." : "Reject"}
+            </button>
+            <button type="button" {...saveControl(saveLock.busy("REQUEST_INFORMATION"), saveLock.pending)} onClick={() => void decide("REQUEST_INFORMATION")}>
+              {saveLock.busy("REQUEST_INFORMATION") ? "Saving..." : "Request information"}
+            </button>
             {pendingChange ? (
-              <button type="button" onClick={() => void decide("APPROVE", true)}>Confirm approval with the current evaluation</button>
+              <button type="button" {...saveControl(saveLock.busy("APPROVE"), saveLock.pending)} onClick={() => void decide("APPROVE", true)}>
+                {saveLock.busy("APPROVE") ? "Saving..." : "Confirm approval with the current evaluation"}
+              </button>
             ) : null}
           </div>
         </section>

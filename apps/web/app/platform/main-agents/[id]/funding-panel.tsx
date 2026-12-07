@@ -3,6 +3,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest, dollarsToMinor, formatMinor } from "../../../lib/api";
 import { Button, ButtonLink, InlineAlert, StatusBadge } from "../../../ui/components";
+import { LoadingState } from "../../../ui/states";
+import { useSaveLock } from "../../../ui/use-save-lock";
 
 type Figures = {
   currencyCode: string;
@@ -59,9 +61,12 @@ export function FundingPanel({
   const [credit, setCredit] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const saveLock = useSaveLock();
 
   async function load(): Promise<void> {
     const result = await apiRequest<Funding>(`/main-agents/${mainAgentId}/funding`, token);
+    setLoaded(true);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -85,18 +90,20 @@ export function FundingPanel({
       setError("Enter a credit limit in dollars and cents.");
       return;
     }
-    const result = await apiRequest(`/main-agents/${mainAgentId}/funding-facility`, token, {
-      method: "PUT",
-      body: JSON.stringify({ amountMinor, currencyCode: "USD" }),
-    });
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setNotice("Approved credit saved. This does not post a deposit.");
-    setError("");
-    setCredit("");
-    await load();
+    await saveLock.run(async () => {
+      const result = await apiRequest(`/main-agents/${mainAgentId}/funding-facility`, token, {
+        method: "PUT",
+        body: JSON.stringify({ amountMinor, currencyCode: "USD" }),
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setNotice("Approved credit saved. This does not post a deposit.");
+      setError("");
+      setCredit("");
+      await load();
+    }, "credit");
   }
 
   const figures = funding
@@ -114,6 +121,7 @@ export function FundingPanel({
     <div className="ui-funding">
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
+      {!loaded && !error ? <LoadingState label="Loading funding." /> : null}
       {funding ? (
         <div className="ui-settings-split">
           <section className="ui-settings-card">
@@ -132,7 +140,9 @@ export function FundingPanel({
                   Approved credit limit in USD
                   <input value={credit} onChange={(event) => setCredit(event.target.value)} inputMode="decimal" required />
                 </label>
-                <Button type="submit">Save credit limit</Button>
+                <Button type="submit" pending={saveLock.busy("credit")} disabled={saveLock.pending}>
+                  {saveLock.busy("credit") ? "Saving..." : "Save credit limit"}
+                </Button>
                 <p className="hint">This ceiling does not post a deposit or add prepaid money.</p>
               </form>
             ) : (

@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { apiRequest } from "../../lib/api";
+import { saveControl } from "../../ui/save-lock";
+import { useSaveLock } from "../../ui/use-save-lock";
 import { useSessionToken } from "../../lib/use-session-token";
 
 export default function ServeCustomerPage() {
@@ -16,10 +18,12 @@ export default function ServeCustomerPage() {
   const [reference, setReference] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const saveLock = useSaveLock();
 
   async function start(event: FormEvent) {
     event.preventDefault();
     setError("");
+    await saveLock.run(async () => {
     const result = await apiRequest<{ id: string }>("/customer-verification-sessions", token, {
       method: "POST",
       body: JSON.stringify({ purpose, e164, givenName, familyName }),
@@ -30,10 +34,12 @@ export default function ServeCustomerPage() {
     }
     setSessionId(result.data.id);
     setMessage("Session started. A phone match is not access to a profile.");
+    }, "start");
   }
 
   async function decide(decision: "create" | "reuse") {
     setError("");
+    await saveLock.run(async () => {
     const result = await apiRequest<{ customerId: string; customerReference: string }>(
       `/customer-verification-sessions/${sessionId}/fake-decision`,
       token,
@@ -50,6 +56,7 @@ export default function ServeCustomerPage() {
       return;
     }
     router.push(`/desk/customers/${result.data.customerId}`);
+    }, "decide");
   }
 
   return (
@@ -76,8 +83,8 @@ export default function ServeCustomerPage() {
           Family name
           <input value={familyName} onChange={(event) => setFamilyName(event.target.value)} required />
         </label>
-        <button type="submit" disabled={!token}>
-          Start session
+        <button type="submit" {...saveControl(saveLock.busy("start"), !token || saveLock.pending)}>
+          {saveLock.busy("start") ? "Saving..." : "Start session"}
         </button>
       </form>
       {sessionId ? (
@@ -96,7 +103,9 @@ export default function ServeCustomerPage() {
               placeholder="Leave empty to create a new customer"
             />
           </label>
-          <button type="submit">Approve with the development verifier</button>
+          <button type="submit" {...saveControl(saveLock.busy("decide"), saveLock.pending)}>
+            {saveLock.busy("decide") ? "Saving..." : "Approve with the development verifier"}
+          </button>
           <p className="hint">The API refuses this approval in production.</p>
         </form>
       ) : null}

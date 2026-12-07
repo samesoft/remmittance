@@ -5,6 +5,8 @@ import { apiRequest } from "../../../lib/api";
 import { useSession } from "../../../lib/session";
 import { Button, InlineAlert, PageHeader, StatusBadge } from "../../../ui/components";
 import { FormPage } from "../../../ui/patterns";
+import { LoadingState } from "../../../ui/states";
+import { useSaveLock } from "../../../ui/use-save-lock";
 import { entryPreview } from "../../../ui/preview-principals";
 import { statusTone } from "../../../ui/status";
 
@@ -54,6 +56,8 @@ export default function LocalIssuerPage() {
   const [notice, setNotice] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
+  const [outletsLoaded, setOutletsLoaded] = useState(false);
+  const saveLock = useSaveLock();
 
   const forAllAgents = outletId === "default";
   const visibleVersions = versions.filter((version) => version.receiptType === receiptType);
@@ -65,6 +69,7 @@ export default function LocalIssuerPage() {
       return;
     }
     void apiRequest<Outlet[]>("/receipt-issuer-outlets", session.token).then((result) => {
+      setOutletsLoaded(true);
       if (!result.ok) {
         setError(result.error);
         return;
@@ -101,6 +106,7 @@ export default function LocalIssuerPage() {
   async function createDraft(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setPreview(null);
+    await saveLock.run(async () => {
     const codes = registrationCodes
       .split(",")
       .map((code) => code.trim())
@@ -126,6 +132,7 @@ export default function LocalIssuerPage() {
     }
     setVersions(result.data);
     setError("");
+    }, "draft");
   }
 
   async function showPreview(versionId: string): Promise<void> {
@@ -139,15 +146,17 @@ export default function LocalIssuerPage() {
   }
 
   async function publish(versionId: string): Promise<void> {
-    const result = await apiRequest<Version[]>(`/receipt-issuers/${versionId}/publication`, session.token, {
-      method: "POST",
-    });
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setVersions(result.data);
-    setError("");
+    await saveLock.run(async () => {
+      const result = await apiRequest<Version[]>(`/receipt-issuers/${versionId}/publication`, session.token, {
+        method: "POST",
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setVersions(result.data);
+      setError("");
+    }, versionId);
   }
 
   return (
@@ -160,6 +169,7 @@ export default function LocalIssuerPage() {
         />
       }
     >
+      {admin && !entryPreview && !outletsLoaded && !error ? <LoadingState label="Loading issuer setups." /> : null}
       <div className="ui-settings-split">
       <form className="ui-form" onSubmit={(event) => void createDraft(event)}>
         <label>
@@ -238,7 +248,9 @@ export default function LocalIssuerPage() {
           Notice
           <input value={notice} onChange={(event) => setNotice(event.target.value)} />
         </label>
-        <Button type="submit">Save draft</Button>
+        <Button type="submit" pending={saveLock.busy("draft")} disabled={saveLock.pending}>
+          {saveLock.busy("draft") ? "Saving..." : "Save draft"}
+        </Button>
       </form>
       <div className="ui-settings-card">
       {outletId && visibleVersions.length === 0 ? (
@@ -252,8 +264,8 @@ export default function LocalIssuerPage() {
             Preview
           </Button>
           {version.status === "DRAFT" ? (
-            <Button onClick={() => void publish(version.id)}>
-              Publish
+            <Button pending={saveLock.busy(version.id)} disabled={saveLock.pending} onClick={() => void publish(version.id)}>
+              {saveLock.busy(version.id) ? "Publishing..." : "Publish"}
             </Button>
           ) : null}
         </p>

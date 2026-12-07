@@ -165,11 +165,11 @@ export default function AcceptInvitationPage() {
               />
             </span>
           </label>
-          <button type="submit" disabled={pending || invitationToken.length === 0}>
-            Create account and accept
+          <button type="submit" className={pending ? "is-pending" : undefined} disabled={pending || invitationToken.length === 0} aria-busy={pending || undefined}>
+            {pending ? "Saving..." : "Create account and accept"}
           </button>
-          <button type="button" disabled={pending || invitationToken.length === 0} onClick={() => void signIn()}>
-            Sign in and accept
+          <button type="button" className={pending ? "is-pending" : undefined} disabled={pending || invitationToken.length === 0} aria-busy={pending || undefined} onClick={() => void signIn()}>
+            {pending ? "Saving..." : "Sign in and accept"}
           </button>
         </form>
       ) : (

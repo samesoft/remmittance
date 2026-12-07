@@ -109,7 +109,7 @@ export default function RoleMenusPage() {
               </li>
             ))}
           </ul>
-          <Button disabled={pending} onClick={() => void save()}>
+          <Button pending={pending} disabled={pending} onClick={() => void save()}>
             {pending ? "Saving..." : "Save menus"}
           </Button>
         </>

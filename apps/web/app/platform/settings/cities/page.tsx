@@ -142,7 +142,7 @@ export default function CitiesPage() {
             ))}
           </select>
         </label>
-        <Button disabled={pending} onClick={() => void addCity()}>
+        <Button pending={pending} disabled={pending} onClick={() => void addCity()}>
           {pending ? "Saving..." : "Add city"}
         </Button>
         {saved.length === 0 ? <p>No cities have been added yet.</p> : null}

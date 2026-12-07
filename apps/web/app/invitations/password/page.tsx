@@ -74,8 +74,8 @@ export default function UpdatePasswordPage() {
               required
             />
           </label>
-          <button type="submit" disabled={pending || token.length === 0}>
-            Update password
+          <button type="submit" className={pending ? "is-pending" : undefined} disabled={pending || token.length === 0} aria-busy={pending || undefined}>
+            {pending ? "Saving..." : "Update password"}
           </button>
         </form>
       )}

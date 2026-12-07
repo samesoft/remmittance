@@ -332,15 +332,15 @@ export default function CustomerFormDetailPage() {
               </tbody>
             </table>
           ) : null}
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" pending={pending} disabled={pending}>
             {pending ? "Saving..." : form.status === "PUBLISHED" ? "Save form" : "Save draft"}
           </Button>
         </form>
       ) : null}
       <div className="ui-form-actions">
         {form?.status === "DRAFT" ? (
-          <Button disabled={pending || ownDraft} onClick={() => void publish()}>
-            Publish version
+          <Button pending={pending} disabled={pending || ownDraft} onClick={() => void publish()}>
+            {pending ? "Publishing..." : "Publish version"}
           </Button>
         ) : null}
       </div>

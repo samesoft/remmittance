@@ -8,6 +8,8 @@ import { useSession } from "../../../lib/session";
 import { Button, FormTabs, InlineAlert, PageHeader, StatusBadge } from "../../../ui/components";
 import { entryPreview } from "../../../ui/preview-principals";
 import { FormPage } from "../../../ui/patterns";
+import { LoadingState } from "../../../ui/states";
+import { useSaveLock } from "../../../ui/use-save-lock";
 
 type Corridor = { fromCountry: string; toCountry: string };
 
@@ -131,18 +133,21 @@ export default function FeesPage() {
   const [sharePreview, setSharePreview] = useState("");
   const [previewAmount, setPreviewAmount] = useState("48");
   const [tab, setTab] = useState("rates");
+  const saveLock = useSaveLock();
 
   async function load(): Promise<void> {
     if (entryPreview || !session.token || !finance) {
       return;
     }
-    const result = await apiRequest<Catalog>("/fees", session.token);
+    const [result, planResult] = await Promise.all([
+      apiRequest<Catalog>("/fees", session.token),
+      apiRequest<{ plans: typeof plans }>("/commission-plans", session.token),
+    ]);
     if (!result.ok) {
       setError(result.error);
       return;
     }
     setCatalog(result.data);
-    const planResult = await apiRequest<{ plans: typeof plans }>("/commission-plans", session.token);
     if (planResult.ok) {
       setPlans(planResult.data.plans);
     }
@@ -159,20 +164,22 @@ export default function FeesPage() {
     void load();
   }, [session.token, finance]);
 
-  async function submit(path: string, body: unknown, saved: string): Promise<void> {
-    setNotice("");
-    setError("");
-    const result = await apiRequest(path, session.token, { method: "POST", body: JSON.stringify(body) });
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setNotice(saved);
-    await load();
+  async function submit(path: string, body: unknown, saved: string, key = "save"): Promise<void> {
+    await saveLock.run(async () => {
+      setNotice("");
+      setError("");
+      const result = await apiRequest(path, session.token, { method: "POST", body: JSON.stringify(body) });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setNotice(saved);
+      await load();
+    }, key);
   }
 
   function publish(kind: string, id: string): void {
-    void submit(`/fees/${kind}/${id}/publication`, {}, "Published. The previous published version stays in the history.");
+    void submit(`/fees/${kind}/${id}/publication`, {}, "Published. The previous published version stays in the history.", id);
   }
 
   return (
@@ -196,6 +203,7 @@ export default function FeesPage() {
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
       {finance ? null : <p>Fee schedules stay with platform finance.</p>}
+      {finance && !entryPreview && catalog === null && !error ? <LoadingState label="Loading fees." /> : null}
       {finance ? (
         <>
           <FormTabs
@@ -220,7 +228,9 @@ export default function FeesPage() {
                 Percent of principal
                 <input value={defaultPercent} onChange={(event) => setDefaultPercent(event.target.value)} inputMode="decimal" required />
               </label>
-              <Button type="submit">Save default draft</Button>
+              <Button type="submit" pending={saveLock.busy("default")} disabled={saveLock.pending}>
+                {saveLock.busy("default") ? "Saving..." : "Save default draft"}
+              </Button>
               <RateTable
                 rows={(catalog?.defaults ?? []).map((row) => ({
                   id: row.id,
@@ -228,6 +238,7 @@ export default function FeesPage() {
                   status: row.status,
                 }))}
                 onPublish={(id) => publish("defaults", id)}
+                pendingKey={saveLock.pendingKey}
               />
             </form>
             <form className="ui-form" onSubmit={(event) => void saveCorridor(event)}>
@@ -245,7 +256,9 @@ export default function FeesPage() {
                 Percent of principal
                 <input value={corridorPercent} onChange={(event) => setCorridorPercent(event.target.value)} inputMode="decimal" required />
               </label>
-              <Button type="submit">Save corridor draft</Button>
+              <Button type="submit" pending={saveLock.busy("corridor")} disabled={saveLock.pending}>
+                {saveLock.busy("corridor") ? "Saving..." : "Save corridor draft"}
+              </Button>
               <RateTable
                 rows={(catalog?.corridors ?? []).map((row) => ({
                   id: row.id,
@@ -253,6 +266,7 @@ export default function FeesPage() {
                   status: row.status,
                 }))}
                 onPublish={(id) => publish("corridors", id)}
+                pendingKey={saveLock.pendingKey}
               />
             </form>
           </div>
@@ -297,7 +311,9 @@ export default function FeesPage() {
                 Ends
                 <input type="datetime-local" value={promotionEnd} onChange={(event) => setPromotionEnd(event.target.value)} required />
               </label>
-              <Button type="submit">Save promotion draft</Button>
+              <Button type="submit" pending={saveLock.busy("promotion")} disabled={saveLock.pending}>
+                {saveLock.busy("promotion") ? "Saving..." : "Save promotion draft"}
+              </Button>
               <ul className="ui-check-list">
                 {(catalog?.promotions ?? []).map((row) => (
                   <li key={row.id}>
@@ -308,8 +324,8 @@ export default function FeesPage() {
                     </span>
                     <StatusBadge tone={phaseTone(row.phase)}>{row.phase}</StatusBadge>
                     {row.status === "DRAFT" ? (
-                      <Button variant="secondary" onClick={() => publish("promotions", row.id)}>
-                        Publish
+                      <Button variant="secondary" pending={saveLock.busy(row.id)} disabled={saveLock.pending} onClick={() => publish("promotions", row.id)}>
+                        {saveLock.busy(row.id) ? "Publishing..." : "Publish"}
                       </Button>
                     ) : null}
                   </li>
@@ -367,7 +383,9 @@ export default function FeesPage() {
                 <input type="checkbox" checked={allowDelegation} onChange={(event) => setAllowDelegation(event.target.checked)} />
                 <span>Operators may select this rate</span>
               </label>
-              <Button type="submit">Save grant draft</Button>
+              <Button type="submit" pending={saveLock.busy("grant")} disabled={saveLock.pending}>
+                {saveLock.busy("grant") ? "Saving..." : "Save grant draft"}
+              </Button>
               <ul className="ui-check-list">
                 {(catalog?.grants ?? []).map((row) => (
                   <li key={row.id}>
@@ -377,8 +395,8 @@ export default function FeesPage() {
                     </span>
                     <StatusBadge tone={phaseTone(row.phase)}>{row.phase}</StatusBadge>
                     {row.status === "DRAFT" ? (
-                      <Button variant="secondary" onClick={() => publish("grants", row.id)}>
-                        Publish
+                      <Button variant="secondary" pending={saveLock.busy(row.id)} disabled={saveLock.pending} onClick={() => publish("grants", row.id)}>
+                        {saveLock.busy(row.id) ? "Publishing..." : "Publish"}
                       </Button>
                     ) : null}
                   </li>
@@ -442,7 +460,9 @@ export default function FeesPage() {
                 ))}
               </select>
             </label>
-            <Button type="submit">Test this fee</Button>
+            <Button type="submit" pending={saveLock.busy("test")} disabled={saveLock.pending}>
+              {saveLock.busy("test") ? "Loading..." : "Test this fee"}
+            </Button>
             {quote ? <QuoteResult quote={quote} /> : null}
           </form>
           ) : null}
@@ -467,7 +487,9 @@ export default function FeesPage() {
               Paying agent percent of the pool
               <input value={payingPercent} onChange={(event) => setPayingPercent(event.target.value)} inputMode="decimal" required />
             </label>
-            <Button type="submit">Save commission draft</Button>
+            <Button type="submit" pending={saveLock.busy("commission")} disabled={saveLock.pending}>
+              {saveLock.busy("commission") ? "Saving..." : "Save commission draft"}
+            </Button>
             <ul className="ui-check-list">
               {plans.map((plan) => (
                 <li key={plan.id}>
@@ -476,8 +498,8 @@ export default function FeesPage() {
                   </span>
                   <StatusBadge tone={plan.status === "PUBLISHED" ? "success" : "warning"}>{plan.status}</StatusBadge>
                   {plan.status === "DRAFT" ? (
-                    <Button variant="secondary" onClick={() => void submit(`/commission-plans/${plan.id}/publication`, {}, "Commission plan published.")}>
-                      Publish
+                    <Button variant="secondary" pending={saveLock.busy(plan.id)} disabled={saveLock.pending} onClick={() => void submit(`/commission-plans/${plan.id}/publication`, {}, "Commission plan published.", plan.id)}>
+                      {saveLock.busy(plan.id) ? "Publishing..." : "Publish"}
                     </Button>
                   ) : null}
                 </li>
@@ -493,7 +515,7 @@ export default function FeesPage() {
                 setSharePreview("Enter the actual fee in dollars and cents.");
                 return;
               }
-              void (async () => {
+              void saveLock.run(async () => {
                 const result = await apiRequest<{ platformMinor: string; sendingMainAgentMinor: string; sendingSubAgentMinor: string; payingAgentMinor: string }>(
                   "/commission-plans/preview",
                   session.token,
@@ -506,7 +528,7 @@ export default function FeesPage() {
                 setSharePreview(
                   `Platform ${formatMinor(Number(result.data.platformMinor), "USD")} · sending main agent ${formatMinor(Number(result.data.sendingMainAgentMinor), "USD")} · sending sub-agent ${formatMinor(Number(result.data.sendingSubAgentMinor), "USD")} · paying agent ${formatMinor(Number(result.data.payingAgentMinor), "USD")}`,
                 );
-              })();
+              }, "shares");
             }}
           >
             <h2>Allocation preview</h2>
@@ -515,7 +537,9 @@ export default function FeesPage() {
               Actual fee in USD
               <input value={previewAmount} onChange={(event) => setPreviewAmount(event.target.value)} inputMode="decimal" required />
             </label>
-            <Button type="submit">Preview shares</Button>
+            <Button type="submit" pending={saveLock.busy("shares")} disabled={saveLock.pending}>
+              {saveLock.busy("shares") ? "Loading..." : "Preview shares"}
+            </Button>
             {sharePreview ? <p className="hint">{sharePreview}</p> : null}
           </form>
           </div>
@@ -528,7 +552,7 @@ export default function FeesPage() {
 
   async function saveDefault(event: FormEvent): Promise<void> {
     event.preventDefault();
-    await submit("/fees/defaults", { percent: defaultPercent }, "Default draft saved. Publish it to charge customers.");
+    await submit("/fees/defaults", { percent: defaultPercent }, "Default draft saved. Publish it to charge customers.", "default");
   }
 
   function listed(code: string): boolean {
@@ -541,7 +565,7 @@ export default function FeesPage() {
       setError("Choose both countries from the country table.");
       return;
     }
-    await submit("/fees/corridors", { fromCountry, toCountry, percent: corridorPercent }, "Corridor draft saved for this direction only.");
+    await submit("/fees/corridors", { fromCountry, toCountry, percent: corridorPercent }, "Corridor draft saved for this direction only.", "corridor");
   }
 
   async function savePromotion(event: FormEvent): Promise<void> {
@@ -558,7 +582,7 @@ export default function FeesPage() {
       timezone: promotionZone,
       startsLocal: promotionStart,
       endsLocal: promotionEnd,
-    }, "Promotion draft saved. It applies only after it is published, and only while it is active.");
+    }, "Promotion draft saved. It applies only after it is published, and only while it is active.", "promotion");
   }
 
   async function savePlan(event: FormEvent): Promise<void> {
@@ -572,6 +596,7 @@ export default function FeesPage() {
         payingAgentPercent: payingPercent,
       },
       "Commission draft saved. Publish it before the shares are used. The example percentages are not a published plan.",
+      "commission",
     );
   }
 
@@ -597,7 +622,7 @@ export default function FeesPage() {
       startsLocal: grantStart,
       endsLocal: grantEnd,
       allowDelegation,
-    }, "Discount permission saved as a draft. It does not change a transfer until it is published and chosen.");
+    }, "Discount permission saved as a draft. It does not change a transfer until it is published and chosen.", "grant");
   }
 
   async function testFee(event: FormEvent): Promise<void> {
@@ -612,6 +637,7 @@ export default function FeesPage() {
       return;
     }
     setQuote(null);
+    await saveLock.run(async () => {
     const result = await apiRequest<Quote>("/fees/preview", session.token, {
       method: "POST",
       body: JSON.stringify({
@@ -632,6 +658,7 @@ export default function FeesPage() {
     }
     setError("");
     setQuote(result.data);
+    }, "test");
   }
 }
 
@@ -672,9 +699,11 @@ function ZoneSelect({ value, onChange }: { value: string; onChange: (value: stri
 function RateTable({
   rows,
   onPublish,
+  pendingKey,
 }: {
   rows: Array<{ id: string; label: string; status: string }>;
   onPublish: (id: string) => void;
+  pendingKey: string;
 }) {
   if (rows.length === 0) {
     return <p className="hint">No versions yet.</p>;
@@ -686,8 +715,8 @@ function RateTable({
           <span>{row.label}</span>
           <StatusBadge tone={row.status === "PUBLISHED" ? "success" : "warning"}>{row.status}</StatusBadge>
           {row.status === "DRAFT" ? (
-            <Button variant="secondary" onClick={() => onPublish(row.id)}>
-              Publish
+            <Button variant="secondary" pending={pendingKey === row.id} disabled={pendingKey.length > 0} onClick={() => onPublish(row.id)}>
+              {pendingKey === row.id ? "Publishing..." : "Publish"}
             </Button>
           ) : null}
         </li>

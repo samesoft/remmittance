@@ -214,10 +214,12 @@ export default function IntakeOpenPage() {
             I confirm the first and last names
           </label>
           <div className="actions">
-            <button type="button" disabled={pending} onClick={() => void save("/intake-links/session", "PUT")}>
-              Save and resume later
+            <button type="button" className={pending ? "is-pending" : undefined} disabled={pending} aria-busy={pending || undefined} onClick={() => void save("/intake-links/session", "PUT")}>
+              {pending ? "Saving..." : "Save and resume later"}
             </button>
-            <button type="submit" disabled={pending}>Submit</button>
+            <button type="submit" className={pending ? "is-pending" : undefined} disabled={pending} aria-busy={pending || undefined}>
+              {pending ? "Saving..." : "Submit"}
+            </button>
           </div>
         </form>
       ) : null}

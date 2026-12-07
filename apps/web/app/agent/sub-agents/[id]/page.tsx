@@ -226,7 +226,7 @@ export default function SubAgentDetailPage() {
             {branch.countryFromMainAgent ? <span className="field-note">Comes from the main agent.</span> : null}
           </label>
           <div className="ui-form-actions">
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" pending={pending} disabled={pending}>
               {pending ? "Saving..." : "Save details"}
             </Button>
             {branch.status !== "ACTIVE" ? (

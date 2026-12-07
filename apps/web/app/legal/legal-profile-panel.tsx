@@ -5,7 +5,9 @@ import { apiRequest } from "../lib/api";
 import { useCityCatalog } from "../lib/city-catalog";
 import { useCountryCatalog, withSelectedCountry } from "../lib/country-catalog";
 import { Button, FieldCaption, InlineAlert, StatusBadge } from "../ui/components";
+import { LoadingState } from "../ui/states";
 import { statusTone } from "../ui/status";
+import { useSaveLock } from "../ui/use-save-lock";
 
 type Item = {
   kind: string;
@@ -110,6 +112,7 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
   const countries = withSelectedCountry(withSelectedCountry(catalog, setup?.draft.countryCode), setup?.draft.operatingCountry);
   const [error, setError] = useState("");
   const [fileCode, setFileCode] = useState("");
+  const saveLock = useSaveLock();
 
   async function load(): Promise<void> {
     readyProfiles.delete(profileKey(token, path));
@@ -157,36 +160,40 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
     }
     const draft =
       setup.draft.legalRelationship === "BRANCH_OF_MAIN_AGENT" ? { ...setup.draft, legalName: null } : setup.draft;
-    const result = await apiRequest<Setup>(path, token, {
-      method: "PUT",
-      body: JSON.stringify(draft),
-    });
-    if (!result.ok) {
-      setError(profileFailure(result, setup ? configurationText(kind, setup, countries) : ""));
-      return;
-    }
-    setSetup(result.data);
-    setError("");
+    await saveLock.run(async () => {
+      const result = await apiRequest<Setup>(path, token, {
+        method: "PUT",
+        body: JSON.stringify(draft),
+      });
+      if (!result.ok) {
+        setError(profileFailure(result, setup ? configurationText(kind, setup, countries) : ""));
+        return;
+      }
+      setSetup(result.data);
+      setError("");
+    }, "draft");
   }
 
   async function addRegistration(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const result = await apiRequest<Setup>(`${path}/registrations`, token, {
-      method: "POST",
-      body: JSON.stringify({
-        registrationType: String(form.get("registrationType") ?? ""),
-        issuingAuthority: String(form.get("issuingAuthority") ?? ""),
-        identifier: String(form.get("identifier") ?? ""),
-        expiresOn: String(form.get("expiresOn") ?? "") || null,
-      }),
-    });
-    if (!result.ok) {
-      setError(profileFailure(result, setup ? configurationText(kind, setup, countries) : ""));
-      return;
-    }
-    setSetup(result.data);
-    setError("");
+    await saveLock.run(async () => {
+      const result = await apiRequest<Setup>(`${path}/registrations`, token, {
+        method: "POST",
+        body: JSON.stringify({
+          registrationType: String(form.get("registrationType") ?? ""),
+          issuingAuthority: String(form.get("issuingAuthority") ?? ""),
+          identifier: String(form.get("identifier") ?? ""),
+          expiresOn: String(form.get("expiresOn") ?? "") || null,
+        }),
+      });
+      if (!result.ok) {
+        setError(profileFailure(result, setup ? configurationText(kind, setup, countries) : ""));
+        return;
+      }
+      setSetup(result.data);
+      setError("");
+    }, "registration");
   }
 
   async function upload(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -196,6 +203,7 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
     if (!(file instanceof File) || file.size === 0) {
       return;
     }
+    await saveLock.run(async () => {
     const opened = await apiRequest<{ documentId: string; uploadToken: string }>(
       `${path.replace("/legal-setup", "")}/agent-documents`,
       token,
@@ -224,23 +232,26 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       return;
     }
     await load();
+    }, "upload");
   }
 
-  async function post(suffix: string, body?: unknown): Promise<void> {
-    const result = await apiRequest<Setup>(`${path}${suffix}`, token, {
-      method: "POST",
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    if (!result.ok) {
-      setError(profileFailure(result, setup ? configurationText(kind, setup, countries) : ""));
-      return;
-    }
-    setSetup(result.data);
-    setError("");
+  async function post(suffix: string, body: unknown, key: string): Promise<void> {
+    await saveLock.run(async () => {
+      const result = await apiRequest<Setup>(`${path}${suffix}`, token, {
+        method: "POST",
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      if (!result.ok) {
+        setError(profileFailure(result, setup ? configurationText(kind, setup, countries) : ""));
+        return;
+      }
+      setSetup(result.data);
+      setError("");
+    }, key);
   }
 
   if (!setup) {
-    return <p>{error || "Loading the legal profile."}</p>;
+    return error ? <p>{error}</p> : <LoadingState label="Loading the legal profile." />;
   }
   const draft = setup.draft;
   const usesMainIdentity = kind === "sub" && draft.legalRelationship === "BRANCH_OF_MAIN_AGENT";
@@ -381,7 +392,11 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
             </select>
           </label>
         ) : null}
-        {setup.canEdit ? <Button type="submit">Save draft</Button> : null}
+        {setup.canEdit ? (
+          <Button type="submit" pending={saveLock.busy("draft")} disabled={saveLock.pending}>
+            {saveLock.busy("draft") ? "Saving..." : "Save draft"}
+          </Button>
+        ) : null}
       </form>
       <h3>Checklist</h3>
       {setup.checklist.outcome === "setup_required" ? (
@@ -424,7 +439,9 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
             <FieldCaption mode="optional">Expiry</FieldCaption>
             <input name="expiresOn" type="date" />
           </label>
-          <Button type="submit">Save registration</Button>
+          <Button type="submit" pending={saveLock.busy("registration")} disabled={saveLock.pending}>
+            {saveLock.busy("registration") ? "Saving..." : "Save registration"}
+          </Button>
         </form>
       ) : null}
       {setup.registrations.map((row) => (
@@ -445,7 +462,9 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
             <FieldCaption mode="required">File</FieldCaption>
             <input name="file" type="file" accept="application/pdf,image/jpeg,image/png" required />
           </label>
-          <Button type="submit">Upload evidence</Button>
+          <Button type="submit" pending={saveLock.busy("upload")} disabled={saveLock.pending}>
+            {saveLock.busy("upload") ? "Saving..." : "Upload evidence"}
+          </Button>
         </form>
       ) : null}
       {setup.documents.map((row) => (
@@ -457,13 +476,19 @@ export function LegalProfilePanel({ token, path, kind }: Props) {
       {setup.canEdit ? (
         <>
           {setup.checklist.outcome === "ready" ? <p>You can approve this profile after you submit it.</p> : null}
-          <Button onClick={() => void post("/submission")}>Submit</Button>
+          <Button pending={saveLock.busy("submit")} disabled={saveLock.pending} onClick={() => void post("/submission", undefined, "submit")}>
+            {saveLock.busy("submit") ? "Saving..." : "Submit"}
+          </Button>
         </>
       ) : null}
       {setup.canReview ? (
         <div className="ui-form-actions">
-          <Button onClick={() => void post("/decision", { decision: "APPROVED" })}>Approve</Button>
-          <Button variant="secondary" onClick={() => void post("/decision", { decision: "CHANGES_REQUESTED", note: "Please correct the profile." })}>Request changes</Button>
+          <Button pending={saveLock.busy("approve")} disabled={saveLock.pending} onClick={() => void post("/decision", { decision: "APPROVED" }, "approve")}>
+            {saveLock.busy("approve") ? "Saving..." : "Approve"}
+          </Button>
+          <Button variant="secondary" pending={saveLock.busy("changes")} disabled={saveLock.pending} onClick={() => void post("/decision", { decision: "CHANGES_REQUESTED", note: "Please correct the profile." }, "changes")}>
+            {saveLock.busy("changes") ? "Saving..." : "Request changes"}
+          </Button>
         </div>
       ) : null}
     </section>

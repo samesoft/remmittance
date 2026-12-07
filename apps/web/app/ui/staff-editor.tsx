@@ -96,8 +96,8 @@ export function StaffEditor({
         <Button variant="secondary" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" disabled={pending}>
-          Save
+        <Button type="submit" pending={pending} disabled={pending}>
+          {pending ? "Saving..." : "Save"}
         </Button>
       </div>
     </form>

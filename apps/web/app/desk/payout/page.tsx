@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { saveControl } from "../../ui/save-lock";
+import { useSaveLock } from "../../ui/use-save-lock";
 import { apiRequest, formatMinor } from "../../lib/api";
 import { useCountryCatalog } from "../../lib/country-catalog";
 import { countryCodeFromEntry } from "../../lib/countries";
@@ -65,6 +67,7 @@ export default function PayoutPage() {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const saveLock = useSaveLock();
 
   async function loadPreview(key: string): Promise<Preview | null> {
     const result = await apiRequest<Preview>(`/transfers/${encodeURIComponent(key)}/payout`, token);
@@ -81,7 +84,9 @@ export default function PayoutPage() {
   async function openPreview(event: FormEvent) {
     event.preventDefault();
     setNotice("");
-    await loadPreview(transferId.trim());
+    await saveLock.run(async () => {
+      await loadPreview(transferId.trim());
+    }, "preview");
   }
 
   async function saveDocument(form: FormData, key: string, issuingCountryCode: string): Promise<boolean> {
@@ -153,6 +158,7 @@ export default function PayoutPage() {
       setError("Choose the issuing country, or type its full name.");
       return;
     }
+    await saveLock.run(async () => {
     const saved = await saveDocument(form, key, issuingCountryCode ?? "");
     if (!saved) {
       return;
@@ -170,6 +176,7 @@ export default function PayoutPage() {
     setError("");
     setIssuingCountry("");
     formElement.reset();
+    }, "record");
   }
 
   return (
@@ -188,7 +195,9 @@ export default function PayoutPage() {
             required
           />
         </label>
-        <button type="submit">Preview</button>
+        <button type="submit" {...saveControl(saveLock.busy("preview"), saveLock.pending)}>
+          {saveLock.busy("preview") ? "Loading..." : "Preview"}
+        </button>
       </form>
       {preview ? (
         <form className="payout-record" onSubmit={(event) => void perform(event)}>
@@ -247,7 +256,9 @@ export default function PayoutPage() {
               />
             </label>
           </div>
-          <button type="submit">Record payout</button>
+          <button type="submit" {...saveControl(saveLock.busy("record"), saveLock.pending)}>
+            {saveLock.busy("record") ? "Saving..." : "Record payout"}
+          </button>
         </form>
       ) : null}
       {error ? <p className="error">{payoutError(error)}</p> : null}

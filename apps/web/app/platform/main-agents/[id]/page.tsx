@@ -408,7 +408,7 @@ export default function MainAgentDetailPage() {
             <input id="agent-postal" value={draft.postalCode} onChange={(event) => setDraft({ ...draft, postalCode: event.target.value })} />
           </FormField>
           <div className="actions">
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" pending={pending} disabled={pending}>
               {pending ? "Saving..." : "Save"}
             </Button>
             <Button
@@ -497,8 +497,8 @@ export default function MainAgentDetailPage() {
             <FormField id="access-confirm" label="Confirm temporary password" required>
               <input id="access-confirm" type={showPassword ? "text" : "password"} value={access.confirm} onChange={(event) => setAccess({ ...access, confirm: event.target.value })} autoComplete="new-password" required />
             </FormField>
-            <Button disabled={pending} type="submit">
-              {hasAdministrator ? "Save sign-in" : "Create sign-in"}
+            <Button pending={pending} disabled={pending} type="submit">
+              {pending ? "Saving..." : hasAdministrator ? "Save sign-in" : "Create sign-in"}
             </Button>
           </form>
         </div>

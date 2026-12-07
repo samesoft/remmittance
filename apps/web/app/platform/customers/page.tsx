@@ -280,7 +280,7 @@ export default function CustomerReportPage() {
             Mobile
             <input value={mobile} onChange={(event) => setMobile(event.target.value)} placeholder="16122297630" />
           </label>
-          <Button type="submit" disabled={pending}>{pending ? "Searching..." : "Search"}</Button>
+          <Button type="submit" pending={pending} disabled={pending}>{pending ? "Searching..." : "Search"}</Button>
         </form>
       }
     >
@@ -315,7 +315,7 @@ export default function CustomerReportPage() {
             </select>
           </label>
           <div className="customer-edit-actions">
-            <Button type="submit" disabled={pending}>{pending ? "Saving..." : "Save"}</Button>
+            <Button type="submit" pending={pending} disabled={pending}>{pending ? "Saving..." : "Save"}</Button>
             <Button type="button" variant="secondary" onClick={() => setDraft(null)}>Cancel</Button>
           </div>
         </form>

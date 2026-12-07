@@ -7,7 +7,8 @@ import { canOpenOrganization } from "../../lib/staff-session";
 import { useSession } from "../../lib/session";
 import { Button, EmptyState, InlineAlert, PageHeader } from "../../ui/components";
 import { FormPage } from "../../ui/patterns";
-import { AccessDenied } from "../../ui/states";
+import { AccessDenied, LoadingState } from "../../ui/states";
+import { useSaveLock } from "../../ui/use-save-lock";
 import { entryPreview } from "../../ui/preview-principals";
 
 type MainAgent = { id: string; code: string; name: string };
@@ -24,12 +25,15 @@ export default function OrganizationPage() {
   const [mainAgents, setMainAgents] = useState<MainAgent[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const saveLock = useSaveLock();
 
   async function load() {
     if (!session.token || !finance) {
       return;
     }
     const listed = await apiRequest<{ mainAgents: MainAgent[] }>("/main-agents", session.token);
+    setLoaded(true);
     if (!listed.ok) {
       setError(listed.error);
       return;
@@ -40,6 +44,7 @@ export default function OrganizationPage() {
 
   useEffect(() => {
     if (entryPreview) {
+      setLoaded(true);
       return;
     }
     void load();
@@ -47,32 +52,35 @@ export default function OrganizationPage() {
 
   async function createMainAgent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const created = await apiRequest<{ id: string }>("/main-agents", session.token, {
-      method: "POST",
-      body: JSON.stringify({ code: String(form.get("code")), name: String(form.get("name")) }),
-    });
-    if (!created.ok) {
-      setError(created.error);
-      return;
-    }
-    const seated = await apiRequest(`/main-agents/${created.data.id}/main-administrators`, session.token, {
-      method: "POST",
-      body: JSON.stringify({
-        branchCode: String(form.get("branchCode")),
-        branchName: String(form.get("branchName")),
-        authUserId: String(form.get("authUserId")),
-        displayName: String(form.get("displayName")),
-      }),
-    });
-    if (!seated.ok) {
-      setError(seated.error);
-      return;
-    }
-    setNotice("Main agent created. That main admin registers sub-agents after signing in again.");
-    event.currentTarget.reset();
-    await session.refresh();
-    await load();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    await saveLock.run(async () => {
+      const created = await apiRequest<{ id: string }>("/main-agents", session.token, {
+        method: "POST",
+        body: JSON.stringify({ code: String(data.get("code")), name: String(data.get("name")) }),
+      });
+      if (!created.ok) {
+        setError(created.error);
+        return;
+      }
+      const seated = await apiRequest(`/main-agents/${created.data.id}/main-administrators`, session.token, {
+        method: "POST",
+        body: JSON.stringify({
+          branchCode: String(data.get("branchCode")),
+          branchName: String(data.get("branchName")),
+          authUserId: String(data.get("authUserId")),
+          displayName: String(data.get("displayName")),
+        }),
+      });
+      if (!seated.ok) {
+        setError(seated.error);
+        return;
+      }
+      setNotice("Main agent created. That main admin registers sub-agents after signing in again.");
+      form.reset();
+      await session.refresh();
+      await load();
+    }, "create");
   }
 
   if (!canOpenOrganization(session.principal)) {
@@ -97,6 +105,7 @@ export default function OrganizationPage() {
 
       {finance ? (
         <>
+          {!loaded && !error ? <LoadingState label="Loading main agents." /> : null}
           <h2>Main agents</h2>
           {mainAgents.length === 0 ? (
             <EmptyState
@@ -136,7 +145,9 @@ export default function OrganizationPage() {
               Main admin name
               <input name="displayName" required />
             </label>
-            <Button type="submit">Create main agent</Button>
+            <Button type="submit" pending={saveLock.busy("create")} disabled={saveLock.pending}>
+              {saveLock.busy("create") ? "Saving..." : "Create main agent"}
+            </Button>
           </form>
         </>
       ) : (

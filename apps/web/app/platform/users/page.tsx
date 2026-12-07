@@ -264,7 +264,7 @@ export default function PlatformUsersPage() {
               <option value="PLATFORM_FINANCE">Platform finance</option>
             </Select>
           </FormField>
-          <Button type="submit" disabled={pending !== ""}>
+          <Button type="submit" pending={pending === "create"} disabled={pending !== ""}>
             {pending === "create" ? "Creating..." : "Create user"}
           </Button>
         </form>
@@ -339,7 +339,7 @@ export default function PlatformUsersPage() {
             />
           </FormField>
           <div className="ui-users-actions">
-            <Button type="submit" disabled={pending !== ""}>
+            <Button type="submit" pending={pending === "save"} disabled={pending !== ""}>
               {pending === "save" ? "Saving..." : "Save profile"}
             </Button>
           </div>
@@ -361,7 +361,7 @@ export default function PlatformUsersPage() {
           )}
           <div className="ui-users-actions">
             {editing.self ? null : (
-              <Button disabled={pending !== ""} onClick={() => void saveRole()}>
+              <Button pending={pending === "role"} disabled={pending !== ""} onClick={() => void saveRole()}>
                 {pending === "role" ? "Saving..." : "Save role"}
               </Button>
             )}

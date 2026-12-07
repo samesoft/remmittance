@@ -3,7 +3,7 @@ import { Button } from "./components";
 
 export function LoadingState({ label }: { label: string }) {
   return (
-    <p className="ui-loading" role="status">
+    <p className="ui-loading" role="status" aria-live="polite">
       {label}
     </p>
   );

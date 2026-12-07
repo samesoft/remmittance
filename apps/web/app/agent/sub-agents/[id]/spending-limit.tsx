@@ -3,6 +3,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest, dollarsToMinor, formatMinor } from "../../../lib/api";
 import { readMembershipId } from "../../../lib/workspace";
+import { LoadingState } from "../../../ui/states";
+import { saveControl } from "../../../ui/save-lock";
+import { useSaveLock } from "../../../ui/use-save-lock";
 
 type Figures = {
   currencyCode: string;
@@ -41,11 +44,14 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
   const [figures, setFigures] = useState<Figures | null>(null);
   const [amount, setAmount] = useState("");
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const saveLock = useSaveLock();
 
   async function load(): Promise<void> {
     const result = await apiRequest<{ figures: Figures }>(`/sub-agents/${subAgentId}/funding`, token, {
       headers: { "x-membership-id": readMembershipId() },
     });
+    setLoaded(true);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -76,16 +82,18 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
       setError("Enter a cap in dollars and cents. Use 0 for an intentional zero cap.");
       return;
     }
-    const result = await apiRequest(`/sub-agents/${subAgentId}/limit`, token, {
-      method: "PUT",
-      headers: { "x-membership-id": readMembershipId() },
-      body: JSON.stringify({ amountMinor, currencyCode: "USD" }),
+    await saveLock.run(async () => {
+      const result = await apiRequest(`/sub-agents/${subAgentId}/limit`, token, {
+        method: "PUT",
+        headers: { "x-membership-id": readMembershipId() },
+        body: JSON.stringify({ amountMinor, currencyCode: "USD" }),
+      });
+      if (!result.ok) {
+        setError(saveError(result.error));
+        return;
+      }
+      await load();
     });
-    if (!result.ok) {
-      setError(saveError(result.error));
-      return;
-    }
-    await load();
   }
 
   return (
@@ -95,6 +103,7 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
         The cap is the most this branch can have outstanding. It does not add money or set any aside. This branch can send only while the amount due, the send amount plus the fee, still fits in the remaining headroom and the main agent can cover that amount.
       </p>
       {error ? <p className="error">{error}</p> : null}
+      {!loaded && !error ? <LoadingState label="Loading the spending limit." /> : null}
       {figures ? (
         <table>
           <tbody>
@@ -123,7 +132,9 @@ export function SpendingLimit({ token, subAgentId }: { token: string; subAgentId
           Cap in USD
           <input value={amount} inputMode="decimal" onChange={(event) => setAmount(event.target.value)} required />
         </label>
-        <button type="submit">Save spending limit</button>
+        <button type="submit" {...saveControl(saveLock.pending)}>
+          {saveLock.pending ? "Saving..." : "Save spending limit"}
+        </button>
       </form>
     </section>
   );

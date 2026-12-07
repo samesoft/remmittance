@@ -296,7 +296,7 @@ export default function LoginPage() {
                 required
               />
               {phase.notice ? <p className="error">{phase.notice}</p> : null}
-              <button type="submit" disabled={pending}>
+              <button type="submit" className={pending ? "is-pending" : undefined} disabled={pending} aria-busy={pending || undefined}>
                 {pending ? "Saving..." : "Save password"}
               </button>
             </form>
@@ -333,7 +333,7 @@ export default function LoginPage() {
               {phase.kind === "credentials" ? <p className="error">The email or password is incorrect.</p> : null}
               {phase.kind === "denied" ? <p className="error">This account cannot open the staff app.</p> : null}
               {phase.kind === "unavailable" ? <p className="error">The sign-in service is unavailable.</p> : null}
-              <button type="submit" disabled={pending}>
+              <button type="submit" className={pending ? "is-pending" : undefined} disabled={pending} aria-busy={pending || undefined}>
                 {pending ? "Signing in..." : "Sign in"}
               </button>
             </form>

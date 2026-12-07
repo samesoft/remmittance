@@ -8,6 +8,8 @@ import { useSession } from "../../../lib/session";
 import { readMembershipId } from "../../../lib/workspace";
 import { Button, InlineAlert, PageHeader } from "../../../ui/components";
 import { DetailPage } from "../../../ui/patterns";
+import { LoadingState } from "../../../ui/states";
+import { useSaveLock } from "../../../ui/use-save-lock";
 
 type Figures = {
   currencyCode: string;
@@ -27,6 +29,8 @@ export default function OperatorLimitPage() {
   const [figures, setFigures] = useState<Figures | null>(null);
   const [amount, setAmount] = useState("");
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const saveLock = useSaveLock();
 
   function headers(): HeadersInit {
     return { "x-membership-id": readMembershipId() };
@@ -38,6 +42,7 @@ export default function OperatorLimitPage() {
       session.token,
       { headers: headers() },
     );
+    setLoaded(true);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -66,29 +71,33 @@ export default function OperatorLimitPage() {
       setError("Enter a cap in dollars and cents. Use 0 when this operator cannot spend.");
       return;
     }
-    const result = await apiRequest(`/memberships/${params.membershipId}/operator-limit`, session.token, {
-      method: "PUT",
-      headers: headers(),
-      body: JSON.stringify({ amountMinor, currencyCode: "USD" }),
-    });
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setAmount("");
-    await load();
+    await saveLock.run(async () => {
+      const result = await apiRequest(`/memberships/${params.membershipId}/operator-limit`, session.token, {
+        method: "PUT",
+        headers: headers(),
+        body: JSON.stringify({ amountMinor, currencyCode: "USD" }),
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setAmount("");
+      await load();
+    }, "save");
   }
 
   async function clearCap(): Promise<void> {
-    const result = await apiRequest(`/memberships/${params.membershipId}/operator-limit/removal`, session.token, {
-      method: "POST",
-      headers: headers(),
-    });
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    await load();
+    await saveLock.run(async () => {
+      const result = await apiRequest(`/memberships/${params.membershipId}/operator-limit/removal`, session.token, {
+        method: "POST",
+        headers: headers(),
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      await load();
+    }, "clear");
   }
 
   return (
@@ -109,6 +118,7 @@ export default function OperatorLimitPage() {
       }
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+      {!loaded && !error ? <LoadingState label="Loading the spending limit." /> : null}
       {figures ? (
         <table>
           <tbody>
@@ -147,9 +157,11 @@ export default function OperatorLimitPage() {
           <input value={amount} onChange={(event) => setAmount(event.target.value)} required />
         </label>
         <div className="ui-form-actions">
-          <Button type="submit">Save individual cap</Button>
-          <Button variant="secondary" onClick={() => void clearCap()}>
-            No individual cap
+          <Button type="submit" pending={saveLock.busy("save")} disabled={saveLock.pending}>
+            {saveLock.busy("save") ? "Saving..." : "Save individual cap"}
+          </Button>
+          <Button variant="secondary" pending={saveLock.busy("clear")} disabled={saveLock.pending} onClick={() => void clearCap()}>
+            {saveLock.busy("clear") ? "Saving..." : "No individual cap"}
           </Button>
         </div>
       </form>

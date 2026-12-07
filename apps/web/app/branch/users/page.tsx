@@ -351,7 +351,7 @@ export default function BranchUsersPage() {
             Back
           </Button>
         ) : null}
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" pending={pending} disabled={pending}>
           {review ? "Create user" : "Review"}
         </Button>
       </form>

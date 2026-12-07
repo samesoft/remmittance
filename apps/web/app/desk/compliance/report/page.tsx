@@ -312,7 +312,7 @@ export default function ComplianceCaseReportPage() {
             Transaction reference
             <input value={filters.reference} onChange={(event) => setFilters({ ...filters, reference: event.target.value })} />
           </label>
-          <Button type="submit" disabled={pending}>{pending ? "Loading..." : "Apply"}</Button>
+          <Button type="submit" pending={pending} disabled={pending}>{pending ? "Loading..." : "Apply"}</Button>
         </form>
       }
     >

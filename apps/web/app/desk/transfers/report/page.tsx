@@ -8,6 +8,7 @@ import { useSession } from "../../../lib/session";
 import { readMembershipId, subscribeMembership } from "../../../lib/workspace";
 import { Button, DataTable, EmptyState, InlineAlert, PageHeader } from "../../../ui/components";
 import { ListPage } from "../../../ui/patterns";
+import { LoadingState } from "../../../ui/states";
 
 type ReportRow = {
   id: string;
@@ -161,7 +162,7 @@ export default function TransferDayReportPage() {
     >
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       {!membershipId && session.token ? <p className="send-note">Choose a workspace to see today's transfers.</p> : null}
-      {!loaded && !error && membershipId ? <p className="send-note">Loading today's transfers.</p> : null}
+      {!loaded && !error && membershipId ? <LoadingState label="Loading today's transfers." /> : null}
       {report && !report.timezoneConfigured ? (
         <EmptyState
           title="The day is not configured"

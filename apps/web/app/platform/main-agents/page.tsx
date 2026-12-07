@@ -312,6 +312,7 @@ function ImportDrawer({
 function DirectorySkeleton() {
   return (
     <div role="status" aria-label="Loading main agents.">
+      <p className="ui-loading">Loading main agents.</p>
       <table className="ui-table agent-skeleton-table">
         <thead>
           <tr>

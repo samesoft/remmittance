@@ -5,6 +5,9 @@ import { useParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiDownload, apiRequest, formatMinor } from "../../../lib/api";
 import { useSession } from "../../../lib/session";
+import { saveControl } from "../../../ui/save-lock";
+import { LoadingState } from "../../../ui/states";
+import { useSaveLock } from "../../../ui/use-save-lock";
 
 type Profile = {
   id: string;
@@ -60,6 +63,8 @@ export default function CustomerPage() {
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [phone, setPhone] = useState("");
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const saveLock = useSaveLock();
   const [notice, setNotice] = useState("");
   const [limits, setLimits] = useState<Limits | null>(null);
   const [limitReason, setLimitReason] = useState("");
@@ -71,14 +76,16 @@ export default function CustomerPage() {
     if (!session.token) {
       return;
     }
-    const [profileResult, historyResult, documentResult] = await Promise.all([
+    const [profileResult, historyResult, documentResult, limitResult] = await Promise.all([
       apiRequest<Profile>(`/customers/${customerId}`, session.token),
       apiRequest<History>(
         `/customers/${customerId}/transfers${search ? `?q=${encodeURIComponent(search)}` : ""}`,
         session.token,
       ),
       apiRequest<DocumentRow[]>(`/customers/${customerId}/documents`, session.token),
+      apiRequest<Limits>(`/customers/${customerId}/sending-limits`, session.token),
     ]);
+    setLoaded(true);
     if (!profileResult.ok) {
       setError(profileResult.error);
       setProfile(null);
@@ -92,7 +99,6 @@ export default function CustomerPage() {
     if (documentResult.ok) {
       setDocuments(documentResult.data);
     }
-    const limitResult = await apiRequest<Limits>(`/customers/${customerId}/sending-limits`, session.token);
     setLimits(limitResult.ok ? limitResult.data : null);
   }
 
@@ -101,6 +107,7 @@ export default function CustomerPage() {
   }, [session.token, customerId]);
 
   async function proposeLimit(): Promise<void> {
+    await saveLock.run(async () => {
     const result = await apiRequest(`/customers/${customerId}/sending-limits`, session.token, {
       method: "POST",
       body: JSON.stringify({
@@ -119,9 +126,11 @@ export default function CustomerPage() {
     }
     setNotice("Limit proposed. A different platform admin publishes it.");
     await load();
+    }, "limit");
   }
 
   async function publishLimit(limitId: string): Promise<void> {
+    await saveLock.run(async () => {
     const result = await apiRequest(`/customer-sending-limits/${limitId}/publication`, session.token, { method: "POST" });
     if (!result.ok) {
       setError(result.error);
@@ -129,10 +138,12 @@ export default function CustomerPage() {
     }
     setNotice("Individual limit published.");
     await load();
+    }, limitId);
   }
 
   async function addPhone(event: FormEvent) {
     event.preventDefault();
+    await saveLock.run(async () => {
     const result = await apiRequest(`/customers/${customerId}/mobile-numbers`, session.token, {
       method: "POST",
       body: JSON.stringify({ e164: phone, asActive: true }),
@@ -144,17 +155,20 @@ export default function CustomerPage() {
     setPhone("");
     setNotice("Active contact updated.");
     await load();
+    }, "phone");
   }
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const file = form.get("file");
     if (!(file instanceof File) || file.size === 0) {
       setError("invalid_request");
       return;
     }
     const contentType = file.type === "image/jpg" ? "image/jpeg" : file.type;
+    await saveLock.run(async () => {
     const opened = await apiRequest<{ documentId: string; uploadToken: string }>(
       `/customers/${customerId}/documents`,
       session.token,
@@ -179,16 +193,18 @@ export default function CustomerPage() {
       headers: { "content-type": contentType, "upload-token": opened.data.uploadToken },
       body: await file.arrayBuffer(),
     });
-    event.currentTarget.reset();
+    formElement.reset();
     if (!uploaded.ok) {
       setError(uploaded.error);
       return;
     }
     setNotice(`Upload stored with scan ${uploaded.data.scanStatus}.`);
     await load();
+    }, "upload");
   }
 
   async function review(documentId: string, decision: "APPROVED" | "REJECTED") {
+    await saveLock.run(async () => {
     const result = await apiRequest(`/customers/${customerId}/documents/${documentId}/review`, session.token, {
       method: "POST",
       body: JSON.stringify({ decision }),
@@ -198,6 +214,7 @@ export default function CustomerPage() {
       return;
     }
     await load();
+    }, `${documentId}:${decision}`);
   }
 
   async function openFile(documentId: string) {
@@ -217,6 +234,7 @@ export default function CustomerPage() {
   return (
     <section>
       <h1>{profile ? `${profile.givenName} ${profile.familyName}` : "Customer"}</h1>
+      {!loaded && !error ? <LoadingState label="Loading the customer." /> : null}
       {profile ? (
         <p>
           {profile.customerReference}
@@ -229,14 +247,16 @@ export default function CustomerPage() {
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void load(query);
+          void saveLock.run(() => load(query), "search");
         }}
       >
         <label>
           Search your transfers for this person
           <input value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <button type="submit">Search</button>
+        <button type="submit" {...saveControl(saveLock.busy("search"), saveLock.pending)}>
+          {saveLock.busy("search") ? "Loading..." : "Search"}
+        </button>
       </form>
       {history ? (
         <>
@@ -309,12 +329,16 @@ export default function CustomerPage() {
               Effective date
               <input value={limitEffective} onChange={(event) => setLimitEffective(event.target.value)} placeholder="YYYY-MM-DD" required />
             </label>
-            <button type="submit">Propose limit</button>
+            <button type="submit" {...saveControl(saveLock.busy("limit"), saveLock.pending)}>
+              {saveLock.busy("limit") ? "Saving..." : "Propose limit"}
+            </button>
             {limits?.drafts.map((draft) => (
               <p key={draft.id}>
                 Draft monthly {draft.monthlyAmountMinor ?? "regional"} · {draft.reason}
                 {draft.createdById === session.principal?.appUserId ? null : (
-                  <button type="button" onClick={() => void publishLimit(draft.id)}>Publish</button>
+                  <button type="button" {...saveControl(saveLock.busy(draft.id), saveLock.pending)} onClick={() => void publishLimit(draft.id)}>
+                    {saveLock.busy(draft.id) ? "Publishing..." : "Publish"}
+                  </button>
                 )}
               </p>
             ))}
@@ -328,7 +352,9 @@ export default function CustomerPage() {
           Number
           <input value={phone} onChange={(event) => setPhone(event.target.value)} required />
         </label>
-        <button type="submit">Make this the active contact</button>
+        <button type="submit" {...saveControl(saveLock.busy("phone"), saveLock.pending)}>
+          {saveLock.busy("phone") ? "Saving..." : "Make this the active contact"}
+        </button>
       </form>
 
       <form onSubmit={upload}>
@@ -355,7 +381,9 @@ export default function CustomerPage() {
           File
           <input name="file" type="file" accept="application/pdf,image/jpeg,image/png" required />
         </label>
-        <button type="submit">Upload</button>
+        <button type="submit" {...saveControl(saveLock.busy("upload"), saveLock.pending)}>
+          {saveLock.busy("upload") ? "Saving..." : "Upload"}
+        </button>
       </form>
       <ul className="plain">
         {documents.map((document) => (
@@ -369,11 +397,11 @@ export default function CustomerPage() {
                 <button type="button" onClick={() => void openFile(document.id)}>
                   Open file
                 </button>
-                <button type="button" onClick={() => void review(document.id, "APPROVED")}>
-                  Approve
+                <button type="button" {...saveControl(saveLock.busy(`${document.id}:APPROVED`), saveLock.pending)} onClick={() => void review(document.id, "APPROVED")}>
+                  {saveLock.busy(`${document.id}:APPROVED`) ? "Saving..." : "Approve"}
                 </button>
-                <button type="button" onClick={() => void review(document.id, "REJECTED")}>
-                  Reject
+                <button type="button" {...saveControl(saveLock.busy(`${document.id}:REJECTED`), saveLock.pending)} onClick={() => void review(document.id, "REJECTED")}>
+                  {saveLock.busy(`${document.id}:REJECTED`) ? "Saving..." : "Reject"}
                 </button>
               </span>
             ) : null}
