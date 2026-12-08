@@ -622,6 +622,7 @@ model CustomerDocument {
   recordedLegalName  String?      @map("recorded_legal_name")
   singleNameReview   Boolean      @default(false) @map("single_name_review")
   previousDocumentId String?      @map("previous_document_id") @db.Uuid
+  isActive           Boolean      @default(false) @map("is_active")
   actorUserId        String       @map("actor_user_id") @db.Uuid
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -634,6 +635,7 @@ model CustomerDocument {
   uploadGrants     DocumentUploadGrant[]
 
   @@unique([id, mainAgentId, customerId])
+  @@unique([customerId], map: "customer_documents_one_active", where: raw("is_active"))
   @@map("customer_documents")
   @@schema("app")
 }

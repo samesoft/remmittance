@@ -80,6 +80,7 @@ test("a document list keeps an unreviewed record and drops the file", () => {
       recordedLegalName: "Amina Hassan",
       singleNameReview: false,
       previousDocumentId: null,
+      isActive: true,
       createdAt: "2026-01-04T00:00:00.000Z",
     },
     {
@@ -111,6 +112,7 @@ test("a document list keeps an unreviewed record and drops the file", () => {
   assert.equal(listed[0]?.issueDate, "2020-01-02");
   assert.equal(listed[0]?.maskedNumber, "····5678");
   assert.equal(listed[0]?.recordedLegalName, "Amina Hassan");
+  assert.equal(listed[0]?.isActive, true);
   const encoded = JSON.stringify(listed);
   assert.equal(encoded.includes("AB12CD5678"), false);
   assert.equal(encoded.includes("objectKey"), false);

@@ -28,7 +28,7 @@ A customer may hold several mobile numbers and has at most one active contact nu
 
 ## 7. Customer documents
 
-Customer documents are private. Permission to see a customer profile does not grant permission to open that customer's files. A document reviewer of that customer's main agent, or a platform compliance user, may open a file after the scan is clean and the file is in the final bucket. A platform administrator may see the record and does not receive the file.
+Customer documents are private. Permission to see a customer profile does not grant permission to open that customer's files. A document reviewer of that customer's main agent, or a platform compliance user, may open a file after the scan is clean and the file is in the final bucket. A platform administrator may see the record and does not receive the file. A customer has at most one active document. An update stores a new row and leaves the earlier row in place. The earlier row is no longer active. The new row becomes active only after its bytes are received, the scan is clean, and the file is in the final bucket. A rejected scan leaves the current active document in place. A rejected review removes that row from active and restores the newest earlier clean document that was not rejected, when one exists.
 
 ## 8. Starting scope
 

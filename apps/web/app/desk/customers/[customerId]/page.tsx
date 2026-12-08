@@ -368,7 +368,7 @@ export default function CustomerPage() {
 
       <form onSubmit={upload}>
         <h2>Document</h2>
-        <p className="hint">A profile does not open the file. Upload keeps the number off this page after you send it. A passport needs an expiry date. Other documents can leave that date blank.</p>
+        <p className="hint">A profile does not open the file. Upload keeps the number off this page after you send it. A passport needs an expiry date. Other documents can leave that date blank. A clean upload becomes this customer's one active document. The earlier file stays and is no longer active.</p>
         <label>
           Type
           <select name="documentType" value={documentType} onChange={(event) => setDocumentType(event.target.value)}>

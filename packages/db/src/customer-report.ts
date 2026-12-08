@@ -46,6 +46,7 @@ export type CustomerDocumentSummary = {
   recordedLegalName: string | null;
   singleNameReview: boolean;
   previousDocumentId: string | null;
+  isActive: boolean;
   createdAt: string;
 };
 
@@ -324,7 +325,7 @@ async function listByName(prisma: PrismaClient, query: PreparedCustomerReport): 
         FROM app.customer_documents d
         WHERE d.customer_id = c.id
           AND d.main_agent_id = c.main_agent_id
-          AND d.bytes_received
+          AND d.is_active
       ) AS document_uploaded
     FROM app.customers c
     JOIN app.main_agents a ON a.id = c.main_agent_id
@@ -381,7 +382,7 @@ async function listByMobile(prisma: PrismaClient, query: PreparedCustomerReport)
         FROM app.customer_documents d
         WHERE d.customer_id = c.id
           AND d.main_agent_id = c.main_agent_id
-          AND d.bytes_received
+          AND d.is_active
       ) AS document_uploaded
     FROM app.customer_mobile_assignments m
     JOIN app.customers c ON c.id = m.customer_id AND c.main_agent_id = m.main_agent_id
@@ -397,7 +398,7 @@ const missingDocumentSql = Prisma.sql`NOT EXISTS (
   FROM app.customer_documents d
   WHERE d.customer_id = c.id
     AND d.main_agent_id = c.main_agent_id
-    AND d.bytes_received
+    AND d.is_active
 )`;
 
 type RawRow = {
@@ -449,6 +450,7 @@ export function presentCustomerDocuments(value: unknown): CustomerDocumentSummar
       recordedLegalName: recordedName(row.recordedLegalName),
       singleNameReview: row.singleNameReview === true,
       previousDocumentId: previous,
+      isActive: row.isActive === true,
       createdAt: timestamp(row.createdAt),
     });
   }

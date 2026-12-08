@@ -18,10 +18,10 @@ Object keys are 32 lowercase hex characters generated in the database. They are 
 | Action | Who |
 | --- | --- |
 | Upload | An active operator who is serving that customer, through an approved verification session or a qualifying send or payout participation. The operator who can pay one `PAYOUT_PENDING` transfer may also record a document for that transfer's receiver. Opening the payout screen does not store the file. The sending operator does not receive it |
-| Metadata | That same operator, with a masked document number, or a document reviewer of the same tenant. Reviewer metadata adds byte size and content type. A platform administrator can list the same record from the customer report: type, country, dates, masked number, scan, review, and recorded legal name. That list does not add byte size, content type, or the file |
+| Metadata | That same operator, with a masked document number, or a document reviewer of the same tenant. Reviewer metadata adds byte size and content type. A platform administrator or a platform compliance user can list the same record from the customer report: type, country, dates, masked number, scan, review, recorded legal name, and whether it is the active document. That list does not add byte size, content type, or the file |
 | File read | A document reviewer of that tenant, or a platform compliance user for any company, and only when the scan is `CLEAN`, the bucket is `final`, and the review is not `REJECTED`. A platform administrator does not receive the file |
 | Review | A document reviewer of that tenant, or a platform compliance user, and only after the file is clean and in the final bucket |
-| Replacement | The serving operator. The new row points at the previous row and gets a new key and a new upload grant |
+| Replacement | The serving operator, or an active platform compliance user for any company. The new row points at the active document and gets a new key and a new upload grant. A platform administrator does not upload the file |
 
 Anyone else, including an anonymous caller, another tenant, or the serving operator, receives no file. A missing permission is `404` for a signed-in caller and `401` for an anonymous caller. A profile response does not include documents.
 
@@ -41,7 +41,7 @@ Promotion copies the object into the final bucket and then sets the scan to `CLE
 
 ## Review, replacement, and audit
 
-A review is `APPROVED` or `REJECTED`. A rejected review cannot be previewed. A replacement leaves the earlier version in place and links the new row with `previous_document_id`.
+A review is `APPROVED` or `REJECTED`. A rejected review cannot be previewed. A customer has one active document. A replacement leaves the earlier version in place and links the new row with `previous_document_id`. The new row becomes the active document only after a clean scan in the final bucket. A rejected scan does not replace the active document. A rejected review clears that active flag and restores the newest earlier clean document that was not rejected, when one exists.
 
 Successful reads and reviews write `audit_events` rows. The metadata is empty for a read and `{ "decision": "APPROVED" }` or `{ "decision": "REJECTED" }` for a review. Those rows do not contain the file, the document number, or the object key. Denied reads are not audited. Logs do not contain file bytes, storage credentials, or full document numbers.
 
