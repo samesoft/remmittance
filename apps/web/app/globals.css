@@ -3061,6 +3061,35 @@ main.workspace-main:has(.agent-directory) {
   background: rgb(20 37 54 / 40%);
 }
 
+.register-dialog {
+  width: min(52rem, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 16px 18px 18px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.register-dialog::backdrop {
+  background: rgb(20 37 54 / 40%);
+}
+
+.register-dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.register-dialog-head h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
 .agent-drawer .ui-import {
   margin: 0;
 }

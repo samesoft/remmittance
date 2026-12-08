@@ -36,6 +36,7 @@ import { Button, ButtonLink, InlineAlert, PageHeader } from "../../../ui/compone
 import { LoadingState } from "../../../ui/states";
 import { useSaveLock } from "../../../ui/use-save-lock";
 import { IssuedReceiptSlip } from "../../../ui/issued-receipt";
+import { RegisterSenderDialog, type RegisteredSender } from "../../intake/register-sender";
 
 type Lookup = {
   customer: { customerId: string; givenName: string; familyName: string; mobile: string | null };
@@ -137,6 +138,7 @@ export default function NewTransferPage() {
   const [setup, setSetup] = useState<WorkplaceLoad>({ status: "loading" });
   const [senderDigits, setSenderDigits] = useState("");
   const [senderMiss, setSenderMiss] = useState(false);
+  const [registerSender, setRegisterSender] = useState<{ mobile: string; digits: string; calling: string } | null>(null);
   const [lookupError, setLookupError] = useState("");
   const [pendingNote, setPendingNote] = useState("");
   const [receivers, setReceivers] = useState<ReceiverItem[]>([]);
@@ -622,8 +624,24 @@ export default function NewTransferPage() {
     }, "receiver");
   }
 
-  function register(slot: "sender" | "receiver"): void {
-    remember({ ...readCounterTransfer(), pendingSlot: slot, pendingIntakeId: "" });
+  function applyRegisteredSender(sender: RegisteredSender): void {
+    listGeneration.current += 1;
+    setReceivers([]);
+    setReceiverCursor(null);
+    setReceiversLoaded(false);
+    setReceiverQuery("");
+    setSelectedCountry(null);
+    setSenderMiss(false);
+    setLookupError("");
+    remember(applySender(readCounterTransfer(), {
+      customerId: sender.customerId,
+      givenName: sender.givenName,
+      familyName: sender.familyName,
+      mobile: sender.mobile,
+      awaiting: false,
+    }));
+    void loadReceivers(sender.customerId, "", null, false);
+    setRegisterSender(null);
   }
 
   const sender = usable(draft.sender);
@@ -795,6 +813,14 @@ export default function NewTransferPage() {
       return setup.countryCode;
     }
     return entryPreview ? "KE" : null;
+  }
+
+  function openRegisterSender(): void {
+    setRegisterSender({
+      mobile: parsedSender?.ok && parsedSender.e164 ? parsedSender.e164 : "",
+      digits: senderDigits,
+      calling: senderEntry?.callingCode ?? "",
+    });
   }
 
   return (
@@ -1274,23 +1300,17 @@ export default function NewTransferPage() {
                   />
                 </span>
               </label>
-              <Button type="submit" pending={lookup.busy("sender")} disabled={lookup.pending}>
-                {lookup.busy("sender") ? "Loading..." : "Find sender"}
-              </Button>
+              <div className="send-actions">
+                <Button type="submit" pending={lookup.busy("sender")} disabled={lookup.pending}>
+                  {lookup.busy("sender") ? "Loading..." : "Find sender"}
+                </Button>
+                <Button type="button" variant="secondary" onClick={openRegisterSender}>
+                  Register sender
+                </Button>
+              </div>
               <p className="send-note">Search uses the mobile number only. A match is the current number holder. It is not proof of identity.</p>
               {lookupError ? <InlineAlert tone="danger">{lookupError}</InlineAlert> : null}
-              {senderMiss && missedSender ? (
-                <>
-                  <InlineAlert tone="info">Sender not found.</InlineAlert>
-                  <ButtonLink
-                    href={`/desk/intake?slot=sender&mobile=${encodeURIComponent(missedSender.e164)}&digits=${encodeURIComponent(missedSender.digits)}&calling=${encodeURIComponent(missedSender.callingCode)}`}
-                    variant="secondary"
-                    onClick={() => register("sender")}
-                  >
-                    Sender not found
-                  </ButtonLink>
-                </>
-              ) : null}
+              {senderMiss && missedSender ? <InlineAlert tone="info">Sender not found. Register sender keeps this mobile number.</InlineAlert> : null}
             </form>
             <p className="send-note">Find the sender to enter the receiver and the amount on this screen.</p>
           </>
@@ -1302,6 +1322,15 @@ export default function NewTransferPage() {
       ) : (
         <LoadingState label="Checking how much this desk can send." />
       )}
+      {registerSender ? (
+        <RegisterSenderDialog
+          initialMobile={registerSender.mobile}
+          initialDigits={registerSender.digits}
+          initialCalling={registerSender.calling}
+          onClose={() => setRegisterSender(null)}
+          onRegistered={applyRegisteredSender}
+        />
+      ) : null}
     </section>
   );
 }

@@ -13,6 +13,8 @@ import { readCounterTransfer, writeCounterTransfer } from "../../lib/counter-tra
 import { useSession } from "../../lib/session";
 import { readMembershipId, subscribeMembership } from "../../lib/workspace";
 import { entryPreview } from "../../ui/preview-principals";
+import { LoadingState } from "../../ui/states";
+import { RegisterSender, type RegisteredSender } from "./register-sender";
 
 type IntakeField = {
   fieldKey: string;
@@ -56,7 +58,7 @@ const documentLabels: Record<string, string> = {
   RESIDENCE_PERMIT: "Residence permit",
   OTHER: "Other document",
 };
-export default function DeskIntakePage() {
+function ReceiverIntake() {
   const session = useSession();
   const router = useRouter();
   const countries = useCountryCatalog(session.token);
@@ -911,6 +913,58 @@ const saveFieldNames: Record<string, string> = {
 function requiredFieldMessage(field: string | undefined): string {
   const name = field ? saveFieldNames[field] ?? field : "";
   return name ? `${name} is required.` : "A required field is still empty.";
+}
+
+type IntakeRoute =
+  | { status: "loading" }
+  | { status: "sender"; fromTransfer: boolean; mobile: string; digits: string; calling: string }
+  | { status: "receiver" };
+
+export default function DeskIntakePage() {
+  const router = useRouter();
+  const [route, setRoute] = useState<IntakeRoute>({ status: "loading" });
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get("slot");
+    if (requested === "receiver") {
+      setRoute({ status: "receiver" });
+      return;
+    }
+    const mobile = params.get("mobile") ?? "";
+    const digits = params.get("digits") ?? "";
+    const calling = params.get("calling") ?? "";
+    setRoute({
+      status: "sender",
+      fromTransfer: requested === "sender",
+      mobile: /^\+[1-9]\d{1,14}$/.test(mobile) ? mobile : "",
+      digits: /^\d{4,15}$/.test(digits) ? digits : "",
+      calling: /^\d{1,4}$/.test(calling) ? calling : "",
+    });
+  }, []);
+
+  if (route.status === "loading") {
+    return <LoadingState label="Loading registration." />;
+  }
+  if (route.status === "receiver") {
+    return <ReceiverIntake />;
+  }
+  return (
+    <RegisterSender
+      initialMobile={route.mobile}
+      initialDigits={route.digits}
+      initialCalling={route.calling}
+      fromTransfer={route.fromTransfer}
+      onCancel={() => router.push(route.fromTransfer ? "/desk/transfers/new" : "/desk")}
+      onRegistered={(sender: RegisteredSender) => {
+        if (!route.fromTransfer) {
+          return;
+        }
+        writeCounterTransfer({ ...readCounterTransfer(), pendingSlot: "sender", pendingIntakeId: sender.intakeId });
+        router.push("/desk/transfers/new");
+      }}
+    />
+  );
 }
 
 function saveFailure(result: { error: string; field?: string }): string {
