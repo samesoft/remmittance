@@ -14,8 +14,9 @@ function caller(platformRoles: Principal["platformRoles"]): Principal {
 }
 
 const tables: DatabaseTableSummary[] = [
-  { name: "countries", rowCount: 2, lastEntry: "2026-03-04T02:49:09Z" },
-  { name: "cities", rowCount: 0, lastEntry: null },
+  { name: "countries", rowCount: 2, lastEntry: "2026-03-04T02:49:09Z", kind: "reference" },
+  { name: "cities", rowCount: 0, lastEntry: null, kind: "reference" },
+  { name: "journal_entries", rowCount: 4, lastEntry: "2026-12-01T08:15:00Z", kind: "transaction" },
 ];
 
 const countryRows: DatabaseTableRows = {
@@ -47,6 +48,9 @@ test("a platform administrator lists application tables", async () => {
       async truncate() {
         throw new Error("truncate was not requested");
       },
+      async resetTransactions() {
+        throw new Error("transaction tables were not reset");
+      },
     },
   });
   try {
@@ -76,6 +80,9 @@ test("another role cannot list or empty a table", async () => {
       },
       async truncate() {
         throw new Error("the table must not be emptied");
+      },
+      async resetTransactions() {
+        throw new Error("transaction tables were not reset");
       },
     },
   });
@@ -116,6 +123,9 @@ test("a selected table returns its rows", async () => {
       async truncate() {
         throw new Error("truncate was not requested");
       },
+      async resetTransactions() {
+        throw new Error("transaction tables were not reset");
+      },
     },
   });
   try {
@@ -150,6 +160,9 @@ test("emptying a table requires the typed table name", async () => {
         emptied = name;
         cascade = requestedCascade;
         return { status: "ok", value: { name, rowCount: 0, cascade: requestedCascade } };
+      },
+      async resetTransactions() {
+        throw new Error("transaction tables were not reset");
       },
     },
   });
@@ -193,6 +206,9 @@ test("clear with cascade is passed through", async () => {
         cascade = requestedCascade;
         return { status: "ok", value: { name: "countries", rowCount: 0, cascade: true } };
       },
+      async resetTransactions() {
+        throw new Error("transaction tables were not reset");
+      },
     },
   });
   try {
@@ -223,6 +239,9 @@ test("a table name outside the application schema is rejected", async () => {
       async truncate() {
         throw new Error("the table must not be emptied");
       },
+      async resetTransactions() {
+        throw new Error("transaction tables were not reset");
+      },
     },
   });
   try {
@@ -252,6 +271,9 @@ test("a table that is still referenced is left unchanged", async () => {
       async truncate() {
         return { status: "in_use" };
       },
+      async resetTransactions() {
+        throw new Error("transaction tables were not reset");
+      },
     },
   });
   try {
@@ -263,6 +285,117 @@ test("a table that is still referenced is left unchanged", async () => {
     });
     assert.equal(response.statusCode, 409);
     assert.equal(response.json().error, "in_use");
+  } finally {
+    await app.close();
+  }
+});
+
+test("a platform administrator can reset transaction tables", async () => {
+  let actor = "";
+  const app = buildApp({
+    checkDatabase: async () => true,
+    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller(["PLATFORM_ADMIN"]) }),
+    databaseTables: {
+      async list() {
+        throw new Error("the catalog was not requested");
+      },
+      async rows() {
+        throw new Error("rows were not requested");
+      },
+      async truncate() {
+        throw new Error("one table must not be emptied");
+      },
+      async resetTransactions(appUserId) {
+        actor = appUserId;
+        return { status: "ok", value: { tables: ["journal_entries", "journal_lines", "remittances"] } };
+      },
+    },
+  });
+  try {
+    const rejected = await app.inject({
+      method: "POST",
+      url: "/platform/database/transaction-tables/reset",
+      headers: { authorization: "Bearer token", "content-type": "application/json" },
+      payload: { confirm: "journal_entries" },
+    });
+    assert.equal(rejected.statusCode, 400);
+    assert.equal(actor, "");
+    const accepted = await app.inject({
+      method: "POST",
+      url: "/platform/database/transaction-tables/reset",
+      headers: { authorization: "Bearer token", "content-type": "application/json" },
+      payload: { confirm: "RESET TRANSACTIONS" },
+    });
+    assert.equal(accepted.statusCode, 200);
+    assert.equal(accepted.headers["cache-control"], "no-store");
+    assert.equal(actor, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    assert.deepEqual(accepted.json(), { tables: ["journal_entries", "journal_lines", "remittances"] });
+  } finally {
+    await app.close();
+  }
+});
+
+test("another role cannot reset transaction tables", async () => {
+  const app = buildApp({
+    checkDatabase: async () => true,
+    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller(["PLATFORM_FINANCE"]) }),
+    databaseTables: {
+      async list() {
+        throw new Error("the catalog must not be read");
+      },
+      async rows() {
+        throw new Error("rows must not be read");
+      },
+      async truncate() {
+        throw new Error("the table must not be emptied");
+      },
+      async resetTransactions() {
+        throw new Error("transaction tables were not reset");
+      },
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/platform/database/transaction-tables/reset",
+      headers: { authorization: "Bearer token", "content-type": "application/json" },
+      payload: { confirm: "RESET TRANSACTIONS" },
+    });
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a reference table that still points at a transaction stops the reset", async () => {
+  const app = buildApp({
+    checkDatabase: async () => true,
+    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller(["PLATFORM_ADMIN"]) }),
+    databaseTables: {
+      async list() {
+        return { status: "ok", value: tables };
+      },
+      async rows() {
+        throw new Error("rows were not requested");
+      },
+      async truncate() {
+        throw new Error("one table must not be emptied");
+      },
+      async resetTransactions() {
+        return { status: "blocked", table: "customer_intake_sessions" };
+      },
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/platform/database/transaction-tables/reset",
+      headers: { authorization: "Bearer token", "content-type": "application/json" },
+      payload: { confirm: "RESET TRANSACTIONS" },
+    });
+    assert.equal(response.statusCode, 409);
+    assert.equal(response.json().error, "blocked");
+    assert.match(response.json().message, /customer_intake_sessions/);
   } finally {
     await app.close();
   }

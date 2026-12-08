@@ -10,6 +10,7 @@ import { buildApp } from "./server";
 import { storageFromEnv } from "./storage";
 import { createFakeWhatsAppSender, createUnavailableWhatsAppSender, createWhatsAppBusinessSender } from "./whatsapp";
 import { createFakeExtractionProvider, createTesseractExtractionProvider, createUnavailableExtractionProvider } from "./extraction";
+import { createOpenAiExtractionProvider } from "./openai-extraction";
 
 const env = readEnv(process.env);
 const database = createDatabase(env.DATABASE_URL_RUNTIME, {
@@ -62,11 +63,16 @@ const app = buildApp({
   agentSetup: database.agentSetup,
   agentImports: database.agentImports,
   receiptIssuers: database.receiptIssuers,
-  extraction: env.documentExtraction === "tesseract"
-    ? createTesseractExtractionProvider()
-    : env.documentExtraction === "fake"
-      ? createFakeExtractionProvider()
-      : createUnavailableExtractionProvider(),
+  extraction: env.documentExtraction === "openai"
+    ? createOpenAiExtractionProvider({
+        apiKey: env.OPENAI_API_KEY ?? "",
+        model: env.OPENAI_EXTRACTION_MODEL,
+      })
+    : env.documentExtraction === "tesseract"
+      ? createTesseractExtractionProvider()
+      : env.documentExtraction === "fake"
+        ? createFakeExtractionProvider()
+        : createUnavailableExtractionProvider(),
   whatsapp:
     env.whatsappProvider === "whatsapp"
       ? createWhatsAppBusinessSender({

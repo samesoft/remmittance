@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createOpenAiExtractionProvider, readModelDocument } from "./openai-extraction";
+
+test("a model reading fills the name and an unambiguous date", () => {
+  const read = readModelDocument(JSON.stringify({
+    given_names: "Amina",
+    surname: "Hassan",
+    date_of_birth: "1992-01-20",
+    blurry: false,
+  }));
+  assert.equal(read.status, "extracted");
+  assert.equal(value(read, "given_names"), "Amina");
+  assert.equal(value(read, "surname"), "Hassan");
+  assert.equal(value(read, "date_of_birth"), "1992-01-20");
+});
+
+test("a numeric date that could be either order stays blank", () => {
+  const read = readModelDocument(JSON.stringify({
+    given_names: "Samir",
+    surname: "Hassan",
+    date_of_birth: "04/05/1990",
+    blurry: false,
+  }));
+  assert.equal(value(read, "given_names"), "Samir");
+  assert.equal(value(read, "surname"), "Hassan");
+  assert.equal(value(read, "date_of_birth"), "");
+});
+
+test("an unreadable photo is blurry", () => {
+  const read = readModelDocument(JSON.stringify({
+    given_names: null,
+    surname: null,
+    date_of_birth: null,
+    blurry: true,
+  }));
+  assert.equal(read.status, "blurry");
+  assert.deepEqual(read.fields, []);
+});
+
+test("the OpenAI reader sends the photo and maps the reply", async () => {
+  const secret = "sk-test-key";
+  let authorization = "";
+  let sawImage = false;
+  const provider = createOpenAiExtractionProvider({
+    apiKey: secret,
+    fetchImpl: async (_url, init) => {
+      authorization = new Headers(init?.headers).get("authorization") ?? "";
+      sawImage = String(init?.body).includes("data:image/jpeg;base64,");
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ given_names: "Amina", surname: "Hassan", date_of_birth: "1992-01-20", blurry: false }) } }],
+      }), { status: 200 });
+    },
+  });
+  const read = await provider.extract({
+    documentType: "PASSPORT",
+    fixtureKey: "",
+    bytes: Buffer.from("photo"),
+    contentType: "image/jpeg",
+  });
+  assert.equal(authorization, `Bearer ${secret}`);
+  assert.equal(sawImage, true);
+  assert.equal(read.status, "extracted");
+  assert.equal(value(read, "surname"), "Hassan");
+});
+
+test("a refused OpenAI response does not fill the form", async () => {
+  const provider = createOpenAiExtractionProvider({
+    apiKey: "sk-test-key",
+    fetchImpl: async () => new Response("no", { status: 401 }),
+  });
+  const read = await provider.extract({
+    documentType: "PASSPORT",
+    fixtureKey: "",
+    bytes: Buffer.from("photo"),
+    contentType: "image/jpeg",
+  });
+  assert.equal(read.status, "failed");
+  assert.deepEqual(read.fields, []);
+});
+
+function value(read: ReturnType<typeof readModelDocument>, key: string): string {
+  return read.fields.find((field) => field.fieldKey === key)?.value ?? "";
+}

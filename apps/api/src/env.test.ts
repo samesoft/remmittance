@@ -15,6 +15,34 @@ test("readEnv applies the local API defaults", () => {
   assert.equal(env.documentExtraction, "fake");
 });
 
+test("readEnv requires an OpenAI key when document reading uses OpenAI", () => {
+  const secret = "sk-live-secret";
+  assert.throws(
+    () =>
+      readEnv({
+        DATABASE_URL_RUNTIME: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+        SUPABASE_JWT_SECRET: "local-jwt-secret",
+        DOCUMENT_EXTRACTION: "openai",
+        OPENAI_API_KEY: "replace-with-openai-api-key",
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(error.message.includes("OPENAI_API_KEY"), true);
+      assert.equal(error.message.includes(secret), false);
+      assert.equal(error.message.includes("replace-with-openai-api-key"), false);
+      return true;
+    },
+  );
+  const env = readEnv({
+    DATABASE_URL_RUNTIME: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+    SUPABASE_JWT_SECRET: "local-jwt-secret",
+    DOCUMENT_EXTRACTION: "openai",
+    OPENAI_API_KEY: secret,
+  });
+  assert.equal(env.documentExtraction, "openai");
+  assert.equal(env.OPENAI_API_KEY, secret);
+});
+
 test("readEnv uses Tesseract for document reading in production", () => {
   const env = readEnv({
     DATABASE_URL_RUNTIME: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",

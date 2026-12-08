@@ -187,7 +187,7 @@ When the payout code setting is off, the transfer id is enough. No `payout_otp_c
 | `/platform/settings/fees` test and commission preview | Sample amount | Calculated. No fee or plan row |
 | `/desk/transfers/new` limit check and fee display before the quote returns | Amount | No row until the quote or the transfer is saved |
 | `/desk/payout` lookup | Transfer id | Read until the document, code, or payout is saved |
-| `/platform/database` preview | Table name | The preview path does not change the database. Confirming a clear removes rows from the named table. That is not data entry |
+| `/platform/database` preview | Table name | The preview path does not change the database. Confirming a clear removes rows from the named table. Confirming a transaction reset removes rows from the transaction tables and leaves reference tables in place. That is not data entry |
 
 ## Tables that no form inserts by hand
 

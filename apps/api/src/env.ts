@@ -17,7 +17,9 @@ const envSchema = z
     WHATSAPP_TOKEN: z.string().optional(),
     WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
     WEB_ORIGIN: z.string().optional(),
-    DOCUMENT_EXTRACTION: z.enum(["off", "fake", "tesseract"]).optional(),
+    DOCUMENT_EXTRACTION: z.enum(["off", "fake", "tesseract", "openai"]).optional(),
+    OPENAI_API_KEY: z.string().optional(),
+    OPENAI_EXTRACTION_MODEL: z.string().optional(),
   })
   .superRefine((value, context) => {
     if (value.NODE_ENV === "production" && value.CUSTOMER_VERIFIER === "fake") {
@@ -48,6 +50,16 @@ const envSchema = z
         path: ["DOCUMENT_EXTRACTION"],
         message: "disabled",
       });
+    }
+    if (documentExtraction === "openai") {
+      const key = value.OPENAI_API_KEY ?? "";
+      if (key.length === 0 || key.startsWith("replace-with")) {
+        context.addIssue({
+          code: "custom",
+          path: ["OPENAI_API_KEY"],
+          message: "required",
+        });
+      }
     }
     const whatsappProvider = value.WHATSAPP_PROVIDER ?? (value.NODE_ENV === "production" ? "off" : "fake");
     if (value.NODE_ENV === "production" && whatsappProvider === "fake") {
@@ -105,7 +117,7 @@ const envSchema = z
 
 export type ApiEnv = z.infer<typeof envSchema> & {
   whatsappProvider: "off" | "fake" | "whatsapp";
-  documentExtraction: "off" | "fake" | "tesseract";
+  documentExtraction: "off" | "fake" | "tesseract" | "openai";
 };
 
 export function readEnv(source: Record<string, string | undefined>): ApiEnv {
@@ -126,6 +138,8 @@ export function readEnv(source: Record<string, string | undefined>): ApiEnv {
     WHATSAPP_PHONE_NUMBER_ID: source.WHATSAPP_PHONE_NUMBER_ID,
     WEB_ORIGIN: source.WEB_ORIGIN,
     DOCUMENT_EXTRACTION: source.DOCUMENT_EXTRACTION,
+    OPENAI_API_KEY: source.OPENAI_API_KEY,
+    OPENAI_EXTRACTION_MODEL: source.OPENAI_EXTRACTION_MODEL,
   });
 
   if (!parsed.success) {

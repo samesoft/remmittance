@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { tableKind, transactionResetConfirm } from "@remit/contracts";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 import { entryPreview } from "../../ui/preview-principals";
 import { LoadingState } from "../../ui/states";
-import { tableGroups, tableInGroup, type TableGroup } from "./table-groups";
+import { fillGroups, fillTableCount, groupTableCount, tableGroups, tableInFill, tableInGroup, type FillGroup, type TableGroup } from "./table-groups";
 
 type DatabaseTable = {
   name: string;
@@ -33,6 +34,7 @@ type SortKey = "name" | "rows";
 const schemaName = "app";
 
 const previewTables: DatabaseTable[] = [
+  { name: "journal_entries", rowCount: 2, lastEntry: "2026-12-01T08:15:00Z" },
   { name: "country_catalog", rowCount: 6, lastEntry: "2026-03-04T02:49:09Z" },
   { name: "city_catalog", rowCount: 49, lastEntry: "2026-11-23T04:33:57Z" },
   { name: "currencies", rowCount: 4, lastEntry: null },
@@ -59,10 +61,11 @@ export default function DatabaseTablesPage() {
   const session = useSession();
   const [tables, setTables] = useState<DatabaseTable[]>(entryPreview ? previewTables : []);
   const [query, setQuery] = useState("");
-  const [group, setGroup] = useState<TableGroup>("filled");
+  const [group, setGroup] = useState<TableGroup>("transaction");
+  const [fill, setFill] = useState<FillGroup>("all");
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [ascending, setAscending] = useState(true);
-  const [selected, setSelected] = useState(entryPreview ? previewTables[0]?.name ?? "" : "");
+  const [selected, setSelected] = useState(entryPreview ? "journal_entries" : "");
   const [rows, setRows] = useState<TableRows | null>(entryPreview ? previewRows : null);
   const [limit, setLimit] = useState("20");
   const [showKeys, setShowKeys] = useState(false);
@@ -95,7 +98,8 @@ export default function DatabaseTablesPage() {
         return;
       }
       setLoaded(true);
-      const first = listed?.find((table) => table.rowCount > 0);
+      const first = listed?.find((table) => tableKind(table.name) === "transaction" && table.rowCount > 0)
+        ?? listed?.find((table) => tableKind(table.name) === "transaction");
       if (first) {
         setSelected(first.name);
       }
@@ -114,7 +118,7 @@ export default function DatabaseTablesPage() {
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const filtered = tables.filter((table) => table.name.includes(needle) && tableInGroup(table.rowCount, group));
+    const filtered = tables.filter((table) => table.name.includes(needle) && tableInGroup(table.name, group) && tableInFill(table.rowCount, fill));
     const sorted = [...filtered].sort((left, right) => {
       const difference = sortKey === "rows"
         ? left.rowCount - right.rowCount
@@ -122,7 +126,7 @@ export default function DatabaseTablesPage() {
       return ascending ? difference : -difference;
     });
     return sorted;
-  }, [tables, query, group, sortKey, ascending]);
+  }, [tables, query, group, fill, sortKey, ascending]);
 
   async function loadRows(name: string, rawLimit: string): Promise<void> {
     if (entryPreview) {
@@ -161,7 +165,7 @@ export default function DatabaseTablesPage() {
       await loadRows(selected, limit);
       return;
     }
-    const first = listed?.[0];
+    const first = listed?.find((table) => tableKind(table.name) === "transaction") ?? listed?.[0];
     if (first) {
       setSelected(first.name);
     }
@@ -200,6 +204,36 @@ export default function DatabaseTablesPage() {
     await refresh();
   }
 
+  async function resetTransactions(): Promise<void> {
+    const warning = "Clear every transaction table, including the journal, transfers, holds, and intake sessions tied to transfers? Countries, cities, currencies, agents, users, customer profiles, fees, and forms stay. Prepaid becomes zero because it is the sum of journal lines. This does not post a reversal.";
+    if (!window.confirm(warning)) {
+      return;
+    }
+    setNotice("");
+    setError("");
+    if (entryPreview) {
+      setTables((items) => items.map((table) => (
+        tableKind(table.name) === "transaction" ? { ...table, rowCount: 0, lastEntry: null } : table
+      )));
+      setRows((current) => current && tableKind(current.name) === "transaction" ? { ...current, rowCount: 0, rows: [] } : current);
+      setNotice("This preview does not change the database.");
+      return;
+    }
+    setPending(true);
+    const result = await apiRequest<{ tables: string[] }>(
+      "/platform/database/transaction-tables/reset",
+      session.token,
+      { method: "POST", body: JSON.stringify({ confirm: transactionResetConfirm }) },
+    );
+    setPending(false);
+    if (!result.ok) {
+      setError(failureText(result.error, result.message));
+      return;
+    }
+    setNotice(`Transaction tables were cleared (${result.data.tables.length.toLocaleString("en-GB")}). Reference tables were left in place.`);
+    await refresh();
+  }
+
   const current = tables.find((table) => table.name === selected) ?? null;
   const preview = rows && rows.name === selected ? rows : null;
 
@@ -223,18 +257,49 @@ export default function DatabaseTablesPage() {
           />
         </label>
         <div className="db-browser-tabs" role="tablist" aria-label="Table groups">
-          {tableGroups.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={group === item.id}
-              onClick={() => setGroup(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
+          {tableGroups.map((item) => {
+            const count = groupTableCount(tables, item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={group === item.id}
+                aria-label={`${item.label}, ${count.toLocaleString("en-GB")} tables`}
+                onClick={() => setGroup(item.id)}
+              >
+                <span>{item.label}</span>
+                <strong className="db-browser-count">{count.toLocaleString("en-GB")}</strong>
+              </button>
+            );
+          })}
         </div>
+        <div className="db-browser-tabs db-browser-fill" role="tablist" aria-label="Tables by row count">
+          {fillGroups.map((item) => {
+            const count = fillTableCount(tables, group, item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={fill === item.id}
+                aria-label={`${item.label}, ${count.toLocaleString("en-GB")} tables`}
+                onClick={() => setFill(item.id)}
+              >
+                <span>{item.label}</span>
+                <strong className="db-browser-count">{count.toLocaleString("en-GB")}</strong>
+              </button>
+            );
+          })}
+        </div>
+        <p className="db-browser-hint">
+          {group === "transaction"
+            ? "Reset clears these tables so a test starts with an empty ledger. Reference tables stay."
+            : "Countries, cities, and the rest of this list stay when transaction tables are reset."}
+        </p>
+        <button type="button" className="is-reset" disabled={pending} onClick={() => void resetTransactions()}>
+          Reset transaction tables
+        </button>
         <div className="db-browser-sort">
           <label>
             Sort by
@@ -380,6 +445,9 @@ function failureText(error: string, message?: string): string {
   }
   if (error === "in_use") {
     return "Other tables still reference these rows. This table was not changed.";
+  }
+  if (error === "blocked") {
+    return message ?? "A reference table still points at a transaction table. Nothing was cleared.";
   }
   if (error === "not_found") {
     return "That table is not in the application database.";

@@ -173,6 +173,7 @@ export type {
   DatabaseTableSummary,
   DatabaseTablesRepository,
   DatabaseTablesResult,
+  DatabaseTransactionReset,
 } from "./database-tables";
 export { createDatabase } from "./client";
 export type { CreateDatabaseOptions, Database } from "./client";

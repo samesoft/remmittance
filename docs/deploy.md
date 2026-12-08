@@ -60,7 +60,8 @@ Required production values:
 - Real `DATABASE_URL` / `DATABASE_URL_RUNTIME` (direct Postgres URL, not the pooler for migrations)
 - Real `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, and web anon key
 - Real `PAYOUT_CALLBACK_SECRET` (must not start with `replace-with`)
-- `CUSTOMER_VERIFIER=off`, `DOCUMENT_SCANNER=off`, `PAYOUT_PROVIDER=off`, `DOCUMENT_EXTRACTION=tesseract`, `WHATSAPP_PROVIDER=off`
+- `CUSTOMER_VERIFIER=off`, `DOCUMENT_SCANNER=off`, `PAYOUT_PROVIDER=off`, `DOCUMENT_EXTRACTION=tesseract` or `openai`, `WHATSAPP_PROVIDER=off`
+- `OPENAI_API_KEY` in `apps/api/.env` when `DOCUMENT_EXTRACTION=openai`. The key stays on the server.
 
 `NODE_ENV=production` refuses `fake` providers and `replace-with-*` placeholders. The deploy script exits if placeholders remain.
 

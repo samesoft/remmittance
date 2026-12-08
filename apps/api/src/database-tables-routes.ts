@@ -1,4 +1,5 @@
-import { isAppTableName, tablePreviewLimit, type DatabaseTablesRepository, type Principal } from "@remit/db";
+import { transactionResetConfirm } from "@remit/contracts";
+import { isAppTableName, tablePreviewLimit, type DatabaseTablesRepository, type DatabaseTablesResult, type Principal } from "@remit/db";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
 
@@ -19,7 +20,7 @@ export function registerDatabaseTablesRoutes(app: FastifyInstance, options: Data
       reply.code(200).send({ tables: result.value });
       return;
     }
-    sendFailure(reply, result.status);
+    sendFailure(reply, result);
   });
 
   app.get("/platform/database/tables/:name", async (request, reply) => {
@@ -39,7 +40,7 @@ export function registerDatabaseTablesRoutes(app: FastifyInstance, options: Data
       reply.code(200).send(result.value);
       return;
     }
-    sendFailure(reply, result.status);
+    sendFailure(reply, result);
   });
 
   app.post("/platform/database/tables/:name/truncate", async (request, reply) => {
@@ -59,7 +60,32 @@ export function registerDatabaseTablesRoutes(app: FastifyInstance, options: Data
       reply.code(200).send(result.value);
       return;
     }
-    sendFailure(reply, result.status);
+    sendFailure(reply, result);
+  });
+
+  app.post("/platform/database/transaction-tables/reset", async (request, reply) => {
+    const caller = await platformAdmin(options, request.headers.authorization, reply);
+    if (!caller) {
+      return;
+    }
+    if (!resetConfirmed(request.body)) {
+      reply.code(400).send({ error: "invalid_request", message: "Confirm the transaction reset to clear those tables." });
+      return;
+    }
+    const result = await options.databaseTables.resetTransactions(caller.appUserId);
+    if (result.status === "ok") {
+      reply.header("Cache-Control", "no-store");
+      reply.code(200).send(result.value);
+      return;
+    }
+    if (result.status === "not_ready") {
+      reply.code(400).send({
+        error: "not_ready",
+        message: "Transaction reset is not ready because the server has not been updated yet.",
+      });
+      return;
+    }
+    sendFailure(reply, result);
   });
 }
 
@@ -74,6 +100,10 @@ function cascadeRequested(body: unknown): boolean {
   return typeof body === "object" && body !== null && "cascade" in body && body.cascade === true;
 }
 
+function resetConfirmed(body: unknown): boolean {
+  return typeof body === "object" && body !== null && "confirm" in body && body.confirm === transactionResetConfirm;
+}
+
 function confirmTableName(body: unknown): string {
   if (typeof body !== "object" || body === null || !("confirmName" in body) || typeof body.confirmName !== "string") {
     return "";
@@ -83,24 +113,31 @@ function confirmTableName(body: unknown): string {
 
 function sendFailure(
   reply: { code: (status: number) => { send: (body: unknown) => void } },
-  status: "forbidden" | "not_found" | "not_ready" | "invalid" | "in_use",
+  result: Exclude<DatabaseTablesResult<unknown>, { status: "ok" }>,
 ): void {
-  if (status === "forbidden") {
+  if (result.status === "forbidden") {
     reply.code(403).send({ error: "forbidden" });
     return;
   }
-  if (status === "not_found") {
+  if (result.status === "not_found") {
     reply.code(404).send({ error: "not_found" });
     return;
   }
-  if (status === "in_use") {
+  if (result.status === "blocked") {
+    reply.code(409).send({
+      error: "blocked",
+      message: `${result.table} still references a transaction table. Nothing was cleared.`,
+    });
+    return;
+  }
+  if (result.status === "in_use") {
     reply.code(409).send({
       error: "in_use",
       message: "Other tables still reference these rows. This table was not changed.",
     });
     return;
   }
-  if (status === "not_ready") {
+  if (result.status === "not_ready") {
     reply.code(400).send({
       error: "not_ready",
       message: "The database table list is not ready because the server has not been updated yet.",

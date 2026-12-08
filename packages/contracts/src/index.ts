@@ -178,4 +178,6 @@ export {
 } from "./health";
 export type { HealthLiveResponse, HealthReadyResponse } from "./health";
 export { isSelectableCountryCode } from "./countries";
+export { tableKind, transactionResetConfirm, transactionTableNames } from "./table-kinds";
+export type { TableKind } from "./table-kinds";
 export { timezonesForCountry } from "./timezones";

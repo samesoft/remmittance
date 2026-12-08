@@ -3966,17 +3966,28 @@ main.workspace-main:has(.db-browser) {
 
 .db-browser-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
 }
 
+.db-browser-fill {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .db-browser .db-browser-tabs button {
+  display: grid;
+  justify-items: center;
   height: auto;
   min-height: 34px;
   padding: 6px 4px;
   font-size: 12px;
   line-height: 1.2;
   white-space: normal;
+}
+
+.db-browser-count {
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .db-browser .db-browser-tabs button[aria-selected="true"] {
@@ -4088,10 +4099,21 @@ main.workspace-main:has(.db-browser) {
   border-color: #e3d48a;
 }
 
-.db-browser .is-cascade {
+.db-browser .is-cascade,
+.db-browser .is-reset {
   background: #e23b3b;
   border-color: #e23b3b;
   color: #fff;
+}
+
+.db-browser-list > .is-reset {
+  width: 100%;
+}
+
+.db-browser-hint {
+  margin: 0;
+  color: #6b7c8d;
+  font-size: 12px;
 }
 
 .db-browser-notice,

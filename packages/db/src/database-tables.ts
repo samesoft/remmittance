@@ -1,3 +1,4 @@
+import { tableKind, type TableKind } from "@remit/contracts";
 import { Prisma, type PrismaClient } from "./generated/prisma/client";
 
 const tableNamePattern = /^[a-z_][a-z0-9_]*$/;
@@ -6,6 +7,7 @@ export type DatabaseTableSummary = {
   name: string;
   rowCount: number;
   lastEntry: string | null;
+  kind: TableKind;
 };
 
 export type DatabaseColumn = {
@@ -29,18 +31,24 @@ export type DatabaseTableClear = {
   cascade: boolean;
 };
 
+export type DatabaseTransactionReset = {
+  tables: string[];
+};
+
 export type DatabaseTablesResult<T> =
   | { status: "ok"; value: T }
   | { status: "forbidden" }
   | { status: "not_found" }
   | { status: "not_ready" }
   | { status: "invalid" }
-  | { status: "in_use" };
+  | { status: "in_use" }
+  | { status: "blocked"; table: string };
 
 export type DatabaseTablesRepository = {
   list(actorUserId: string): Promise<DatabaseTablesResult<DatabaseTableSummary[]>>;
   rows(actorUserId: string, tableName: string, limit: number): Promise<DatabaseTablesResult<DatabaseTableRows>>;
   truncate(actorUserId: string, tableName: string, cascade: boolean): Promise<DatabaseTablesResult<DatabaseTableClear>>;
+  resetTransactions(actorUserId: string): Promise<DatabaseTablesResult<DatabaseTransactionReset>>;
 };
 
 export function tablePreviewLimit(value: unknown): number {
@@ -118,6 +126,26 @@ export function createDatabaseTables(prisma: PrismaClient): DatabaseTablesReposi
         throw error;
       }
     },
+
+    async resetTransactions(actorUserId) {
+      try {
+        const rows = await prisma.$queryRaw<Array<{ result: unknown }>>`
+          SELECT app.reset_transaction_tables(${actorUserId}::uuid) AS result
+        `;
+        const record = recordOf(readJson(rows[0]?.result));
+        const tables = stringList(record?.tables);
+        if (!tables) {
+          return { status: "invalid" };
+        }
+        return { status: "ok", value: { tables } };
+      } catch (error) {
+        const mapped = mapDatabaseTablesError(error);
+        if (mapped) {
+          return mapped;
+        }
+        throw error;
+      }
+    },
   };
 }
 
@@ -149,7 +177,8 @@ function presentCatalog(value: unknown): DatabaseTableSummary[] {
     if (!isAppTableName(name) || rowCount === undefined || lastEntry === undefined) {
       continue;
     }
-    tables.push({ name, rowCount, lastEntry });
+    const reported = record?.kind === "transaction" || record?.kind === "reference" ? record.kind : tableKind(name);
+    tables.push({ name, rowCount, lastEntry, kind: reported });
   }
   return tables;
 }
@@ -233,17 +262,24 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 
 function mapDatabaseTablesError(error: unknown): DatabaseTablesResult<never> | undefined {
   const text = error instanceof Error ? error.message : "";
-  if (/42883|42P01/.test(text) || (/database_table_(catalog|rows)|truncate_database_table/.test(text) && /does not exist/.test(text))) {
+  if (/42883|42P01/.test(text) || (/database_table_(catalog|rows)|truncate_database_table|reset_transaction_tables/.test(text) && /does not exist/.test(text))) {
     return { status: "not_ready" };
   }
   if (/42501|\bforbidden\b/.test(text)) {
     return { status: "forbidden" };
+  }
+  const blocked = text.match(/\bblocked:([a-z_][a-z0-9_]*)/);
+  if (blocked?.[1] && isAppTableName(blocked[1])) {
+    return { status: "blocked", table: blocked[1] };
   }
   if (/23503|\bin_use\b/.test(text)) {
     return { status: "in_use" };
   }
   if (/P0002|\bnot_found\b/.test(text)) {
     return { status: "not_found" };
+  }
+  if (/\bnot_ready\b/.test(text)) {
+    return { status: "not_ready" };
   }
   if (/22023|\binvalid\b/.test(text)) {
     return { status: "invalid" };
