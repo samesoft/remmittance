@@ -55,13 +55,16 @@ function money(minor: string, exponent: number | null, currency: string): string
   return formatMinorUnits(minor, exponent, currency);
 }
 
-function clock(value: string, timezone: string | null): string {
+function sentWhen(value: string, timezone: string | null): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
     return "Unknown";
   }
   try {
     return new Intl.DateTimeFormat("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
       hour: "2-digit",
       minute: "2-digit",
       timeZone: timezone ?? "UTC",
@@ -83,7 +86,7 @@ function addMinor(left: string, right: string): string {
   return (BigInt(left) + BigInt(right)).toString();
 }
 
-export default function UnpaidTodayPage() {
+export default function UnpaidTransfersPage() {
   const session = useSession();
   const [membershipId, setMembershipId] = useState("");
   const [report, setReport] = useState<DayReport | null>(null);
@@ -101,7 +104,7 @@ export default function UnpaidTodayPage() {
     }
     let active = true;
     setLoaded(false);
-    void apiRequest<DayReport>("/me/transfer-day-report", session.token, {
+    void apiRequest<DayReport>("/me/unpaid-transfers", session.token, {
       headers: { "x-membership-id": membershipId },
     }).then((result) => {
       if (!active) {
@@ -139,15 +142,15 @@ export default function UnpaidTodayPage() {
       className="print-sheet day-report ui-list-compact"
       header={
         <PageHeader
-          title="Unpaid today"
+          title="Unpaid"
           description={
             report
               ? `${report.businessName} · ${report.branchName} · ${report.operatorName}`
-              : "Transfers you sent today that the receiver has not been paid."
+              : "Transfers you sent that the receiver has not been paid."
           }
           action={
             <span className="print-hide">
-              <Button variant="secondary" onClick={() => window.print()} disabled={!report?.timezoneConfigured}>
+              <Button variant="secondary" onClick={() => window.print()} disabled={!report}>
                 Print
               </Button>
             </span>
@@ -158,16 +161,10 @@ export default function UnpaidTodayPage() {
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
       {!membershipId && session.token ? <p className="send-note">Choose a workspace to see unpaid transfers.</p> : null}
       {!loaded && !error && membershipId ? <LoadingState label="Loading unpaid transfers." /> : null}
-      {report && !report.timezoneConfigured ? (
-        <EmptyState
-          title="The day is not configured"
-          description="Set the compliance timezone before this desk can list today's unpaid transfers. Nothing is shown as zero."
-        />
-      ) : null}
-      {report?.timezoneConfigured ? (
+      {report ? (
         <>
           <p className="day-report-summary">
-            <strong>{report.dateLabel}</strong>
+            <strong>All unpaid</strong>
             {report.timezone ? <span>{report.timezone}</span> : null}
             {principal !== null && fee !== null && due !== null ? (
               <span>
@@ -185,15 +182,15 @@ export default function UnpaidTodayPage() {
           </p>
           {rows.length === 0 ? (
             <EmptyState
-              title="No unpaid transfers today"
-              description="A transfer stays here after you send it today until the receiver is paid. Paid, failed, and cancelled transfers are not listed."
+              title="No unpaid transfers"
+              description="A transfer stays here after you send it until the receiver is paid. Paid, failed, and cancelled transfers are not listed."
             />
           ) : (
             <DataTable
               className="day-report-table"
-              caption={`Unpaid transfers sent on ${report.dateLabel ?? "today"}`}
+              caption="Unpaid transfers you sent"
               columns={[
-                { key: "time", header: "Time" },
+                { key: "time", header: "Sent" },
                 { key: "reference", header: "Reference" },
                 { key: "sender", header: "Sender" },
                 { key: "receiver", header: "Receiver" },
@@ -211,7 +208,7 @@ export default function UnpaidTodayPage() {
                 return {
                   id: row.id,
                   cells: {
-                    time: clock(row.sentAt, report.timezone),
+                    time: sentWhen(row.sentAt, report.timezone),
                     reference: <Link href={`/desk/transfers/${row.id}`}>{row.transferReference}</Link>,
                     sender: row.senderName,
                     receiver: row.receiverName,

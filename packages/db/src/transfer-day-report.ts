@@ -45,6 +45,7 @@ export type TransferDayReportResult =
 
 export type TransferDayReportRepository = {
   read(input: { appUserId: string; membershipId: string }): Promise<TransferDayReportResult>;
+  readUnpaid(input: { appUserId: string; membershipId: string }): Promise<TransferDayReportResult>;
 };
 
 type ScopeRow = {
@@ -102,7 +103,7 @@ export function dayLabel(start: Date | string, timezone: string): string {
 const releasedFunds = new Set(["CANCELLED", "FAILED"]);
 const unpaidSends = new Set(["PAYOUT_PENDING", "PENDING_COMPLIANCE"]);
 
-/** A send the receiver has not been paid, still inside today's operator list. */
+/** A send the receiver has not been paid. */
 export function isUnpaidSend(status: string): boolean {
   return unpaidSends.has(status);
 }
@@ -166,29 +167,36 @@ function blankReport(scope: ScopeRow): TransferDayReport {
   };
 }
 
+async function readOperatorScope(
+  prisma: PrismaClient,
+  input: { appUserId: string; membershipId: string },
+): Promise<ScopeRow | null> {
+  const scopeRows = await prisma.$queryRaw<ScopeRow[]>`
+    SELECT m.role::text AS role,
+           u.display_name AS operator_name,
+           ma.name AS business_name,
+           sa.name AS branch_name,
+           ma.compliance_timezone,
+           btrim(ma.sending_currency_code) AS currency_code,
+           c.minor_unit_exponent AS currency_exponent
+    FROM app.memberships m
+    JOIN app.app_users u ON u.id = m.app_user_id
+    JOIN app.main_agents ma ON ma.id = m.main_agent_id
+    JOIN app.sub_agents sa ON sa.id = m.sub_agent_id AND sa.main_agent_id = m.main_agent_id
+    LEFT JOIN app.currencies c ON c.code = ma.sending_currency_code
+    WHERE m.id = ${input.membershipId}::uuid
+      AND m.app_user_id = ${input.appUserId}::uuid
+      AND m.deactivated_at IS NULL
+      AND u.disabled_at IS NULL
+      AND m.role = 'OPERATOR'
+  `;
+  return scopeRows[0] ?? null;
+}
+
 export function createTransferDayReport(prisma: PrismaClient): TransferDayReportRepository {
   return {
     async read(input) {
-      const scopeRows = await prisma.$queryRaw<ScopeRow[]>`
-        SELECT m.role::text AS role,
-               u.display_name AS operator_name,
-               ma.name AS business_name,
-               sa.name AS branch_name,
-               ma.compliance_timezone,
-               btrim(ma.sending_currency_code) AS currency_code,
-               c.minor_unit_exponent AS currency_exponent
-        FROM app.memberships m
-        JOIN app.app_users u ON u.id = m.app_user_id
-        JOIN app.main_agents ma ON ma.id = m.main_agent_id
-        JOIN app.sub_agents sa ON sa.id = m.sub_agent_id AND sa.main_agent_id = m.main_agent_id
-        LEFT JOIN app.currencies c ON c.code = ma.sending_currency_code
-        WHERE m.id = ${input.membershipId}::uuid
-          AND m.app_user_id = ${input.appUserId}::uuid
-          AND m.deactivated_at IS NULL
-          AND u.disabled_at IS NULL
-          AND m.role = 'OPERATOR'
-      `;
-      const scope = scopeRows[0];
+      const scope = await readOperatorScope(prisma, input);
       if (!scope) {
         return { status: "forbidden" };
       }
@@ -238,6 +246,56 @@ export function createTransferDayReport(prisma: PrismaClient): TransferDayReport
           timezoneConfigured: true,
           dateLabel: dayLabel(dayWindow.todayStart, timezone),
           period: { start: iso(dayWindow.todayStart), end: iso(dayWindow.todayEnd) },
+          currencyCode,
+          currencyExponent: exponentOf(scope.currency_exponent),
+          rows,
+          totals: dayReportTotals(rows, currencyCode),
+        },
+      };
+    },
+    async readUnpaid(input) {
+      const scope = await readOperatorScope(prisma, input);
+      if (!scope) {
+        return { status: "forbidden" };
+      }
+      const timezone = scope.compliance_timezone?.trim() ?? "";
+      const transferRows = await prisma.$queryRaw<TransferRow[]>`
+        SELECT r.id::text AS id,
+               r.transfer_reference,
+               p.served_at AS sent_at,
+               btrim(concat_ws(' ', nullif(btrim(r.sender_given_name), ''), nullif(btrim(r.sender_family_name), ''))) AS sender_name,
+               btrim(concat_ws(' ', nullif(btrim(r.receiver_given_name), ''), nullif(btrim(r.receiver_family_name), ''))) AS receiver_name,
+               btrim(r.destination_country) AS destination_country,
+               cc.name AS destination_country_name,
+               nullif(btrim(r.destination_city), '') AS destination_city,
+               COALESCE(NULLIF(btrim(r.purpose_label), ''), NULLIF(btrim(r.purpose_code), '')) AS purpose_label,
+               r.source_amount_minor::text AS source_amount_minor,
+               r.fee_minor::text AS fee_minor,
+               r.total_debit_minor::text AS total_minor,
+               btrim(r.currency_code) AS currency_code,
+               r.status::text AS status
+        FROM app.remittance_agent_participations p
+        JOIN app.remittances r
+          ON r.id = p.remittance_id
+         AND r.main_agent_id = p.main_agent_id
+        LEFT JOIN app.country_catalog cc ON cc.code = r.destination_country
+        WHERE p.membership_id = ${input.membershipId}::uuid
+          AND p.side = 'SEND'
+          AND r.status::text IN ('PAYOUT_PENDING', 'PENDING_COMPLIANCE')
+        ORDER BY p.served_at DESC, r.transfer_reference ASC
+      `;
+      const rows = transferRows.map(mapRow).filter((row) => isUnpaidSend(row.status));
+      const currencyCode = scope.currency_code;
+      return {
+        status: "ok",
+        value: {
+          operatorName: scope.operator_name,
+          businessName: scope.business_name,
+          branchName: scope.branch_name,
+          timezone: timezone || null,
+          timezoneConfigured: true,
+          dateLabel: null,
+          period: null,
           currencyCode,
           currencyExponent: exponentOf(scope.currency_exponent),
           rows,

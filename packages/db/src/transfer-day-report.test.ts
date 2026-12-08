@@ -21,7 +21,7 @@ function row(currencyCode: string, principal: string, fee: string, total: string
   };
 }
 
-test("unpaid today keeps a waiting send and a compliance hold", () => {
+test("unpaid keeps a waiting send and a compliance hold", () => {
   assert.equal(isUnpaidSend("PAYOUT_PENDING"), true);
   assert.equal(isUnpaidSend("PENDING_COMPLIANCE"), true);
   assert.equal(isUnpaidSend("PAID"), false);

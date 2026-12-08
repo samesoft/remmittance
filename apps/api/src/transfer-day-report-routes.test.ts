@@ -49,6 +49,9 @@ test("the day report is the signed-in operator's own sends", async () => {
         seen = input;
         return { status: "ok", value: report };
       },
+      async readUnpaid() {
+        throw new Error("unpaid must not be read");
+      },
     },
   });
   try {
@@ -84,6 +87,9 @@ test("a branch administrator cannot read the operator day report", async () => {
       async read() {
         throw new Error("the report must not be read");
       },
+      async readUnpaid() {
+        throw new Error("unpaid must not be read");
+      },
     },
   });
   try {
@@ -94,6 +100,43 @@ test("a branch administrator cannot read the operator day report", async () => {
     });
     assert.equal(response.statusCode, 403);
     assert.deepEqual(response.json(), { error: "forbidden" });
+  } finally {
+    await app.close();
+  }
+});
+
+test("unpaid transfers are the signed-in operator's own sends", async () => {
+  let seen: { appUserId: string; membershipId: string } | undefined;
+  const app = buildApp({
+    checkDatabase: async () => true,
+    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller("OPERATOR") }),
+    transferDayReport: {
+      async read() {
+        throw new Error("the day report must not be read");
+      },
+      async readUnpaid(input) {
+        seen = input;
+        return { status: "ok", value: report };
+      },
+    },
+  });
+  try {
+    const own = await app.inject({
+      method: "GET",
+      url: "/me/unpaid-transfers",
+      headers: { authorization: "Bearer token", "x-membership-id": operatorId },
+    });
+    assert.equal(own.statusCode, 200);
+    assert.equal(own.headers["cache-control"], "no-store");
+    assert.deepEqual(own.json(), report);
+    assert.deepEqual(seen, { appUserId: caller("OPERATOR").appUserId, membershipId: operatorId });
+
+    const other = await app.inject({
+      method: "GET",
+      url: "/me/unpaid-transfers",
+      headers: { authorization: "Bearer token", "x-membership-id": otherId },
+    });
+    assert.equal(other.statusCode, 403);
   } finally {
     await app.close();
   }
