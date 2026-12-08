@@ -157,6 +157,9 @@ export { receiptIssuerDraftSchema, receiptTypeQuerySchema } from "./receipt-issu
 export {
   commissionPlanSchema,
   commissionPreviewSchema,
+  payoutOtpRequestSchema,
+  payoutOtpSettingSchema,
+  payoutRecordSchema,
   providerCallbackSchema,
   transferDraftSchema,
   transferQuoteRequestSchema,

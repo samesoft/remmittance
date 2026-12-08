@@ -67,7 +67,18 @@ export type TransferRepository = {
     byteSize: number;
     documentNumber?: string;
   }): Promise<FinanceResult<{ documentId: string; uploadToken: string; expiresAt: string }>>;
-  performPayout(input: { actorUserId: string; transferKey: string }): Promise<FinanceResult<Record<string, unknown>>>;
+  openPayoutOtp(input: {
+    actorUserId: string;
+    transferKey: string;
+    e164: string;
+    codeHash: string;
+  }): Promise<FinanceResult<{ expiresAt: string }>>;
+  voidPayoutOtp(input: { actorUserId: string; transferKey: string; codeHash: string }): Promise<FinanceResult<{ voided: true }>>;
+  performPayout(input: {
+    actorUserId: string;
+    transferKey: string;
+    codeHash?: string;
+  }): Promise<FinanceResult<Record<string, unknown>>>;
   applyCallback(input: {
     idempotencyKey: string;
     eventId: string;
@@ -101,6 +112,21 @@ async function call<T>(run: () => Promise<T | undefined>): Promise<FinanceResult
     }
     if (text.includes("payout_already_recorded")) {
       return { status: "conflict", reason: "payout_already_recorded" };
+    }
+    if (text.includes("payout_otp_invalid")) {
+      return { status: "conflict", reason: "payout_otp_invalid" };
+    }
+    if (text.includes("payout_otp_wait")) {
+      return { status: "conflict", reason: "payout_otp_wait" };
+    }
+    if (text.includes("payout_otp_required")) {
+      return { status: "conflict", reason: "payout_otp_required" };
+    }
+    if (text.includes("customer_number_mismatch")) {
+      return { status: "conflict", reason: "customer_number_mismatch" };
+    }
+    if (text.includes("payout_otp_off")) {
+      return { status: "invalid", reason: "payout_otp_off" };
     }
     if (text.includes("issuer_not_approved")) {
       return { status: "conflict", reason: "issuer_not_approved" };
@@ -337,6 +363,43 @@ export function createTransfers(prisma: PrismaClient): TransferRepository {
         };
       });
     },
+    async openPayoutOtp(input) {
+      const remittanceId = await resolvePayoutRemittance(prisma, input.actorUserId, input.transferKey);
+      if (!remittanceId) {
+        return { status: "not_found" };
+      }
+      return call(async () => {
+        const rows = await prisma.$queryRaw<Array<{ result: { expiresAt: string } | string }>>`
+          SELECT app.transfer_open_payout_otp(
+            ${input.actorUserId}::uuid,
+            ${remittanceId}::uuid,
+            ${input.e164},
+            ${input.codeHash}
+          ) AS result
+        `;
+        const opened = jsonValue(rows[0]?.result);
+        if (!opened?.expiresAt) {
+          throw new Error("invalid");
+        }
+        return opened;
+      });
+    },
+    async voidPayoutOtp(input) {
+      const remittanceId = await resolvePayoutRemittance(prisma, input.actorUserId, input.transferKey);
+      if (!remittanceId) {
+        return { status: "not_found" };
+      }
+      return call(async () => {
+        await prisma.$executeRaw`
+          SELECT app.transfer_void_payout_otp(
+            ${input.actorUserId}::uuid,
+            ${remittanceId}::uuid,
+            ${input.codeHash}
+          )
+        `;
+        return { voided: true as const };
+      });
+    },
     async performPayout(input) {
       const remittanceId = await resolvePayoutRemittance(prisma, input.actorUserId, input.transferKey);
       if (!remittanceId) {
@@ -344,7 +407,11 @@ export function createTransfers(prisma: PrismaClient): TransferRepository {
       }
       return call(async () => {
         const rows = await prisma.$queryRaw<Array<{ result: Record<string, unknown> | string }>>`
-          SELECT app.transfer_perform_payout(${input.actorUserId}::uuid, ${remittanceId}::uuid) AS result
+          SELECT app.transfer_perform_payout(
+            ${input.actorUserId}::uuid,
+            ${remittanceId}::uuid,
+            ${input.codeHash ?? null}::text
+          ) AS result
         `;
         return jsonValue(rows[0]?.result);
       });

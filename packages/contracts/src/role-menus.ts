@@ -23,6 +23,7 @@ export const menuHrefSchema = z.enum([
   "/platform/settings/cities",
   "/platform/settings/transfer-purposes",
   "/platform/settings/fees",
+  "/platform/settings/payout-otp",
   "/agent",
   "/agent/sub-agents",
   "/agent/users",

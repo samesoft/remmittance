@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { WriteResult } from "./authorization";
 import { catalogCity } from "./city-catalog";
+import { errorText } from "./finance";
 import { Prisma, PrismaClient } from "./generated/prisma/client";
 
 export type PlatformCompanyInput = {
@@ -176,6 +177,8 @@ export type PlatformRepository = {
     appUserId: string,
     role: "PLATFORM_ADMIN" | "PLATFORM_FINANCE",
   ): Promise<WriteResult<{ role: "PLATFORM_ADMIN" | "PLATFORM_FINANCE" }>>;
+  readPayoutOtp(): Promise<boolean>;
+  setPayoutOtp(actorUserId: string, enabled: boolean): Promise<WriteResult<{ enabled: boolean }>>;
 };
 
 export type PlatformUser = {
@@ -750,6 +753,28 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
           return { status: mapped.status };
         }
         throw error;
+      }
+    },
+
+    async readPayoutOtp() {
+      const rows = await prisma.$queryRaw<Array<{ enabled: boolean }>>`
+        SELECT app.read_payout_otp_required() AS enabled
+      `;
+      return rows[0]?.enabled === true;
+    },
+
+    async setPayoutOtp(actorUserId, enabled) {
+      try {
+        const rows = await prisma.$queryRaw<Array<{ enabled: boolean }>>`
+          SELECT app.set_payout_otp_required(${actorUserId}::uuid, ${enabled}) AS enabled
+        `;
+        return { status: "ok" as const, value: { enabled: rows[0]?.enabled === true } };
+      } catch (error) {
+        const text = errorText(error);
+        if (text.includes("forbidden")) {
+          return { status: "forbidden" as const };
+        }
+        return { status: "invalid" as const };
       }
     },
   };

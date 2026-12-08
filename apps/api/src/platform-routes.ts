@@ -7,6 +7,7 @@ import {
   setPlatformRoleSchema,
   updateMainAgentSchema,
   updatePlatformSignInSchema,
+  payoutOtpSettingSchema,
   updateRoleMenusSchema,
 } from "@remit/contracts";
 import type { PlatformRepository, Principal } from "@remit/db";
@@ -83,6 +84,32 @@ export function registerPlatformRoutes(app: FastifyInstance, options: PlatformRo
       return;
     }
     reply.code(200).send({ role: requested, hrefs: await options.platform.readRoleMenus(requested) });
+  });
+
+  app.get("/platform/payout-otp", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    reply.code(200).send({ enabled: await options.platform.readPayoutOtp() });
+  });
+
+  app.put("/platform/payout-otp", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const parsed = payoutOtpSettingSchema.safeParse(request.body);
+    if (!parsed.success) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    const result = await options.platform.setPayoutOtp(caller.appUserId, parsed.data.enabled);
+    if (result.status === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    sendWrite(reply, result, 200);
   });
 
   app.put("/platform/role-menus", async (request, reply) => {

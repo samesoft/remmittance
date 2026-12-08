@@ -27,6 +27,18 @@ export const commissionPreviewSchema = z.object({
   feeMinor: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 });
 
+export const payoutOtpRequestSchema = z.object({
+  mobile: z.string().trim().min(8).max(20),
+}).strict();
+
+export const payoutRecordSchema = z.object({
+  otp: z.string().regex(/^\d{6}$/).optional(),
+}).strict();
+
+export const payoutOtpSettingSchema = z.object({
+  enabled: z.boolean(),
+}).strict();
+
 export const providerCallbackSchema = z.object({
   eventId: z.string().trim().min(1).max(200),
   idempotencyKey: z.string().trim().min(1).max(200),

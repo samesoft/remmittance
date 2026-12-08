@@ -234,6 +234,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       transferPricing: options.transferPricing,
       payoutProvider: options.payoutProvider,
       callbackSecret: options.callbackSecret,
+      whatsapp: options.whatsapp,
     });
   }
 

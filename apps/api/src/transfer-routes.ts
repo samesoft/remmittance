@@ -1,4 +1,5 @@
-import { commissionPlanSchema, commissionPreviewSchema, documentUploadSchema, providerCallbackSchema, transferDraftSchema, transferQuoteRequestSchema } from "@remit/contracts";
+import { createHash, randomInt } from "node:crypto";
+import { commissionPlanSchema, commissionPreviewSchema, documentUploadSchema, payoutOtpRequestSchema, payoutRecordSchema, providerCallbackSchema, transferDraftSchema, transferQuoteRequestSchema } from "@remit/contracts";
 import type { FinanceResult, Principal, TransferPricingRepository, TransferRepository } from "@remit/db";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
@@ -7,6 +8,7 @@ import {
   type PayoutAttempt,
   type PayoutProvider,
 } from "./payout-provider";
+import { buildPayoutOtpMessage, createUnavailableWhatsAppSender, type WhatsAppSender } from "./whatsapp";
 
 type TransferRouteOptions = {
   authenticate: (authorizationHeader: string | undefined) => Promise<Authenticated>;
@@ -14,6 +16,7 @@ type TransferRouteOptions = {
   transferPricing?: TransferPricingRepository;
   payoutProvider: PayoutProvider;
   callbackSecret: string;
+  whatsapp?: WhatsAppSender;
 };
 
 const routeUuid =
@@ -74,6 +77,11 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
     }
     const value = (params as { remittanceId?: unknown }).remittanceId;
     return typeof value === "string" && routeUuid.test(value) ? value : undefined;
+  }
+
+  function payoutMobile(value: string): string | undefined {
+    const compact = value.replace(/[\s()-]/g, "");
+    return /^\+[1-9]\d{1,14}$/.test(compact) ? compact : undefined;
   }
 
   function payoutTransferKey(params: unknown): string | undefined {
@@ -422,17 +430,53 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
     );
   });
 
+  app.post("/transfers/:remittanceId/payout-otp", async (request, reply) => {
+    const caller = await principal(request, reply);
+    if (!caller) {
+      return;
+    }
+    const transferKey = payoutTransferKey(request.params);
+    const parsed = payoutOtpRequestSchema.safeParse(request.body);
+    const mobile = parsed.success ? payoutMobile(parsed.data.mobile) : undefined;
+    if (!transferKey || !mobile) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    const codeHash = createHash("sha256").update(code).digest("hex");
+    const opened = await options.transfers.openPayoutOtp({
+      actorUserId: caller.appUserId,
+      transferKey,
+      e164: mobile,
+      codeHash,
+    });
+    if (opened.status !== "ok") {
+      sendResult(reply, opened);
+      return;
+    }
+    const sender = options.whatsapp ?? createUnavailableWhatsAppSender();
+    const sent = await sender.send({ toE164: mobile, body: buildPayoutOtpMessage(code) });
+    if (sent.status !== "SENT") {
+      await options.transfers.voidPayoutOtp({ actorUserId: caller.appUserId, transferKey, codeHash });
+      reply.code(409).send({ error: "payout_otp_not_sent" });
+      return;
+    }
+    reply.code(200).send({ expiresAt: opened.value.expiresAt });
+  });
+
   app.post("/transfers/:remittanceId/payout", async (request, reply) => {
     const caller = await principal(request, reply);
     if (!caller) {
       return;
     }
     const transferKey = payoutTransferKey(request.params);
-    if (!transferKey) {
+    const parsed = payoutRecordSchema.safeParse(request.body ?? {});
+    if (!transferKey || !parsed.success) {
       reply.code(400).send({ error: "invalid_request" });
       return;
     }
-    sendResult(reply, await options.transfers.performPayout({ actorUserId: caller.appUserId, transferKey }));
+    const codeHash = parsed.data.otp ? createHash("sha256").update(parsed.data.otp).digest("hex") : undefined;
+    sendResult(reply, await options.transfers.performPayout({ actorUserId: caller.appUserId, transferKey, codeHash }));
   });
 
   app.get("/reconciliation/transfers", async (request, reply) => {

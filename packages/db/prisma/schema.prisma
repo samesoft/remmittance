@@ -1671,3 +1671,27 @@ model TransferCommissionLine {
   @@map("transfer_commission_lines")
   @@schema("app")
 }
+
+model PayoutDeskSetting {
+  id          Boolean  @id @default(true)
+  otpRequired Boolean  @default(false) @map("otp_required")
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("payout_desk_settings")
+  @@schema("app")
+}
+
+model PayoutOtpChallenge {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  remittanceId String    @map("remittance_id") @db.Uuid
+  e164         String
+  codeHash     String    @map("code_hash")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt   DateTime? @map("consumed_at") @db.Timestamptz(6)
+  attempts     Int       @default(0)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([remittanceId, createdAt(sort: Desc)], map: "payout_otp_challenges_remittance")
+  @@map("payout_otp_challenges")
+  @@schema("app")
+}

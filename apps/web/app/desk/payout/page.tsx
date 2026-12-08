@@ -16,6 +16,7 @@ type Preview = {
   receiverName: string;
   payoutReceiptReady?: boolean;
   receiverDocumentRecorded?: boolean;
+  payoutOtpRequired?: boolean;
 };
 
 type DocumentContentType = "application/pdf" | "image/jpeg" | "image/png";
@@ -59,6 +60,21 @@ function payoutError(code: string): string {
   if (code === "payout_already_recorded") {
     return "This payout is already recorded.";
   }
+  if (code === "payout_otp_required") {
+    return "Send a code to the customer's number, then enter that code with the transfer id.";
+  }
+  if (code === "payout_otp_invalid") {
+    return "That code does not match. Ask the customer for the code they received.";
+  }
+  if (code === "payout_otp_wait") {
+    return "Wait a moment before sending another code.";
+  }
+  if (code === "customer_number_mismatch") {
+    return "That number is not this receiver's current contact.";
+  }
+  if (code === "payout_otp_not_sent") {
+    return "The code could not be sent. Try again.";
+  }
   return code;
 }
 
@@ -69,6 +85,8 @@ export default function PayoutPage() {
   const [issuingCountry, setIssuingCountry] = useState("");
   const [documentType, setDocumentType] = useState("NATIONAL_ID");
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [customerNumber, setCustomerNumber] = useState("");
+  const [otp, setOtp] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const saveLock = useSaveLock();
@@ -153,6 +171,28 @@ export default function PayoutPage() {
     return true;
   }
 
+  async function sendCode() {
+    const mobile = customerNumber.replace(/[\s()-]/g, "");
+    if (!/^\+[1-9]\d{1,14}$/.test(mobile)) {
+      setError("Enter the customer number with the country code, such as +254712345678.");
+      return;
+    }
+    setNotice("");
+    await saveLock.run(async () => {
+      const result = await apiRequest<{ expiresAt: string }>(
+        `/transfers/${encodeURIComponent(transferId.trim())}/payout-otp`,
+        token,
+        { method: "POST", body: JSON.stringify({ mobile }) },
+      );
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setError("");
+      setNotice("Code sent to that number. Ask the customer for it, then enter it here.");
+    }, "otp");
+  }
+
   async function perform(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formElement = event.currentTarget;
@@ -165,6 +205,10 @@ export default function PayoutPage() {
       setError("Choose the issuing country, or type its full name.");
       return;
     }
+    if (preview?.payoutOtpRequired && !/^\d{6}$/.test(otp.trim())) {
+      setError("payout_otp_required");
+      return;
+    }
     await saveLock.run(async () => {
     const saved = await saveDocument(form, key, issuingCountryCode ?? "");
     if (!saved) {
@@ -174,7 +218,10 @@ export default function PayoutPage() {
     if (!refreshed) {
       return;
     }
-    const result = await apiRequest(`/transfers/${encodeURIComponent(key)}/payout`, token, { method: "POST" });
+    const result = await apiRequest(`/transfers/${encodeURIComponent(key)}/payout`, token, {
+      method: "POST",
+      body: /^\d{6}$/.test(otp.trim()) ? JSON.stringify({ otp: otp.trim() }) : undefined,
+    });
     if (!result.ok) {
       setError(payoutError(result.error));
       return;
@@ -188,6 +235,8 @@ export default function PayoutPage() {
     setPreview(null);
     setIssuingCountry("");
     setDocumentType("NATIONAL_ID");
+    setCustomerNumber("");
+    setOtp("");
     formElement.reset();
     }, "record");
   }
@@ -221,6 +270,39 @@ export default function PayoutPage() {
             <p className="error">
               Recording the payout stays blocked until Local issuer & printing publishes a default for all agents, or one for this outlet.
             </p>
+          ) : null}
+          {preview.payoutOtpRequired ? (
+            <>
+              <h2>Customer code</h2>
+              <p className="hint">
+                Enter the receiver's current mobile, including the country code. The code is sent to that number. Recording the payout needs that code and this transfer id.
+              </p>
+              <div className="payout-fields">
+                <label>
+                  Customer number
+                  <input
+                    value={customerNumber}
+                    onChange={(event) => setCustomerNumber(event.target.value)}
+                    placeholder="+254712345678"
+                    autoComplete="off"
+                    inputMode="tel"
+                  />
+                </label>
+                <label>
+                  Code
+                  <input
+                    value={otp}
+                    onChange={(event) => setOtp(event.target.value)}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                  />
+                </label>
+              </div>
+              <button type="button" onClick={() => void sendCode()} {...saveControl(saveLock.busy("otp"), saveLock.pending)}>
+                {saveLock.busy("otp") ? "Sending..." : "Send code"}
+              </button>
+            </>
           ) : null}
           <h2>Receiver document</h2>
           <p className="hint">

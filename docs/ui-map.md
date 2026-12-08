@@ -44,6 +44,7 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/platform/settings/sending-rules` | WorkspaceLayout | Form | A platform administrator chooses a country, with agent countries first, and the monthly action. The basis shown is verified sender residence |
 | `/platform/settings/transfer-purposes` | WorkspaceLayout | List | Migrated |
 | `/platform/settings/fees` | WorkspaceLayout | Form | Platform finance uses Rates, Promotions, Discounts, Test, and Commission tabs. Any platform finance user who can open the page can publish a draft, including the author. Allocation preview stays on the Commission tab |
+| `/platform/settings/payout-otp` | WorkspaceLayout | Form | A platform administrator turns payout codes off or on. Off leaves the transfer id enough to record a payout |
 | `/agent` | WorkspaceLayout | Dashboard | Main-agent overview of available funding, completed sends, pending compliance, and branch capacity. Aggregates only |
 | `/agent/sub-agents` | WorkspaceLayout | List | Migrated |
 | `/agent/users` | WorkspaceLayout | List | A main-agent administrator sees staff in that tenant, including the username from the sign-in email, edits a name and role, and emails a password reset |

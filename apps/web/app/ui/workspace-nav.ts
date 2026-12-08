@@ -22,6 +22,7 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/platform/settings/cities", label: "Cities" },
     { href: "/platform/settings/transfer-purposes", label: "Transfer purposes" },
     { href: "/platform/settings/fees", label: "Fees & commissions" },
+    { href: "/platform/settings/payout-otp", label: "Payout code" },
   ],
   "main-agent": [
     { href: "/agent", label: "Overview" },
@@ -77,6 +78,7 @@ export const menuCatalog: NavTask[] = [
   { href: "/platform/settings/cities", label: "Cities" },
   { href: "/platform/settings/transfer-purposes", label: "Transfer purposes" },
   { href: "/platform/settings/fees", label: "Fees & commissions" },
+  { href: "/platform/settings/payout-otp", label: "Payout code" },
   { href: "/agent", label: "Main-agent overview" },
   { href: "/agent/sub-agents", label: "Sub-agents" },
   { href: "/agent/users", label: "Main-agent users" },

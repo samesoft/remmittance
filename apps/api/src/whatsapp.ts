@@ -12,6 +12,13 @@ export type WhatsAppSender = {
   send(message: WhatsAppMessage): Promise<WhatsAppSendResult>;
 };
 
+export function buildPayoutOtpMessage(code: string): string {
+  if (!/^\d{6}$/.test(code)) {
+    throw new Error("invalid payout code");
+  }
+  return `Your payout code is ${code}. It expires in 5 minutes. Give this code only to the payout desk.`;
+}
+
 export function buildIntakeMessage(businessName: string, link: string): string {
   const name = businessName.replace(/[\r\n]+/g, " ").trim().slice(0, 80) || "Remittance service";
   return `${name}: continue your intake on our website. ${link}`;
