@@ -137,7 +137,11 @@ export default function ComplianceQueuePage() {
   return (
     <main className="desk-main">
       <h1>Pending transfers</h1>
-      <p>Compliance review for this company. Document files stay on the document reviewer permission.</p>
+      <p>
+        {session.principal?.platformRoles.includes("PLATFORM_COMPLIANCE")
+          ? "Compliance review for every company. Document files stay on the document reviewer permission."
+          : "Compliance review for this company. Document files stay on the document reviewer permission."}
+      </p>
       <p><a href="/desk/compliance/report">Case report</a></p>
       {error ? <p className="error">{error}</p> : null}
       {notice ? <p>{notice}</p> : null}
