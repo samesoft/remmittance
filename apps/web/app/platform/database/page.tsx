@@ -5,6 +5,7 @@ import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 import { entryPreview } from "../../ui/preview-principals";
 import { LoadingState } from "../../ui/states";
+import { tableGroups, tableInGroup, type TableGroup } from "./table-groups";
 
 type DatabaseTable = {
   name: string;
@@ -58,6 +59,7 @@ export default function DatabaseTablesPage() {
   const session = useSession();
   const [tables, setTables] = useState<DatabaseTable[]>(entryPreview ? previewTables : []);
   const [query, setQuery] = useState("");
+  const [group, setGroup] = useState<TableGroup>("filled");
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [ascending, setAscending] = useState(true);
   const [selected, setSelected] = useState(entryPreview ? previewTables[0]?.name ?? "" : "");
@@ -93,7 +95,7 @@ export default function DatabaseTablesPage() {
         return;
       }
       setLoaded(true);
-      const first = listed?.[0];
+      const first = listed?.find((table) => table.rowCount > 0);
       if (first) {
         setSelected(first.name);
       }
@@ -112,7 +114,7 @@ export default function DatabaseTablesPage() {
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const filtered = tables.filter((table) => table.name.includes(needle));
+    const filtered = tables.filter((table) => table.name.includes(needle) && tableInGroup(table.rowCount, group));
     const sorted = [...filtered].sort((left, right) => {
       const difference = sortKey === "rows"
         ? left.rowCount - right.rowCount
@@ -120,7 +122,7 @@ export default function DatabaseTablesPage() {
       return ascending ? difference : -difference;
     });
     return sorted;
-  }, [tables, query, sortKey, ascending]);
+  }, [tables, query, group, sortKey, ascending]);
 
   async function loadRows(name: string, rawLimit: string): Promise<void> {
     if (entryPreview) {
@@ -220,6 +222,19 @@ export default function DatabaseTablesPage() {
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
+        <div className="db-browser-tabs" role="tablist" aria-label="Table groups">
+          {tableGroups.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={group === item.id}
+              onClick={() => setGroup(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
         <div className="db-browser-sort">
           <label>
             Sort by
@@ -250,7 +265,11 @@ export default function DatabaseTablesPage() {
             </li>
           ))}
         </ul>
-        {loaded && visible.length === 0 ? <p className="db-browser-empty">No table name matches this search.</p> : null}
+        {loaded && visible.length === 0 ? (
+          <p className="db-browser-empty">
+            {query.trim() ? "No table name matches this search." : "No tables in this group."}
+          </p>
+        ) : null}
       </aside>
       <section className="db-browser-preview" aria-label="Table preview">
         <header>

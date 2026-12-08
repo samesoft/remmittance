@@ -3964,6 +3964,27 @@ main.workspace-main:has(.db-browser) {
   width: 100%;
 }
 
+.db-browser-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.db-browser .db-browser-tabs button {
+  height: auto;
+  min-height: 34px;
+  padding: 6px 4px;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.db-browser .db-browser-tabs button[aria-selected="true"] {
+  border-color: #087f76;
+  background: #e7f6ef;
+  color: #0d6b4c;
+}
+
 .db-browser-sort {
   align-items: end;
 }
