@@ -139,7 +139,7 @@ A `CHECK` constraint cannot see the other rows these rules depend on. The `app.f
 - A spend cannot exceed prepaid plus remaining approved credit minus open holds.
 - A branch cap and an operator cap do not create money. The branch caps together cannot exceed prepaid plus approved credit. The sum of branch usage still cannot exceed the main agent's remaining funding.
 - Recording who served a transfer is an insert into `remittance_agent_participations`. It is not inferred from the customer or the branch.
-- A profile read does not return a document object key. The HTTP API does not return one either. A file read still requires `DOCUMENT_REVIEWER` for that tenant, a clean scan, the final bucket, and a review that is not rejected. `app_runtime` can select the metadata table; that grant is not the file ACL. Document changes go through `app.document_*` functions. A trigger rejects a direct `app_runtime` insert or update.
+- A profile read does not return a document object key. The HTTP API does not return one either. A platform administrator can list a customer's document record through `app.platform_customer_documents`. That list uses a masked number and writes an audit row with empty metadata. It does not return the object key, file name, hash, bucket, or bytes. A file read still requires `DOCUMENT_REVIEWER` for that tenant, a clean scan, the final bucket, and a review that is not rejected. `app_runtime` can select the metadata table; that grant is not the file ACL. Document changes go through `app.document_*` functions. A trigger rejects a direct `app_runtime` insert or update.
 
 ## Roles
 

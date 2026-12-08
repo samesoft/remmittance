@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "../../lib/api";
 import { useCountryCatalog } from "../../lib/country-catalog";
 import { useSession } from "../../lib/session";
@@ -38,6 +38,21 @@ type Page = {
   nextCursor: string | null;
 };
 
+type CustomerDocument = {
+  id: string;
+  documentType: string;
+  issuingCountry: string;
+  issueDate: string | null;
+  expiryDate: string | null;
+  maskedNumber: string | null;
+  scanStatus: string;
+  reviewStatus: string;
+  recordedLegalName: string | null;
+  singleNameReview: boolean;
+  previousDocumentId: string | null;
+  createdAt: string;
+};
+
 const previewSummary: Summary = {
   total: 3,
   countries: [
@@ -52,6 +67,41 @@ const previewCustomers: CustomerRow[] = [
   { id: "3", reference: "C-102", givenName: "Faarah", middleName: null, familyName: "Jaama", country: "US", mobile: "+16125550100", agentName: "Karamel Mall" },
 ];
 
+const previewDocuments: Record<string, CustomerDocument[]> = {
+  "1": [
+    {
+      id: "d-1",
+      documentType: "PASSPORT",
+      issuingCountry: "KE",
+      issueDate: "2019-04-02",
+      expiryDate: "2029-04-01",
+      maskedNumber: "····4412",
+      scanStatus: "CLEAN",
+      reviewStatus: "APPROVED",
+      recordedLegalName: "Amina Hassan",
+      singleNameReview: false,
+      previousDocumentId: null,
+      createdAt: "2026-01-04T00:00:00.000Z",
+    },
+  ],
+  "2": [],
+  "3": [],
+};
+
+const documentTypeLabels: Record<string, string> = {
+  PASSPORT: "Passport",
+  NATIONAL_ID: "National ID",
+  RESIDENCE_PERMIT: "Residence permit",
+  OTHER: "Other",
+};
+
+const statusLabels: Record<string, string> = {
+  CLEAN: "Clean",
+  PENDING: "Pending",
+  REJECTED: "Rejected",
+  APPROVED: "Approved",
+};
+
 export default function CustomerReportPage() {
   const session = useSession();
   const [summary, setSummary] = useState<Summary | null>(entryPreview ? previewSummary : null);
@@ -65,6 +115,10 @@ export default function CustomerReportPage() {
   const [pending, setPending] = useState(false);
   const [catalog, setCatalog] = useState<CustomerRow[]>(entryPreview ? previewCustomers : []);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  const [documents, setDocuments] = useState<CustomerDocument[] | null>(null);
+  const [documentsPending, setDocumentsPending] = useState(false);
+  const documentRequest = useRef(0);
   const countries = useCountryCatalog(session.token);
   const names = new Map(countries.map((item) => [item.code, item.name]));
 
@@ -143,9 +197,55 @@ export default function CustomerReportPage() {
     loadPage({ country, name, mobile, cursor: nextCursor });
   }
 
-  function openEdit(customer: CustomerRow): void {
+  function openDocuments(customer: CustomerRow): void {
     setError("");
     setNotice("");
+    setDraft(null);
+    const request = documentRequest.current + 1;
+    documentRequest.current = request;
+    if (viewingId === customer.id) {
+      setViewingId(null);
+      setDocuments(null);
+      setDocumentsPending(false);
+      return;
+    }
+    setViewingId(customer.id);
+    setDocuments(null);
+    if (entryPreview) {
+      setDocuments(previewDocuments[customer.id] ?? []);
+      setDocumentsPending(false);
+      return;
+    }
+    if (!session.token) {
+      return;
+    }
+    setDocumentsPending(true);
+    void apiRequest<{ documents: CustomerDocument[] }>(
+      `/platform/customer-report/${customer.id}/documents`,
+      session.token,
+    ).then((result) => {
+      if (documentRequest.current !== request) {
+        return;
+      }
+      setDocumentsPending(false);
+      if (!result.ok) {
+        setViewingId(null);
+        setDocuments(null);
+        setError("The documents could not be loaded.");
+        return;
+      }
+      setDocuments(result.data.documents);
+      setError("");
+    });
+  }
+
+  function openEdit(customer: CustomerRow): void {
+    documentRequest.current += 1;
+    setError("");
+    setNotice("");
+    setViewingId(null);
+    setDocuments(null);
+    setDocumentsPending(false);
     setDraft({
       id: customer.id,
       reference: customer.reference,
@@ -243,6 +343,7 @@ export default function CustomerReportPage() {
   }
 
   const rows = page?.customers ?? [];
+  const viewing = rows.find((customer) => customer.id === viewingId) ?? catalog.find((customer) => customer.id === viewingId) ?? null;
 
   return (
     <ListPage
@@ -320,6 +421,60 @@ export default function CustomerReportPage() {
           </div>
         </form>
       ) : null}
+      {viewing ? (
+        <section className="customer-documents" aria-label={`Documents for ${viewing.reference}`}>
+          <p className="customer-edit-title">
+            Documents for {[viewing.givenName, viewing.middleName, viewing.familyName].filter(Boolean).join(" ")} · {viewing.reference}
+          </p>
+          <p className="hint">This record does not open the file.</p>
+          {documentsPending ? <p>Loading documents...</p> : null}
+          {documents && documents.length === 0 ? <p>No documents are on file.</p> : null}
+          {documents && documents.length > 0 ? (
+            <DataTable
+              caption={`Documents for ${viewing.reference}`}
+              columns={[
+                { key: "type", header: "Type" },
+                { key: "country", header: "Issued in" },
+                { key: "number", header: "Number" },
+                { key: "issued", header: "Issued" },
+                { key: "expiry", header: "Expiry" },
+                { key: "name", header: "Name on document" },
+                { key: "scan", header: "Scan" },
+                { key: "review", header: "Review" },
+                { key: "note", header: "Note" },
+              ]}
+              rows={documents.map((document) => ({
+                id: document.id,
+                cells: {
+                  type: documentTypeLabels[document.documentType] ?? document.documentType,
+                  country: names.get(document.issuingCountry) ?? document.issuingCountry,
+                  number: document.maskedNumber ?? "—",
+                  issued: document.issueDate ?? "—",
+                  expiry: document.expiryDate ?? "—",
+                  name: document.recordedLegalName ?? "—",
+                  scan: statusLabels[document.scanStatus] ?? document.scanStatus,
+                  review: statusLabels[document.reviewStatus] ?? document.reviewStatus,
+                  note: [
+                    document.previousDocumentId ? "Replacement" : "",
+                    document.singleNameReview ? "Single-name review" : "",
+                  ].filter(Boolean).join(" · ") || "—",
+                },
+              }))}
+            />
+          ) : null}
+          <div className="customer-edit-actions">
+            <Button type="button" variant="secondary" onClick={() => {
+              documentRequest.current += 1;
+              setViewingId(null);
+              setDocuments(null);
+              setDocumentsPending(false);
+            }}
+            >
+              Close
+            </Button>
+          </div>
+        </section>
+      ) : null}
       <p>Customers: <strong>{summary ? summary.total.toLocaleString() : "…"}</strong></p>
       {summary && summary.countries.length > 0 ? (
         <ul className="customer-report-counts">
@@ -352,17 +507,27 @@ export default function CustomerReportPage() {
             { key: "country", header: "Country" },
             { key: "agent", header: "Main agent" },
             { key: "reference", header: "Reference" },
+            { key: "document", header: "Document" },
             { key: "edit", header: "Edit" },
           ]}
           rows={rows.map((customer) => ({
             id: customer.id,
-            selected: draft?.id === customer.id,
+            selected: draft?.id === customer.id || viewingId === customer.id,
             cells: {
               name: [customer.givenName, customer.middleName, customer.familyName].filter(Boolean).join(" "),
               mobile: customer.mobile ?? "—",
               country: customer.country ? names.get(customer.country) ?? customer.country : "—",
               agent: customer.agentName,
               reference: customer.reference,
+              document: (
+                <Button
+                  variant="quiet"
+                  pending={documentsPending && viewingId === customer.id}
+                  onClick={() => openDocuments(customer)}
+                >
+                  {documentsPending && viewingId === customer.id ? "Loading..." : "View document"}
+                </Button>
+              ),
               edit: <Button variant="quiet" onClick={() => openEdit(customer)}>Edit</Button>,
             },
           }))}

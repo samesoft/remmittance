@@ -36,6 +36,7 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/platform/main-agents` | WorkspaceLayout | List | Sign-in shows whether the administrator still has a temporary password |
 | `/platform/main-agents/new` | WorkspaceLayout | Form | A platform administrator sets a username and temporary password. No invitation is sent |
 | `/platform/main-agents/[id]` | WorkspaceLayout | Detail | The administrator can be given a new temporary password. Delete is available when the agent has no transfer and no posted funding. Transfers and posted funding that keep the agent are listed on the overview |
+| `/platform/customers` | WorkspaceLayout | List | A platform administrator searches customers, edits the name and country, and opens a document record. The record does not include the file |
 | `/platform/settings/customer-forms` | WorkspaceLayout | List | Migrated |
 | `/platform/settings/customer-forms/[id]` | WorkspaceLayout | Form | Migrated |
 | `/platform/settings/agent-requirements` | WorkspaceLayout | List | Migrated |

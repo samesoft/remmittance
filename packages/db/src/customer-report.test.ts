@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { prepareCustomerEdit, prepareCustomerReport } from "./customer-report";
+import { prepareCustomerEdit, prepareCustomerReport, presentCustomerDocuments } from "./customer-report";
 
 test("a name search uses the start of the first or last name", () => {
   const prepared = prepareCustomerReport({ name: "Hassan" });
@@ -43,6 +43,50 @@ test("a country filter is a two-letter code", () => {
     assert.equal(prepared.value.country, "KE");
   }
   assert.deepEqual(prepareCustomerReport({ country: "Kenya" }), { status: "invalid", field: "country" });
+});
+
+test("a document list keeps the masked number and drops the file", () => {
+  const listed = presentCustomerDocuments([
+    {
+      id: "a6111111-1111-4111-8111-111111111501",
+      documentType: "PASSPORT",
+      issuingCountry: "ke",
+      issueDate: "2020-01-02",
+      expiryDate: null,
+      maskedNumber: "····5678",
+      documentNumber: "AB12CD5678",
+      objectKey: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      fileName: "passport.pdf",
+      sha256: "b".repeat(64),
+      contentType: "image/jpeg",
+      byteSize: 12,
+      storageBucket: "final",
+      scanStatus: "CLEAN",
+      reviewStatus: "APPROVED",
+      recordedLegalName: "Amina Hassan",
+      singleNameReview: false,
+      previousDocumentId: null,
+      createdAt: "2026-01-04T00:00:00.000Z",
+    },
+    {
+      id: "not-a-document",
+      documentType: "PASSPORT",
+      issuingCountry: "KE",
+      maskedNumber: "AB12CD5678",
+      scanStatus: "CLEAN",
+      reviewStatus: "APPROVED",
+    },
+  ]);
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0]?.issuingCountry, "KE");
+  assert.equal(listed[0]?.issueDate, "2020-01-02");
+  assert.equal(listed[0]?.maskedNumber, "····5678");
+  assert.equal(listed[0]?.recordedLegalName, "Amina Hassan");
+  const encoded = JSON.stringify(listed);
+  assert.equal(encoded.includes("AB12CD5678"), false);
+  assert.equal(encoded.includes("objectKey"), false);
+  assert.equal(encoded.includes("passport.pdf"), false);
+  assert.equal(encoded.includes("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), false);
 });
 
 test("editing a customer requires a name and a country", () => {

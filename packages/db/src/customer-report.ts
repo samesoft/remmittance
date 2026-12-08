@@ -1,5 +1,6 @@
 import { isSelectableCountryCode } from "@remit/contracts";
 import { Prisma, type PrismaClient } from "./generated/prisma/client";
+import { mapFinanceError } from "./finance";
 
 const pageSize = 50;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,6 +33,25 @@ export type CustomerReportPage = {
   nextCursor: string | null;
 };
 
+export type CustomerDocumentSummary = {
+  id: string;
+  documentType: string;
+  issuingCountry: string;
+  issueDate: string | null;
+  expiryDate: string | null;
+  maskedNumber: string | null;
+  scanStatus: string;
+  reviewStatus: string;
+  recordedLegalName: string | null;
+  singleNameReview: boolean;
+  previousDocumentId: string | null;
+  createdAt: string;
+};
+
+export type CustomerDocumentList = {
+  documents: CustomerDocumentSummary[];
+};
+
 export type CustomerReportResult<T> =
   | { status: "ok"; value: T }
   | { status: "forbidden" }
@@ -55,6 +75,7 @@ export type CustomerReportRepository = {
     input: { country?: string; name?: string; mobile?: string; cursor?: string },
   ): Promise<CustomerReportResult<CustomerReportPage>>;
   update(actorUserId: string, customerId: string, input: CustomerProfileEdit): Promise<CustomerReportResult<CustomerReportRow>>;
+  documents(actorUserId: string, customerId: string): Promise<CustomerReportResult<CustomerDocumentList>>;
 };
 
 export function prepareCustomerReport(input: {
@@ -206,6 +227,32 @@ export function createCustomerReport(prisma: PrismaClient): CustomerReportReposi
       };
     },
 
+    async documents(actorUserId, customerId) {
+      if (!uuidPattern.test(customerId)) {
+        return { status: "invalid", field: "customerId" };
+      }
+      if (!(await isPlatformAdmin(prisma, actorUserId))) {
+        return { status: "forbidden" };
+      }
+      try {
+        const rows = await prisma.$queryRaw<Array<{ result: unknown }>>`
+          SELECT app.platform_customer_documents(${actorUserId}::uuid, ${customerId}::uuid) AS result
+        `;
+        const raw = rows[0]?.result;
+        const parsed = typeof raw === "string" ? JSON.parse(raw) as unknown : raw;
+        return { status: "ok", value: { documents: presentCustomerDocuments(parsed) } };
+      } catch (error) {
+        const mapped = mapFinanceError(error);
+        if (mapped?.status === "forbidden" || mapped?.status === "not_found") {
+          return { status: mapped.status };
+        }
+        if (mapped) {
+          return { status: "invalid", field: "customerId" };
+        }
+        throw error;
+      }
+    },
+
     async list(actorUserId, input) {
       if (!(await isPlatformAdmin(prisma, actorUserId))) {
         return { status: "forbidden" };
@@ -322,6 +369,82 @@ type RawRow = {
   mobile: string | null;
   agent_name: string;
 };
+
+const documentTypes = new Set(["PASSPORT", "NATIONAL_ID", "RESIDENCE_PERMIT", "OTHER"]);
+const scanStatuses = new Set(["PENDING", "CLEAN", "REJECTED"]);
+const reviewStatuses = new Set(["PENDING", "APPROVED", "REJECTED"]);
+
+export function presentCustomerDocuments(value: unknown): CustomerDocumentSummary[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const documents: CustomerDocumentSummary[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    const row = item as Record<string, unknown>;
+    const id = typeof row.id === "string" && uuidPattern.test(row.id) ? row.id : "";
+    const documentType = typeof row.documentType === "string" && documentTypes.has(row.documentType) ? row.documentType : "";
+    const issuingCountry = typeof row.issuingCountry === "string" ? row.issuingCountry.trim().toUpperCase() : "";
+    const scanStatus = typeof row.scanStatus === "string" && scanStatuses.has(row.scanStatus) ? row.scanStatus : "";
+    const reviewStatus = typeof row.reviewStatus === "string" && reviewStatuses.has(row.reviewStatus) ? row.reviewStatus : "";
+    if (!id || !documentType || !/^[A-Z]{2}$/.test(issuingCountry) || !scanStatus || !reviewStatus) {
+      continue;
+    }
+    const previous = typeof row.previousDocumentId === "string" && uuidPattern.test(row.previousDocumentId)
+      ? row.previousDocumentId
+      : null;
+    documents.push({
+      id,
+      documentType,
+      issuingCountry,
+      issueDate: dateOnly(row.issueDate),
+      expiryDate: dateOnly(row.expiryDate),
+      maskedNumber: maskedDocumentNumber(row.maskedNumber),
+      scanStatus,
+      reviewStatus,
+      recordedLegalName: recordedName(row.recordedLegalName),
+      singleNameReview: row.singleNameReview === true,
+      previousDocumentId: previous,
+      createdAt: timestamp(row.createdAt),
+    });
+  }
+  return documents;
+}
+
+function dateOnly(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(value);
+  return match?.[1] ?? null;
+}
+
+function maskedDocumentNumber(value: unknown): string | null {
+  if (typeof value !== "string" || !/^····.{1,4}$/u.test(value)) {
+    return null;
+  }
+  return value;
+}
+
+function recordedName(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.normalize("NFC").trim();
+  if (!trimmed || trimmed.length > 80 || !personName.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
+function timestamp(value: unknown): string {
+  if (typeof value !== "string" || value.length > 40 || !/^\d{4}-\d{2}-\d{2}T/.test(value)) {
+    return "";
+  }
+  return value;
+}
 
 function presentRow(row: RawRow): CustomerReportRow {
   return {

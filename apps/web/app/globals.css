@@ -1099,6 +1099,21 @@ form.ui-form.customer-edit select {
   gap: 8px;
 }
 
+.customer-documents {
+  display: grid;
+  gap: 6px;
+}
+
+.customer-documents .customer-edit-title,
+.customer-documents .hint,
+.customer-documents p {
+  margin: 0;
+}
+
+.customer-documents .hint {
+  font-size: 0.8rem;
+}
+
 @media (max-width: 560px) {
   form.ui-form.customer-report-filters,
   form.ui-form.customer-edit {

@@ -49,6 +49,32 @@ export function registerCustomerReportRoutes(app: FastifyInstance, options: Cust
     reply.code(200).send(result.value);
   });
 
+  app.get("/platform/customer-report/:customerId/documents", async (request, reply) => {
+    const caller = await platformAdmin(options, request, reply);
+    if (!caller) {
+      return;
+    }
+    const customerId = (request.params as { customerId?: string }).customerId ?? "";
+    if (!uuidPattern.test(customerId)) {
+      reply.code(400).send({ error: "invalid", field: "customerId" });
+      return;
+    }
+    const result = await options.customerReport.documents(caller.appUserId, customerId);
+    if (result.status === "forbidden") {
+      reply.code(403).send({ error: "forbidden" });
+      return;
+    }
+    if (result.status === "not_found") {
+      reply.code(404).send({ error: "not_found" });
+      return;
+    }
+    if (result.status === "invalid") {
+      reply.code(400).send({ error: "invalid", field: result.field });
+      return;
+    }
+    reply.code(200).send(result.value);
+  });
+
   app.patch("/platform/customer-report/:customerId", async (request, reply) => {
     const caller = await platformAdmin(options, request, reply);
     if (!caller) {
