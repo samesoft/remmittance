@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Principal } from "../lib/api";
 import {
+  assignedTasks,
   menuAllows,
   menuCatalog,
   menuRoleForWorkspace,
@@ -74,7 +75,11 @@ test("an operator workspace does not list platform tasks", () => {
   assert.equal(hrefs.includes("/platform/main-agents"), false);
   assert.equal(hrefs.includes("/platform/company"), false);
   assert.equal(hrefs.includes("/desk/transfers/report"), true);
+  assert.equal(hrefs.includes("/desk/payout"), true);
   assert.equal(hrefs.includes("/platform/journal"), false);
+  const granted = assignedTasks(active, ["/desk", "/desk/transfers/new"]);
+  assert.equal(granted.some((task) => task.href === "/desk/payout"), true);
+  assert.equal(menuAllows("/desk/payout", ["/desk"]), true);
 });
 
 test("the saved membership chooses which main-agent workspace is active", () => {

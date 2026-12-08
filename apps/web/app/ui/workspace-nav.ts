@@ -126,6 +126,15 @@ export function assignedTasks(choice: WorkspaceChoice, hrefs: readonly string[])
   if (choice.kind === "organization" && !visible.some((task) => task.href === "/platform/role-menus")) {
     visible.splice(2, 0, { href: "/platform/role-menus", label: "Role menus" });
   }
+  if (choice.kind === "operator" && !visible.some((task) => task.href === "/desk/payout")) {
+    const payout = { href: "/desk/payout", label: "Payout" };
+    const customers = visible.findIndex((task) => task.href === "/desk/customers");
+    if (customers >= 0) {
+      visible.splice(customers, 0, payout);
+    } else {
+      visible.push(payout);
+    }
+  }
   return visible;
 }
 
@@ -135,7 +144,7 @@ export function menuAllows(pathname: string, hrefs: readonly string[]): boolean 
     return true;
   }
   const longest = matches.reduce((best, task) => (task.href.length > best.href.length ? task : best));
-  if (longest.href === "/platform/role-menus") {
+  if (longest.href === "/platform/role-menus" || longest.href === "/desk/payout") {
     return true;
   }
   return hrefs.includes(longest.href);

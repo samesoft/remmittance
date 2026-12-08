@@ -59,7 +59,7 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/desk/transfers/[transferId]` | WorkspaceLayout | Detail. Print stays on this page | Old desk shell |
 | `/desk/intake` | WorkspaceLayout | List | Old desk shell |
 | `/desk/intake/[intakeId]` | WorkspaceLayout | Form | Old desk shell |
-| `/desk/payout` | WorkspaceLayout | Transaction | Old desk shell |
+| `/desk/payout` | WorkspaceLayout | Transaction | Operator sidebar includes Payout, including when the saved role menu omits it |
 | `/desk/customers` | WorkspaceLayout | List | Old desk shell |
 | `/desk/customers/[customerId]` | WorkspaceLayout | Detail | Old desk shell |
 | `/desk/compliance` | WorkspaceLayout | List | Old desk shell |
