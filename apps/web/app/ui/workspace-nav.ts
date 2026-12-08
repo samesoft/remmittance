@@ -44,9 +44,7 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/desk/transfers/new", label: "New transfer" },
     { href: "/desk/transfers/report", label: "Today's transfers" },
     { href: "/desk/transfers/unpaid", label: "Unpaid" },
-    { href: "/desk/intake", label: "Customer intake" },
     { href: "/desk/payout", label: "Payout" },
-    { href: "/desk/customers", label: "Serve a customer" },
   ],
   review: [
     { href: "/desk", label: "Desk" },
@@ -100,7 +98,6 @@ export const menuCatalog: NavTask[] = [
   { href: "/desk/transfers/unpaid", label: "Unpaid" },
   { href: "/desk/intake", label: "Customer intake" },
   { href: "/desk/payout", label: "Payout" },
-  { href: "/desk/customers", label: "Serve a customer" },
   { href: "/desk/compliance", label: "Compliance" },
   { href: "/desk/compliance/report", label: "Case report" },
   { href: "/desk/funding", label: "Funding" },
@@ -152,13 +149,7 @@ export function assignedTasks(choice: WorkspaceChoice, hrefs: readonly string[])
     }
   }
   if (choice.kind === "operator" && !visible.some((task) => task.href === "/desk/payout")) {
-    const payout = { href: "/desk/payout", label: "Payout" };
-    const customers = visible.findIndex((task) => task.href === "/desk/customers");
-    if (customers >= 0) {
-      visible.splice(customers, 0, payout);
-    } else {
-      visible.push(payout);
-    }
+    visible.push({ href: "/desk/payout", label: "Payout" });
   }
   return visible;
 }

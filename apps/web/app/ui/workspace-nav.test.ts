@@ -78,6 +78,9 @@ test("an operator workspace does not list platform tasks", () => {
   assert.equal(hrefs.includes("/platform/company"), false);
   assert.equal(hrefs.includes("/desk/transfers/report"), true);
   assert.equal(hrefs.includes("/desk/payout"), true);
+  assert.equal(hrefs.includes("/desk/customers"), false);
+  assert.equal(hrefs.includes("/desk/intake"), false);
+  assert.equal(menuCatalog.some((task) => task.href === "/desk/customers"), false);
   assert.equal(hrefs.includes("/platform/journal"), false);
   const granted = assignedTasks(active, ["/desk", "/desk/transfers/new"]);
   assert.equal(granted.some((task) => task.href === "/desk/payout"), true);

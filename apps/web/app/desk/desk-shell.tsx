@@ -23,9 +23,7 @@ const operatorLinks = [
   ["New transfer", "/desk/transfers/new"],
   ["Today's transfers", "/desk/transfers/report"],
   ["Unpaid", "/desk/transfers/unpaid"],
-  ["Register sender", "/desk/intake"],
   ["Payout", "/desk/payout"],
-  ["Serve a customer", "/desk/customers"],
 ] as const;
 
 type Workplace = {
