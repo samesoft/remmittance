@@ -43,6 +43,7 @@ test("platform pages use the organization menu even when the person also operate
   assert.ok(hrefs.includes("/platform/role-menus"));
   assert.ok(hrefs.includes("/platform/journal"));
   assert.ok(hrefs.includes("/platform/database"));
+  assert.ok(hrefs.includes("/platform/walkthrough"));
   assert.equal(hrefs.includes("/platform/settings/payout-otp"), false);
   assert.equal(hrefs.includes("/desk"), false);
   assert.equal(hrefs.includes("/desk/transfers/new"), false);

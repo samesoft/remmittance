@@ -36,6 +36,7 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/platform/main-agents` | WorkspaceLayout | List | Sign-in shows whether the administrator still has a temporary password |
 | `/platform/main-agents/new` | WorkspaceLayout | Form | A platform administrator sets a username and temporary password. No invitation is sent |
 | `/platform/main-agents/[id]` | WorkspaceLayout | Detail | The administrator can be given a new temporary password. Delete is available when the agent has no transfer and no posted funding. Transfers and posted funding that keep the agent are listed on the overview |
+| `/platform/walkthrough` | WorkspaceLayout | Detail | A platform administrator reads each product flow. The first flow is a counter send from the USA to Kenya: 15 actions, and the tables each action reads, inserts, or updates. The page does not create a transfer |
 | `/platform/customers` | WorkspaceLayout | List | A platform administrator searches customers, edits the name and country, and sees whether a document file was stored. Opening the record does not include the file. A compliance user sees the same list for every company and can open, approve, or reject a file after the scan is clean. The main agent is not listed |
 | `/platform/settings/customer-forms` | WorkspaceLayout | List | Migrated |
 | `/platform/settings/customer-forms/[id]` | WorkspaceLayout | Form | Migrated |

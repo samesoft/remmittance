@@ -39,6 +39,7 @@ export const menuHrefSchema = z.enum([
   "/desk/transfers/unpaid",
   "/platform/journal",
   "/platform/database",
+  "/platform/walkthrough",
   "/desk/intake",
   "/desk/payout",
   "/desk/customers",
