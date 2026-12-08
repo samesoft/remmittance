@@ -3893,8 +3893,19 @@ main.workspace-main:has(.day-report) {
   }
 }
 
+.workspace-content:has(.db-browser) {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
 main.workspace-main:has(.db-browser) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   max-width: none;
+  min-height: 0;
+  overflow: hidden;
   padding: 12px;
 }
 
@@ -3903,7 +3914,8 @@ main.workspace-main:has(.db-browser) {
   grid-template-columns: 280px minmax(0, 1fr);
   gap: 12px;
   align-items: stretch;
-  min-height: calc(100dvh - 96px);
+  flex: 1;
+  min-height: 0;
   color: #243140;
 }
 
@@ -3913,6 +3925,8 @@ main.workspace-main:has(.db-browser) {
   border: 1px solid #d7dee6;
   border-radius: 8px;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .db-browser-list {
@@ -4022,9 +4036,11 @@ main.workspace-main:has(.db-browser) {
   list-style: none;
   margin: 0;
   padding: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   min-height: 0;
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 .db-browser-list li button {
@@ -4059,7 +4075,7 @@ main.workspace-main:has(.db-browser) {
 .db-browser-preview {
   display: flex;
   flex-direction: column;
-  min-height: 480px;
+  min-height: 0;
 }
 
 .db-browser-preview header {
@@ -4127,6 +4143,8 @@ main.workspace-main:has(.db-browser) {
 }
 
 .db-browser-grid-wrap {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   border-top: 1px solid #e4ebf1;
 }
@@ -4213,12 +4231,28 @@ main.workspace-main:has(.db-browser) {
 }
 
 @media (max-width: 900px) {
+  .workspace-content:has(.db-browser) {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  main.workspace-main:has(.db-browser) {
+    overflow: visible;
+  }
+
   .db-browser {
     grid-template-columns: 1fr;
   }
 
+  .db-browser-list,
+  .db-browser-preview {
+    overflow: visible;
+  }
+
   .db-browser-list ul {
-    max-height: 280px;
+    flex: none;
+    max-height: 320px;
   }
 
   .db-browser-key {
