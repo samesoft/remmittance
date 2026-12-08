@@ -32,6 +32,20 @@ export function outletOperatingCountry(input: {
   return /^[A-Z]{2}$/.test(code) ? code : null;
 }
 
+export function senderResidenceCountry(input: {
+  branchCountry: string | null;
+  mainCountry: string | null;
+  mainOperatingCountry: string | null;
+}): string | null {
+  for (const source of [input.branchCountry, input.mainCountry, input.mainOperatingCountry]) {
+    const code = source?.trim().toUpperCase() ?? "";
+    if (/^[A-Z]{2}$/.test(code)) {
+      return code;
+    }
+  }
+  return null;
+}
+
 function clean(value: string | null | undefined): string | null {
   const code = value?.trim().toUpperCase() ?? "";
   return code.length > 0 ? code : null;

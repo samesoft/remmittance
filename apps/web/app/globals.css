@@ -159,6 +159,16 @@ label.inline {
   border: 0;
 }
 
+[data-capture] img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 16rem;
+  object-fit: contain;
+  margin: 0.75rem 0;
+  border-radius: 8px;
+}
+
 button.secondary {
   background: #ffffff;
   color: #1d4f91;

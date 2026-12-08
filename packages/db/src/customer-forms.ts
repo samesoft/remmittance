@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Prisma, PrismaClient } from "./generated/prisma/client";
-import { outletOperatingCountry, selectPublishedSenderForm, servingWorkspace } from "./sender-form";
+import { outletOperatingCountry, selectPublishedSenderForm, senderResidenceCountry, servingWorkspace } from "./sender-form";
 
 const employmentStatuses = ["employed", "unemployed", "self_employed", "student", "retired", "other"] as const;
 const catalog = [
@@ -93,6 +93,7 @@ export type IntakePreview = {
   available: boolean;
   outletName: string;
   outletCountry: string | null;
+  senderCountry: string | null;
   formVersionId: string | null;
   title: string | null;
   fields: FormFieldView[];
@@ -568,6 +569,7 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
             available: false,
             outletName: serving.outletName,
             outletCountry: serving.outletCountry,
+            senderCountry: serving.senderCountry,
             formVersionId: null,
             title: null,
             fields: [],
@@ -586,6 +588,7 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
           available: true,
           outletName: serving.outletName,
           outletCountry: serving.outletCountry,
+          senderCountry: serving.senderCountry,
           formVersionId: view.id,
           title: view.title,
           fields: view.fields,
@@ -612,8 +615,12 @@ export function createCustomerForms(prisma: PrismaClient): CustomerFormRepositor
       if (whatsapp && input.consent !== true) {
         return { status: "invalid", reason: "consent_required", field: "consent" };
       }
-      const residenceCountry = input.residenceCountry?.trim().toUpperCase() || null;
+      const requestedCountry = input.residenceCountry?.trim().toUpperCase() || null;
+      const residenceCountry = intakeRole === "SENDER" ? serving.senderCountry : requestedCountry;
       const residenceRegion = input.residenceRegion?.trim() || null;
+      if (intakeRole === "SENDER" && !residenceCountry) {
+        return { status: "invalid", reason: "field_required", field: "residenceCountry" };
+      }
       if (residenceCountry && !/^[A-Z]{2}$/.test(residenceCountry)) {
         return { status: "invalid", reason: "invalid", field: "residenceCountry" };
       }
@@ -819,9 +826,14 @@ export async function writeIntake(
       if (names.status !== "ok") {
         return names;
       }
-      const country = input.residenceCountry === undefined
-        ? { status: "keep" as const }
-        : normalizeCountry(input.residenceCountry);
+      const serving = session.intakeRole === "SENDER"
+        ? await loadServingOutlet(tx, input.actorUserId, input.membershipId)
+        : null;
+      const country = session.intakeRole === "SENDER"
+        ? { status: "ok" as const, value: serving?.senderCountry ?? null }
+        : input.residenceCountry === undefined
+          ? { status: "keep" as const }
+          : normalizeCountry(input.residenceCountry);
       if (country.status === "invalid") {
         return { status: "invalid", reason: "invalid", field: "residenceCountry" };
       }
@@ -1110,6 +1122,7 @@ async function loadServingOutlet(
   subAgentId: string;
   outletName: string;
   outletCountry: string | null;
+  senderCountry: string | null;
 } | null> {
   const membership = await prisma.membership.findFirst({
     where: {
@@ -1127,7 +1140,7 @@ async function loadServingOutlet(
       mainAgentId: true,
       subAgentId: true,
       subAgent: { select: { name: true, countryCode: true } },
-      mainAgent: { select: { name: true, operatingCountry: true } },
+      mainAgent: { select: { name: true, countryCode: true, operatingCountry: true } },
     },
   });
   if (!membership) {
@@ -1142,6 +1155,11 @@ async function loadServingOutlet(
     outletCountry: outletOperatingCountry({
       workspace,
       branchCountry: membership.subAgent.countryCode,
+      mainOperatingCountry: membership.mainAgent.operatingCountry,
+    }),
+    senderCountry: senderResidenceCountry({
+      branchCountry: membership.subAgent.countryCode,
+      mainCountry: membership.mainAgent.countryCode,
       mainOperatingCountry: membership.mainAgent.operatingCountry,
     }),
   };

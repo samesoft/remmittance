@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { apiBaseUrl } from "../lib/api";
 import { entryPreview } from "../ui/preview-principals";
+import { prepareCapturePhoto } from "./capture-photo";
 
 type Rule = { documentType: string; requirement: string; sides: "FRONT" | "FRONT_AND_BACK" };
 type Slot = { captureId: string; documentType: string; side: "FRONT" | "BACK"; quality: string; feedback: string | null };
@@ -26,6 +27,7 @@ export function DocumentCapture(props: CaptureProps) {
   const [feedback, setFeedback] = useState("");
   const [pending, setPending] = useState(false);
   const uploadLock = useRef(false);
+  const reviewGeneration = useRef(0);
 
   function headers(): Record<string, string> {
     if (props.intakeToken) {
@@ -43,11 +45,23 @@ export function DocumentCapture(props: CaptureProps) {
   }
 
   async function load(): Promise<void> {
-    const response = await fetch(`${apiBaseUrl()}${reviewPath()}`, { headers: headers(), cache: "no-store" });
-    if (!response.ok) {
+    if (!props.intakeToken && !props.intakeId) {
+      return;
+    }
+    const generation = reviewGeneration.current;
+    let response: Response;
+    try {
+      response = await fetch(`${apiBaseUrl()}${reviewPath()}`, { headers: headers(), cache: "no-store" });
+    } catch {
+      return;
+    }
+    if (!response.ok || generation !== reviewGeneration.current) {
       return;
     }
     const body = (await response.json()) as Review;
+    if (generation !== reviewGeneration.current) {
+      return;
+    }
     setReview(body);
     props.onReview?.(body);
   }
@@ -61,20 +75,49 @@ export function DocumentCapture(props: CaptureProps) {
       return;
     }
     uploadLock.current = true;
+    reviewGeneration.current += 1;
+    const generation = reviewGeneration.current;
     setPending(true);
     setFeedback("");
+    let ready = file;
+    try {
+      const prepared = await prepareCapturePhoto(file);
+      if ("error" in prepared) {
+        setFeedback(prepared.error);
+        uploadLock.current = false;
+        setPending(false);
+        return;
+      }
+      ready = prepared.file;
+    } catch {
+      setFeedback("Retry the upload.");
+      uploadLock.current = false;
+      setPending(false);
+      return;
+    }
+    if (generation !== reviewGeneration.current) {
+      uploadLock.current = false;
+      setPending(false);
+      return;
+    }
     const key = `${rule.documentType}-${side}`;
-    setFiles((current) => ({ ...current, [key]: file }));
-    setPreviews((current) => ({ ...current, [key]: URL.createObjectURL(file) }));
-    const contentType = file.type === "image/png" ? "image/png" : file.type === "application/pdf" ? "application/pdf" : "image/jpeg";
+    setFiles((current) => ({ ...current, [key]: ready }));
+    setPreviews((current) => {
+      const previous = current[key];
+      if (previous) {
+        URL.revokeObjectURL(previous);
+      }
+      return { ...current, [key]: URL.createObjectURL(ready) };
+    });
+    const contentType = ready.type === "image/png" ? "image/png" : ready.type === "application/pdf" ? "application/pdf" : "image/jpeg";
     const opened = await fetch(`${apiBaseUrl()}${capturePath()}`, {
       method: "POST",
       headers: { ...headers(), "content-type": "application/json" },
-      body: JSON.stringify({ documentType: rule.documentType, side, contentType, byteSize: file.size }),
+      body: JSON.stringify({ documentType: rule.documentType, side, contentType, byteSize: ready.size }),
       cache: "no-store",
     });
     if (!opened.ok) {
-      setFeedback("Retry the upload.");
+      setFeedback(opened.status === 413 ? "This picture is too large. Take it again." : "Retry the upload.");
       uploadLock.current = false;
       setPending(false);
       return;
@@ -83,14 +126,17 @@ export function DocumentCapture(props: CaptureProps) {
     const stored = await fetch(`${apiBaseUrl()}${capturePath()}/${created.captureId}`, {
       method: "PUT",
       headers: { ...headers(), "content-type": contentType },
-      body: file,
+      body: ready,
       cache: "no-store",
     });
     uploadLock.current = false;
-      setPending(false);
+    setPending(false);
+    if (generation !== reviewGeneration.current) {
+      return;
+    }
     if (!stored.ok) {
-      const failed = (await stored.json()) as { feedback?: string };
-      setFeedback(failed.feedback ?? "Retry the upload.");
+      const failed = await stored.json().catch(() => null) as { feedback?: string } | null;
+      setFeedback(stored.status === 413 ? "This picture is too large. Take it again." : failed?.feedback ?? "Retry the upload.");
       return;
     }
     const body = (await stored.json()) as Review;

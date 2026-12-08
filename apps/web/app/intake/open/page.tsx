@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiBaseUrl } from "../../lib/api";
 import { countryOptions, type CountryOption } from "../../lib/countries";
 import { entryPreview } from "../../ui/preview-principals";
+import { splitGivenNames } from "../capture-photo";
 import { DocumentCapture } from "../document-capture";
 
 type Suggestion = { fieldKey: string; value: string | null; confidence: string };
@@ -31,6 +32,7 @@ export default function IntakeOpenPage() {
   const [intake, setIntake] = useState<PublicIntake | null>(null);
   const [token, setToken] = useState("");
   const [firstName, setFirstName] = useState("");
+  const [middleName, setMiddleName] = useState("");
   const [residenceCountry, setResidenceCountry] = useState("");
   const [countries, setCountries] = useState<CountryOption[]>([]);
   useEffect(() => {
@@ -59,6 +61,7 @@ export default function IntakeOpenPage() {
     setToken(browserToken);
     setIntake(body);
     setFirstName(body.firstName ?? "");
+    setMiddleName(body.middleName ?? "");
     setLastName(body.lastName ?? "");
     setAnswers(body.answers ?? {});
     setResidenceCountry(body.residenceCountry ?? "");
@@ -96,6 +99,7 @@ export default function IntakeOpenPage() {
     setToken(body.browserToken);
     setIntake(body.intake);
     setFirstName(body.intake.firstName ?? "");
+    setMiddleName(body.intake.middleName ?? "");
     setLastName(body.intake.lastName ?? "");
     setAnswers(body.intake.answers ?? {});
     setResidenceCountry(body.intake.residenceCountry ?? "");
@@ -103,33 +107,46 @@ export default function IntakeOpenPage() {
   }
 
   function applyPhoto(review: { suggestions: Suggestion[] }, sendToDesk: boolean): void {
-    const read = (key: string) => review.suggestions.find((field) => field.fieldKey === key)?.value ?? "";
-    const nextFirst = read("given_names") || firstName;
-    const nextLast = read("surname") || lastName;
-    const nextAnswers = { ...answers };
+    const read = (key: string) => review.suggestions.find((field) => field.fieldKey === key)?.value?.trim() ?? "";
+    const given = read("given_names");
+    const surname = read("surname");
     const born = read("date_of_birth");
+    if (!given && !surname && !born) {
+      return;
+    }
+    const middleShown = (intake?.fields ?? []).some((field) => field.fieldKey === "middle_name" && field.effectiveRequirement !== "hidden");
+    const split = given ? splitGivenNames(given) : null;
+    const nextFirst = given ? (middleShown ? split?.firstName || given : given) : firstName;
+    const nextMiddle = middleShown && split?.middleName ? split.middleName : middleName;
+    const nextLast = surname || lastName;
+    const nextAnswers = { ...answers };
     if (/^\d{4}-\d{2}-\d{2}$/.test(born)) {
       nextAnswers.date_of_birth = born;
     }
     setFirstName(nextFirst);
+    setMiddleName(nextMiddle);
     setLastName(nextLast);
     setAnswers(nextAnswers);
     setUncertain(review.suggestions.some((field) => field.confidence !== "high" || !field.value));
-    if (!sendToDesk || (!read("given_names") && !read("surname") && !born)) {
+    if (!sendToDesk) {
       return;
     }
     if (!token) {
       setNotice("This preview filled the boxes from the photo. A live link sends them to the desk.");
       return;
     }
-    void save("/intake-links/session", "PUT", nextFirst, nextLast, nextAnswers, "The details from the photo were sent.");
+    void save("/intake-links/session", "PUT", nextFirst, nextMiddle, nextLast, nextAnswers, "The details from the photo were sent.");
   }
 
-  async function save(path: string, method: string, given = firstName, family = lastName, nextAnswers = answers, done = ""): Promise<void> {
-    if (method === "POST" && !/^[A-Z]{2}$/.test(residenceCountry)) {
-      setError("Country is required.");
-      return;
-    }
+  async function save(
+    path: string,
+    method: string,
+    given = firstName,
+    middle = middleName,
+    family = lastName,
+    nextAnswers = answers,
+    done = "",
+  ): Promise<void> {
     setPending(true);
     setError("");
     const response = await fetch(`${apiBaseUrl()}${path}`, {
@@ -137,22 +154,28 @@ export default function IntakeOpenPage() {
       headers: { "content-type": "application/json", "x-intake-token": token },
       body: JSON.stringify({
         firstName: given,
+        middleName: middle,
         lastName: family,
-        answers: nextAnswers,
+        answers: storedAnswers(nextAnswers),
         confirmNames,
-        residenceCountry: residenceCountry || null,
       }),
       cache: "no-store",
     });
     setPending(false);
     if (!response.ok) {
       const body = await response.json().catch(() => null) as { field?: string } | null;
-      setError(body?.field === "residenceCountry" ? "Country is required." : "The intake could not be saved.");
+      setError(body?.field === "residenceCountry"
+        ? "This agent has no country. The desk sets the branch country or the main agent country before a sender can be saved."
+        : "The intake could not be saved.");
       return;
     }
     const body = (await response.json()) as PublicIntake;
     setIntake(body);
-    setAnswers(body.answers ?? nextAnswers);
+    setFirstName(body.firstName ?? "");
+    setMiddleName(body.middleName ?? "");
+    setLastName(body.lastName ?? "");
+    setResidenceCountry(body.residenceCountry ?? "");
+    setAnswers(body.answers ?? storedAnswers(nextAnswers));
     if (done) {
       setNotice(done);
     }
@@ -176,7 +199,7 @@ export default function IntakeOpenPage() {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void save("/intake-links/submission", "POST", firstName, lastName, answers, "Submitted.");
+            void save("/intake-links/submission", "POST", firstName, middleName, lastName, answers, "Submitted.");
           }}
         >
           <DocumentCapture
@@ -186,25 +209,19 @@ export default function IntakeOpenPage() {
             onUploaded={(review) => applyPhoto(review, true)}
           />
           <p>Check the spelling against your document.</p>
-          <label>
-            Country · Required
-            <select required value={residenceCountry} onChange={(event) => setResidenceCountry(event.target.value)}>
-              <option value="">Choose</option>
-              {countries.map((item) => (
-                <option key={item.code} value={item.code}>{item.name}</option>
-              ))}
-            </select>
-          </label>
+          {residenceCountry ? <p>Country · {countries.find((item) => item.code === residenceCountry)?.name ?? residenceCountry}</p> : null}
           {uncertain ? <p>Check the highlighted values before continuing.</p> : null}
           {visible.map((field) => (
             <PhotoField
               key={field.fieldKey}
               field={field}
               firstName={firstName}
+              middleName={middleName}
               lastName={lastName}
               value={answers[field.fieldKey] ?? ""}
               uncertain={uncertain}
               onFirstName={setFirstName}
+              onMiddleName={setMiddleName}
               onLastName={setLastName}
               onAnswer={(next) => setAnswers((current) => ({ ...current, [field.fieldKey]: next }))}
             />
@@ -229,6 +246,12 @@ export default function IntakeOpenPage() {
   );
 }
 
+const storedAnswerKeys = new Set(["date_of_birth", "residential_address", "nationality", "occupation", "employment_status", "employer_name"]);
+
+function storedAnswers(answers: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(answers).filter(([key]) => storedAnswerKeys.has(key)));
+}
+
 const previewFields: Field[] = [
   { fieldKey: "first_name", label: "First name", effectiveRequirement: "required" },
   { fieldKey: "last_name", label: "Last name", effectiveRequirement: "required" },
@@ -238,19 +261,23 @@ const previewFields: Field[] = [
 function PhotoField({
   field,
   firstName,
+  middleName,
   lastName,
   value,
   uncertain,
   onFirstName,
+  onMiddleName,
   onLastName,
   onAnswer,
 }: {
   field: Field;
   firstName: string;
+  middleName: string;
   lastName: string;
   value: string;
   uncertain: boolean;
   onFirstName: (value: string) => void;
+  onMiddleName: (value: string) => void;
   onLastName: (value: string) => void;
   onAnswer: (value: string) => void;
 }) {
@@ -259,6 +286,14 @@ function PhotoField({
   }
   const mark = field.effectiveRequirement === "required" ? " · Required" : "";
   const review = uncertain && (field.fieldKey === "first_name" || field.fieldKey === "last_name") ? " · Needs review" : "";
+  if (field.fieldKey === "middle_name") {
+    return (
+      <label>
+        {field.label}{mark}
+        <input value={middleName} autoComplete="additional-name" onChange={(event) => onMiddleName(event.target.value)} />
+      </label>
+    );
+  }
   if (field.fieldKey === "first_name" || field.fieldKey === "last_name") {
     const current = field.fieldKey === "first_name" ? firstName : lastName;
     return (

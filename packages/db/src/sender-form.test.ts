@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { outletOperatingCountry, selectPublishedSenderForm, servingWorkspace, type SenderFormCandidate } from "./sender-form";
+import { outletOperatingCountry, selectPublishedSenderForm, senderResidenceCountry, servingWorkspace, type SenderFormCandidate } from "./sender-form";
 
 const tenant = "tenant-a";
 const otherTenant = "tenant-b";
@@ -105,6 +105,25 @@ test("a branch uses its operating country and a main agent uses its own operatin
   );
   assert.equal(
     outletOperatingCountry({ workspace: "main-agent", branchCountry: "KE", mainOperatingCountry: null }),
+    null,
+  );
+});
+
+test("a sender residence uses the branch country, then the main agent country", () => {
+  assert.equal(
+    senderResidenceCountry({ branchCountry: "KE", mainCountry: "US", mainOperatingCountry: "UG" }),
+    "KE",
+  );
+  assert.equal(
+    senderResidenceCountry({ branchCountry: null, mainCountry: "US", mainOperatingCountry: "UG" }),
+    "US",
+  );
+  assert.equal(
+    senderResidenceCountry({ branchCountry: " ", mainCountry: null, mainOperatingCountry: "ug" }),
+    "UG",
+  );
+  assert.equal(
+    senderResidenceCountry({ branchCountry: null, mainCountry: null, mainOperatingCountry: null }),
     null,
   );
 });

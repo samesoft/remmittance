@@ -33,6 +33,7 @@ type IntakePreview = {
   available: boolean;
   outletName: string;
   outletCountry: string | null;
+  senderCountry: string | null;
   formVersionId: string | null;
   title: string | null;
   fields: IntakeField[];
@@ -101,7 +102,6 @@ export function RegisterSender({
   const [nationalNumber, setNationalNumber] = useState(initialDigits);
   const [mobileDigits, setMobileDigits] = useState(initialDigits);
   const [residenceCountry, setResidenceCountry] = useState("");
-  const [countryChosen, setCountryChosen] = useState(false);
   const [consent, setConsent] = useState(false);
   const [manualLink, setManualLink] = useState("");
   const [copyNote, setCopyNote] = useState("");
@@ -199,20 +199,17 @@ export function RegisterSender({
   }, [session.token, membershipId]);
 
   useEffect(() => {
-    if (countryChosen) {
-      return;
-    }
-    const next = preview?.outletCountry ?? "";
+    const next = preview?.senderCountry ?? preview?.outletCountry ?? "";
     if (/^[A-Z]{2}$/.test(next) && next !== residenceCountry) {
       setResidenceCountry(next);
     }
-  }, [countryChosen, preview?.outletCountry, residenceCountry]);
+  }, [preview?.senderCountry, preview?.outletCountry, residenceCountry]);
 
   useEffect(() => {
     if (phoneChosen && callingCodes.some((country) => country.code === phoneCountry)) {
       return;
     }
-    const outlet = preview?.outletCountry ?? "";
+    const outlet = preview?.senderCountry ?? preview?.outletCountry ?? "";
     const matchingCalling = preferredCalling
       ? callingCodes.filter((country) => country.callingCode === preferredCalling)
       : [];
@@ -222,11 +219,11 @@ export function RegisterSender({
     if (next && next !== phoneCountry) {
       setPhoneCountry(next);
     }
-  }, [callingCodes, phoneChosen, phoneCountry, preferredCalling, preview?.outletCountry]);
+  }, [callingCodes, phoneChosen, phoneCountry, preferredCalling, preview?.senderCountry, preview?.outletCountry]);
 
   async function ensureSession(capture: "device" | "whatsapp", phone?: string): Promise<StartedIntake | null> {
     if (!/^[A-Z]{2}$/.test(residenceCountry)) {
-      setError("Country is required.");
+      setError("This agent has no country. Set the branch country or the main agent country before registering a sender.");
       return null;
     }
     if (intakeId && capture === "device") {
@@ -275,7 +272,7 @@ export function RegisterSender({
     setError("");
     setNotice("");
     if (!/^[A-Z]{2}$/.test(residenceCountry)) {
-      setError("Country is required.");
+      setError("This agent has no country. Set the branch country or the main agent country before registering a sender.");
       return;
     }
     if (!firstName.trim() || !lastName.trim()) {
@@ -360,7 +357,7 @@ export function RegisterSender({
         return;
       }
       if (approved.field === "residenceCountry") {
-        setError("Country is required.");
+        setError("This agent has no country. Set the branch country or the main agent country before registering a sender.");
         return;
       }
       setNotice("Progress is saved. The customer is not ready to send until the remaining checks are complete.");
@@ -512,7 +509,7 @@ export function RegisterSender({
   }
 
   const outletLabel = preview
-    ? [preview.outletName, countryName(preview.outletCountry)].filter((part) => part && part.length > 0).join(" · ")
+    ? [preview.outletName, countryName(preview.senderCountry ?? preview.outletCountry)].filter((part) => part && part.length > 0).join(" · ")
     : "";
   const requiredEvidence = (preview?.documents ?? []).filter((document) => document.requirement === "REQUIRED");
   const listedFields = registrationFields(preview?.fields ?? []).filter((field) => fieldShown(field, answers));
@@ -527,23 +524,9 @@ export function RegisterSender({
       {preview && !preview.available ? <p className="error">{preview.message}</p> : null}
       {preview?.available ? (
         <>
-          <label className="intake-country">
-            Country · Required
-            <select
-              required
-              value={residenceCountry}
-              onChange={(event) => {
-                setCountryChosen(true);
-                setResidenceCountry(event.target.value);
-                setMobileDigits("");
-              }}
-            >
-              <option value="">Choose</option>
-              {countries.map((item) => (
-                <option key={item.code} value={item.code}>{item.name}</option>
-              ))}
-            </select>
-          </label>
+          {preview.available && !/^[A-Z]{2}$/.test(residenceCountry) ? (
+            <p className="error">This agent has no country. Set the branch country or the main agent country before registering a sender.</p>
+          ) : null}
           <div className="choice-row">
             <button type="button" aria-pressed={method === "manual"} onClick={() => setMethod("manual")}>Enter manually</button>
             <button type="button" className="secondary" aria-pressed={method === "scan"} onClick={() => setMethod("scan")}>Scan document</button>
@@ -627,7 +610,7 @@ export function RegisterSender({
               ) : null}
               <div className="actions intake-span">
                 <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
-                <button type="submit" className={pending ? "is-pending" : undefined} disabled={pending} aria-busy={pending || undefined}>
+                <button type="submit" className={pending ? "is-pending" : undefined} disabled={pending || !/^[A-Z]{2}$/.test(residenceCountry)} aria-busy={pending || undefined}>
                   {pending ? "Saving..." : "Save sender & continue"}
                 </button>
               </div>
@@ -780,6 +763,7 @@ const previewSenderForm: IntakePreview = {
   available: true,
   outletName: "Karamel Mall",
   outletCountry: "US",
+  senderCountry: "US",
   formVersionId: "preview-sender",
   title: "Register sender",
   message: null,
@@ -974,8 +958,8 @@ function saveFailure(result: { error: string; field?: string }): string {
   if (result.field === "residenceRegion") {
     return "Choose a city listed for this country.";
   }
-  if (result.field === "residenceCountry" && result.error === "invalid") {
-    return "Choose a country from the list.";
+  if (result.field === "residenceCountry") {
+    return "This agent has no country. Set the branch country or the main agent country before registering a sender.";
   }
   if (result.error === "field_required") {
     return requiredFieldMessage(result.field);
