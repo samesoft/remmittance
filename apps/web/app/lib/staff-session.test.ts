@@ -37,6 +37,7 @@ test("staff destinations stay on existing routes", () => {
   const samples = [
     principal({ platformRoles: ["PLATFORM_ADMIN"] }),
     principal({ platformRoles: ["PLATFORM_FINANCE"] }),
+    principal({ platformRoles: ["PLATFORM_COMPLIANCE"] }),
     principal({ memberships: [membership("MAIN_ADMIN")] }),
     principal({ memberships: [membership("MAIN_AGENT_ADMIN")] }),
     principal({ memberships: [membership("BRANCH_ADMIN")] }),
@@ -45,7 +46,7 @@ test("staff destinations stay on existing routes", () => {
     principal({ memberships: [membership("DOCUMENT_REVIEWER")] }),
     principal(),
   ];
-  const allowed = new Set(["/platform/company", "/agent", "/branch", "/desk", "/desk/funding"]);
+  const allowed = new Set(["/platform/company", "/platform/customers", "/agent", "/branch", "/desk", "/desk/funding"]);
   for (const sample of samples) {
     for (const choice of workspaceChoices(sample)) {
       assert.equal(allowed.has(choice.href), true, choice.href);
@@ -61,6 +62,15 @@ test("an operator opens the desk and not organization setup", () => {
   );
   assert.equal(choices[0]?.detail, "Harbor Exchange · Central Branch");
   assert.equal(choices[0]?.detail.includes("branch-operator-1"), false);
+});
+
+test("compliance opens the customer report for every company", () => {
+  const choices = workspaceChoices(principal({ platformRoles: ["PLATFORM_COMPLIANCE"], platformCompanyName: "Northwind Remittance Ltd" }));
+  assert.equal(choices.length, 1);
+  assert.equal(choices[0]?.kind, "compliance");
+  assert.equal(choices[0]?.label, "Compliance");
+  assert.equal(choices[0]?.href, "/platform/customers");
+  assert.equal(choices[0]?.membershipId, null);
 });
 
 test("a platform admin opens organization setup", () => {

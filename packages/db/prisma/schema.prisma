@@ -28,6 +28,7 @@ enum MembershipRole {
 enum PlatformRole {
   PLATFORM_FINANCE
   PLATFORM_ADMIN
+  PLATFORM_COMPLIANCE
 
   @@map("platform_role")
   @@schema("app")

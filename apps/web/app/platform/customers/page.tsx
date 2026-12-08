@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { apiRequest } from "../../lib/api";
+import { apiDownload, apiRequest } from "../../lib/api";
 import { useCountryCatalog } from "../../lib/country-catalog";
 import { useSession } from "../../lib/session";
 import { Button, DataTable, EmptyState, InlineAlert, PageHeader } from "../../ui/components";
@@ -105,6 +105,8 @@ const statusLabels: Record<string, string> = {
 
 export default function CustomerReportPage() {
   const session = useSession();
+  const compliance = session.principal?.platformRoles.includes("PLATFORM_COMPLIANCE") === true;
+  const platformAdmin = session.principal?.platformRoles.includes("PLATFORM_ADMIN") === true;
   const [summary, setSummary] = useState<Summary | null>(entryPreview ? previewSummary : null);
   const [page, setPage] = useState<Page | null>(entryPreview ? { customers: previewCustomers, nextCursor: null } : null);
   const [country, setCountry] = useState("");
@@ -337,6 +339,45 @@ export default function CustomerReportPage() {
     loadPage({ country, name, mobile, cursor });
   }
 
+  async function openFile(documentId: string): Promise<void> {
+    const file = await apiDownload(`/customers/${viewingId}/documents/${documentId}/file`, session.token);
+    if (!file.ok) {
+      setError("The file stays closed until the scan is clean.");
+      return;
+    }
+    const url = URL.createObjectURL(file.blob);
+    const anchor = window.document.createElement("a");
+    anchor.href = url;
+    anchor.download = file.fileName;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function decide(documentId: string, decision: "APPROVED" | "REJECTED"): Promise<void> {
+    if (!viewingId) {
+      return;
+    }
+    setPending(true);
+    const result = await apiRequest(`/customers/${viewingId}/documents/${documentId}/review`, session.token, {
+      method: "POST",
+      body: JSON.stringify({ decision }),
+    });
+    setPending(false);
+    if (!result.ok) {
+      setError("The document can be reviewed after the scan is clean.");
+      return;
+    }
+    setNotice(decision === "APPROVED" ? "Document approved." : "Document rejected.");
+    setError("");
+    const refreshed = await apiRequest<{ documents: CustomerDocument[] }>(
+      `/platform/customer-report/${viewingId}/documents`,
+      session.token,
+    );
+    if (refreshed.ok) {
+      setDocuments(refreshed.data.documents);
+    }
+  }
+
   function chooseCountry(code: string): void {
     setCountry(code);
     setCursor("");
@@ -427,7 +468,11 @@ export default function CustomerReportPage() {
           <p className="customer-edit-title">
             Documents for {[viewing.givenName, viewing.middleName, viewing.familyName].filter(Boolean).join(" ")} · {viewing.reference}
           </p>
-          <p className="hint">This record does not open the file.</p>
+          <p className="hint">
+            {compliance
+              ? "Open file is available after the scan is clean. A pending upload stays closed."
+              : "This record does not open the file."}
+          </p>
           {documentsPending ? <p>Loading documents...</p> : null}
           {documents && documents.length === 0 ? <p>No documents are on file.</p> : null}
           {documents && documents.length > 0 ? (
@@ -443,6 +488,7 @@ export default function CustomerReportPage() {
                 { key: "scan", header: "Scan" },
                 { key: "review", header: "Review" },
                 { key: "note", header: "Note" },
+                ...(compliance ? [{ key: "action", header: "Review" }] : []),
               ]}
               rows={documents.map((document) => ({
                 id: document.id,
@@ -459,6 +505,15 @@ export default function CustomerReportPage() {
                     document.previousDocumentId ? "Replacement" : "",
                     document.singleNameReview ? "Single-name review" : "",
                   ].filter(Boolean).join(" · ") || "—",
+                  ...(compliance ? {
+                    action: (
+                      <span className="ui-row-actions">
+                        <Button variant="quiet" disabled={pending} onClick={() => void openFile(document.id)}>Open file</Button>
+                        <Button variant="quiet" disabled={pending} onClick={() => void decide(document.id, "APPROVED")}>Approve</Button>
+                        <Button variant="quiet" disabled={pending} onClick={() => void decide(document.id, "REJECTED")}>Reject</Button>
+                      </span>
+                    ),
+                  } : {}),
                 },
               }))}
             />
@@ -490,7 +545,7 @@ export default function CustomerReportPage() {
             { key: "reference", header: "Reference" },
             { key: "uploaded", header: "Document" },
             { key: "document", header: "View Doc" },
-            { key: "edit", header: "Edit" },
+            ...(platformAdmin ? [{ key: "edit", header: "Edit" }] : []),
           ]}
           rows={rows.map((customer) => ({
             id: customer.id,
@@ -510,7 +565,7 @@ export default function CustomerReportPage() {
                   {documentsPending && viewingId === customer.id ? "Loading..." : "View Doc"}
                 </Button>
               ),
-              edit: <Button variant="quiet" onClick={() => openEdit(customer)}>Edit</Button>,
+              ...(platformAdmin ? { edit: <Button variant="quiet" onClick={() => openEdit(customer)}>Edit</Button> } : {}),
             },
           }))}
         />

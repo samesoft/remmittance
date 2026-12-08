@@ -416,6 +416,7 @@ function RoleIcon({ kind }: { kind: WorkspaceChoice["kind"] }) {
     branch: <path d="M4 20h16M6 20V9l6-4 6 4v11M10 20v-5h4v5" />,
     operator: <path d="M4 18h16M7 18V8h10v10M9 11h6M12 8V5" />,
     review: <path d="M7 3h7l4 4v14H7zM14 3v5h5M9 13h6M9 17h4" />,
+    compliance: <path d="M7 3h7l4 4v14H7zM14 3v5h5M9 13l2 2 4-4" />,
     funding: <path d="M4 8h16v10H4zM4 12h16M8 8V6h8v2" />,
   };
   return (

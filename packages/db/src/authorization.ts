@@ -21,7 +21,7 @@ export type ActiveMembership = {
 export type Principal = {
   appUserId: string;
   authUserId: string;
-  platformRoles: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE">;
+  platformRoles: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE" | "PLATFORM_COMPLIANCE">;
   platformCompanyName?: string;
   displayName?: string;
   username?: string;
@@ -198,12 +198,12 @@ function jsonValue(value: unknown): unknown {
   }
 }
 
-function platformRolesFrom(value: unknown): Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE"> {
+function platformRolesFrom(value: unknown): Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE" | "PLATFORM_COMPLIANCE"> {
   if (!Array.isArray(value)) {
     return [];
   }
   return value.flatMap((role) =>
-    role === "PLATFORM_ADMIN" || role === "PLATFORM_FINANCE" ? [role] : [],
+    role === "PLATFORM_ADMIN" || role === "PLATFORM_FINANCE" || role === "PLATFORM_COMPLIANCE" ? [role] : [],
   );
 }
 

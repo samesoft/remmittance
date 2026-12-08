@@ -143,6 +143,18 @@ test("overview stays current only on the dashboard path", () => {
   assert.equal(taskIsCurrent("/agent/sub-agents", "/agent/sub-agents", hrefs), true);
 });
 
+test("compliance opens the customer report and not one agent", () => {
+  const caller = principal();
+  caller.platformRoles = ["PLATFORM_COMPLIANCE"];
+  caller.memberships = [];
+  const active = workspaceForPath(caller, "/platform/customers");
+  assert.ok(active);
+  assert.equal(active.kind, "compliance");
+  assert.equal(active.membershipId, null);
+  assert.equal(menuRoleForWorkspace(active, caller), "PLATFORM_COMPLIANCE");
+  assert.deepEqual(tasksForWorkspace(active).map((task) => task.href), ["/platform/customers"]);
+});
+
 test("a missing platform company name stays a label", () => {
   const caller = principal();
   caller.platformCompanyName = undefined;

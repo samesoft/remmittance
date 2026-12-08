@@ -65,7 +65,7 @@ export const sessionQuerySchema = z.object({
 export const principalResponseSchema = z.object({
   appUserId: z.uuid(),
   authUserId: z.uuid(),
-  platformRoles: z.array(z.enum(["PLATFORM_ADMIN", "PLATFORM_FINANCE"])),
+  platformRoles: z.array(z.enum(["PLATFORM_ADMIN", "PLATFORM_FINANCE", "PLATFORM_COMPLIANCE"])),
   platformCompanyName: z.string().trim().min(1).optional(),
   displayName: z.string().optional(),
   username: z.string().optional(),

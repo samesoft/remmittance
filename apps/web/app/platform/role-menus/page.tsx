@@ -11,6 +11,7 @@ import { menuCatalog } from "../../ui/workspace-nav";
 const roles = [
   { id: "PLATFORM_ADMIN", label: "Platform administrator" },
   { id: "PLATFORM_FINANCE", label: "Platform finance" },
+  { id: "PLATFORM_COMPLIANCE", label: "Compliance" },
   { id: "MAIN_AGENT_ADMIN", label: "Main-agent administrator" },
   { id: "SUB_AGENT_ADMIN", label: "Branch administrator" },
   { id: "OPERATOR", label: "Operator" },

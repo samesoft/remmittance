@@ -2,7 +2,7 @@ import type { Principal } from "./api";
 
 export type WorkspaceChoice = {
   id: string;
-  kind: "organization" | "main-agent" | "branch" | "operator" | "review" | "funding";
+  kind: "organization" | "main-agent" | "branch" | "operator" | "review" | "funding" | "compliance";
   label: string;
   summary: string;
   detail: string;
@@ -25,6 +25,7 @@ const destinations = new Set([
   "/branch",
   "/desk",
   "/desk/funding",
+  "/platform/customers",
 ]);
 
 export function workspaceChoices(principal: Principal): WorkspaceChoice[] {
@@ -91,6 +92,17 @@ export function workspaceChoices(principal: Principal): WorkspaceChoice[] {
       summary: "Prepaid deposits, reconciliation, and approvals.",
       detail: principal.platformCompanyName?.trim() || "Name unavailable",
       href: "/desk/funding",
+      membershipId: null,
+    });
+  }
+  if (principal.platformRoles.includes("PLATFORM_COMPLIANCE")) {
+    choices.push({
+      id: "platform-compliance",
+      kind: "compliance",
+      label: "Compliance",
+      summary: "Review customer documents for every company.",
+      detail: principal.platformCompanyName?.trim() || "Name unavailable",
+      href: "/platform/customers",
       membershipId: null,
     });
   }

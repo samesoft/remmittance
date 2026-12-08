@@ -10,7 +10,7 @@ type CustomerReportRouteOptions = {
 
 export function registerCustomerReportRoutes(app: FastifyInstance, options: CustomerReportRouteOptions): void {
   app.get("/platform/customer-report/summary", async (request, reply) => {
-    const caller = await platformAdmin(options, request, reply);
+    const caller = await platformReader(options, request, reply);
     if (!caller) {
       return;
     }
@@ -23,7 +23,7 @@ export function registerCustomerReportRoutes(app: FastifyInstance, options: Cust
   });
 
   app.get("/platform/customer-report", async (request, reply) => {
-    const caller = await platformAdmin(options, request, reply);
+    const caller = await platformReader(options, request, reply);
     if (!caller) {
       return;
     }
@@ -50,7 +50,7 @@ export function registerCustomerReportRoutes(app: FastifyInstance, options: Cust
   });
 
   app.get("/platform/customer-report/:customerId/documents", async (request, reply) => {
-    const caller = await platformAdmin(options, request, reply);
+    const caller = await platformReader(options, request, reply);
     if (!caller) {
       return;
     }
@@ -106,7 +106,39 @@ export function registerCustomerReportRoutes(app: FastifyInstance, options: Cust
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+async function platformReader(
+  options: CustomerReportRouteOptions,
+  request: { headers: { authorization?: string } },
+  reply: { code: (status: number) => { send: (body: unknown) => void } },
+): Promise<Principal | undefined> {
+  const caller = await signedIn(options, request, reply);
+  if (!caller) {
+    return undefined;
+  }
+  if (!caller.platformRoles.includes("PLATFORM_ADMIN") && !caller.platformRoles.includes("PLATFORM_COMPLIANCE")) {
+    reply.code(403).send({ error: "forbidden" });
+    return undefined;
+  }
+  return caller;
+}
+
 async function platformAdmin(
+  options: CustomerReportRouteOptions,
+  request: { headers: { authorization?: string } },
+  reply: { code: (status: number) => { send: (body: unknown) => void } },
+): Promise<Principal | undefined> {
+  const caller = await signedIn(options, request, reply);
+  if (!caller) {
+    return undefined;
+  }
+  if (!caller.platformRoles.includes("PLATFORM_ADMIN")) {
+    reply.code(403).send({ error: "forbidden" });
+    return undefined;
+  }
+  return caller;
+}
+
+async function signedIn(
   options: CustomerReportRouteOptions,
   request: { headers: { authorization?: string } },
   reply: { code: (status: number) => { send: (body: unknown) => void } },
@@ -114,10 +146,6 @@ async function platformAdmin(
   const authenticated = await options.authenticate(request.headers.authorization);
   if (authenticated.status !== "active") {
     reply.code(authenticated.status === "unauthorized" ? 401 : 403).send({ error: authenticated.status });
-    return undefined;
-  }
-  if (!authenticated.principal.platformRoles.includes("PLATFORM_ADMIN")) {
-    reply.code(403).send({ error: "forbidden" });
     return undefined;
   }
   return authenticated.principal;

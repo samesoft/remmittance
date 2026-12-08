@@ -11,7 +11,7 @@ export const createPlatformUserSchema = z
       .toLowerCase()
       .regex(/^[a-z0-9][a-z0-9._-]{1,31}$/),
     password: z.string().min(8).max(72),
-    role: z.enum(["PLATFORM_ADMIN", "PLATFORM_FINANCE"]),
+    role: z.enum(["PLATFORM_ADMIN", "PLATFORM_FINANCE", "PLATFORM_COMPLIANCE"]),
   })
   .strict()
   .refine((input) => input.password.toLowerCase() !== input.username, {

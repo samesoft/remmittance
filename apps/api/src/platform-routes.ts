@@ -409,7 +409,7 @@ function menuRole(query: unknown): string | undefined {
 }
 
 function holdsMenuRole(caller: Principal, role: string): boolean {
-  if (role === "PLATFORM_ADMIN" || role === "PLATFORM_FINANCE") {
+  if (role === "PLATFORM_ADMIN" || role === "PLATFORM_FINANCE" || role === "PLATFORM_COMPLIANCE") {
     return caller.platformRoles.includes(role);
   }
   return caller.memberships.some((membership) => {

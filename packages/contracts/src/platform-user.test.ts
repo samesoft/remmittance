@@ -48,6 +48,15 @@ test("a platform user cannot take a tenant role or a short password", () => {
   );
   assert.equal(
     createPlatformUserSchema.safeParse({
+      name: "Compliance",
+      username: "compliance.desk",
+      password: "a-long-secret",
+      role: "PLATFORM_COMPLIANCE",
+    }).success,
+    true,
+  );
+  assert.equal(
+    createPlatformUserSchema.safeParse({
       name: "Operator",
       username: "desk.operator",
       password: "a-long-secret",

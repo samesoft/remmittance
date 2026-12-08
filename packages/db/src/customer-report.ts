@@ -121,7 +121,7 @@ export function prepareCustomerReport(input: {
 export function createCustomerReport(prisma: PrismaClient): CustomerReportRepository {
   return {
     async summary(actorUserId) {
-      if (!(await isPlatformAdmin(prisma, actorUserId))) {
+      if (!(await canReadCustomerReport(prisma, actorUserId))) {
         return { status: "forbidden" };
       }
       const rows = await prisma.$queryRaw<Array<{ country: string | null; total: string }>>`
@@ -237,7 +237,7 @@ export function createCustomerReport(prisma: PrismaClient): CustomerReportReposi
       if (!uuidPattern.test(customerId)) {
         return { status: "invalid", field: "customerId" };
       }
-      if (!(await isPlatformAdmin(prisma, actorUserId))) {
+      if (!(await canReadCustomerReport(prisma, actorUserId))) {
         return { status: "forbidden" };
       }
       try {
@@ -260,7 +260,7 @@ export function createCustomerReport(prisma: PrismaClient): CustomerReportReposi
     },
 
     async list(actorUserId, input) {
-      if (!(await isPlatformAdmin(prisma, actorUserId))) {
+      if (!(await canReadCustomerReport(prisma, actorUserId))) {
         return { status: "forbidden" };
       }
       const prepared = prepareCustomerReport(input);
@@ -578,9 +578,21 @@ function likePrefix(value: string): string {
 }
 
 async function isPlatformAdmin(prisma: PrismaClient, actorUserId: string): Promise<boolean> {
-  const admin = await prisma.platformGrant.findFirst({
-    where: { appUserId: actorUserId, role: "PLATFORM_ADMIN", appUser: { disabledAt: null } },
+  return hasPlatformRole(prisma, actorUserId, "PLATFORM_ADMIN");
+}
+
+async function canReadCustomerReport(prisma: PrismaClient, actorUserId: string): Promise<boolean> {
+  return hasPlatformRole(prisma, actorUserId, "PLATFORM_ADMIN", "PLATFORM_COMPLIANCE");
+}
+
+async function hasPlatformRole(
+  prisma: PrismaClient,
+  actorUserId: string,
+  ...roles: Array<"PLATFORM_ADMIN" | "PLATFORM_COMPLIANCE">
+): Promise<boolean> {
+  const grant = await prisma.platformGrant.findFirst({
+    where: { appUserId: actorUserId, role: { in: roles }, appUser: { disabledAt: null } },
     select: { id: true },
   });
-  return admin !== null;
+  return grant !== null;
 }

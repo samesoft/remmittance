@@ -28,7 +28,7 @@ A customer may hold several mobile numbers and has at most one active contact nu
 
 ## 7. Customer documents
 
-Customer documents are private. Permission to see a customer profile does not grant permission to open that customer's files.
+Customer documents are private. Permission to see a customer profile does not grant permission to open that customer's files. A document reviewer of that customer's main agent, or a platform compliance user, may open a file after the scan is clean and the file is in the final bucket. A platform administrator may see the record and does not receive the file.
 
 ## 8. Starting scope
 

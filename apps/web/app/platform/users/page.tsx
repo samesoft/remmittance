@@ -14,8 +14,8 @@ type PlatformUser = {
   name: string;
   username: string;
   email: string;
-  role: "PLATFORM_ADMIN" | "PLATFORM_FINANCE";
-  roles?: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE">;
+  role: "PLATFORM_ADMIN" | "PLATFORM_FINANCE" | "PLATFORM_COMPLIANCE";
+  roles?: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE" | "PLATFORM_COMPLIANCE">;
   accessStatus: string;
   self: boolean;
 };
@@ -47,7 +47,17 @@ function roleLabel(role: string): string {
   if (role === "PLATFORM_FINANCE") {
     return "Platform finance";
   }
+  if (role === "PLATFORM_COMPLIANCE") {
+    return "Compliance";
+  }
   return role;
+}
+
+function chosenRole(value: string): PlatformUser["role"] {
+  if (value === "PLATFORM_ADMIN" || value === "PLATFORM_COMPLIANCE") {
+    return value;
+  }
+  return "PLATFORM_FINANCE";
 }
 
 function createError(code: string): string {
@@ -257,11 +267,12 @@ export default function PlatformUsersPage() {
               id="platform-user-role"
               value={form.role}
               onChange={(event) =>
-                setForm({ ...form, role: event.target.value === "PLATFORM_ADMIN" ? "PLATFORM_ADMIN" : "PLATFORM_FINANCE" })
+                setForm({ ...form, role: chosenRole(event.target.value) })
               }
             >
               <option value="PLATFORM_ADMIN">Platform administrator</option>
               <option value="PLATFORM_FINANCE">Platform finance</option>
+              <option value="PLATFORM_COMPLIANCE">Compliance</option>
             </Select>
           </FormField>
           <Button type="submit" pending={pending === "create"} disabled={pending !== ""}>
@@ -351,11 +362,12 @@ export default function PlatformUsersPage() {
                 id="assigned-role"
                 value={assignedRole}
                 onChange={(event) =>
-                  setAssignedRole(event.target.value === "PLATFORM_ADMIN" ? "PLATFORM_ADMIN" : "PLATFORM_FINANCE")
+                  setAssignedRole(chosenRole(event.target.value))
                 }
               >
                 <option value="PLATFORM_ADMIN">Platform administrator</option>
                 <option value="PLATFORM_FINANCE">Platform finance</option>
+                <option value="PLATFORM_COMPLIANCE">Compliance</option>
               </Select>
             </FormField>
           )}

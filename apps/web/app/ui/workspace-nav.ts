@@ -53,6 +53,9 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/desk/compliance", label: "Compliance" },
     { href: "/desk/compliance/report", label: "Case report" },
   ],
+  compliance: [
+    { href: "/platform/customers", label: "Customer report" },
+  ],
   funding: [
     { href: "/desk/funding", label: "Funding" },
     { href: "/platform/journal", label: "Journal" },
@@ -107,6 +110,9 @@ export function menuRoleForWorkspace(choice: WorkspaceChoice, principal: Princip
   }
   if (choice.kind === "funding") {
     return "PLATFORM_FINANCE";
+  }
+  if (choice.kind === "compliance") {
+    return "PLATFORM_COMPLIANCE";
   }
   const membership = principal.memberships.find((item) => item.id === choice.membershipId) ?? principal.memberships[0];
   if (membership?.role === "MAIN_ADMIN" || membership?.role === "MAIN_AGENT_ADMIN") {
@@ -183,6 +189,13 @@ export function workspaceForPath(
     return (
       choices.find((choice) => choice.kind === "organization") ??
       choices.find((choice) => choice.kind === "funding") ??
+      null
+    );
+  }
+  if (pathname === "/platform/customers" || pathname.startsWith("/platform/customers/")) {
+    return (
+      choices.find((choice) => choice.kind === "compliance") ??
+      choices.find((choice) => choice.kind === "organization") ??
       null
     );
   }

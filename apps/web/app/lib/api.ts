@@ -20,7 +20,7 @@ export type ApiResult<T> = ApiSuccess<T> | ApiFailure;
 export type Principal = {
   appUserId: string;
   authUserId: string;
-  platformRoles: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE">;
+  platformRoles: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE" | "PLATFORM_COMPLIANCE">;
   platformCompanyName?: string;
   displayName?: string;
   username?: string;

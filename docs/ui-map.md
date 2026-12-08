@@ -31,12 +31,12 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/login` | StaffPortalLayout | Sign-in, then a required password change when the account still has a temporary password | Wrapped |
 | `/invitations/accept` | StaffPortalLayout | Form | Unchanged |
 | `/platform/company` | WorkspaceLayout | Form | Migrated |
-| `/platform/users` | WorkspaceLayout | List | A platform administrator sees platform users, creates one with a username and password, edits a username and password after the current password matches and the new password is confirmed, and saves one platform role for another person |
+| `/platform/users` | WorkspaceLayout | List | A platform administrator sees platform users, creates one with a username and password, edits a username and password after the current password matches and the new password is confirmed, and saves one platform role for another person. The roles are platform administrator, platform finance, and compliance |
 | `/platform/role-menus` | WorkspaceLayout | Form | A platform administrator selects a role and the menus that role can open |
 | `/platform/main-agents` | WorkspaceLayout | List | Sign-in shows whether the administrator still has a temporary password |
 | `/platform/main-agents/new` | WorkspaceLayout | Form | A platform administrator sets a username and temporary password. No invitation is sent |
 | `/platform/main-agents/[id]` | WorkspaceLayout | Detail | The administrator can be given a new temporary password. Delete is available when the agent has no transfer and no posted funding. Transfers and posted funding that keep the agent are listed on the overview |
-| `/platform/customers` | WorkspaceLayout | List | A platform administrator searches customers, edits the name and country, and sees whether a document file was stored. Opening the record does not include the file. The main agent is not listed |
+| `/platform/customers` | WorkspaceLayout | List | A platform administrator searches customers, edits the name and country, and sees whether a document file was stored. Opening the record does not include the file. A compliance user sees the same list for every company and can open, approve, or reject a file after the scan is clean. The main agent is not listed |
 | `/platform/settings/customer-forms` | WorkspaceLayout | List | Migrated |
 | `/platform/settings/customer-forms/[id]` | WorkspaceLayout | Form | Migrated |
 | `/platform/settings/agent-requirements` | WorkspaceLayout | List | Migrated |

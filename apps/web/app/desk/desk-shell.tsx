@@ -124,7 +124,9 @@ export function DeskShell({ children }: { children: ReactNode }) {
                     ["Reconciliation", "/desk/reconciliation"],
                     ["Financial controls", "/desk/controls"],
                   ]
-                : [];
+                : session.principal?.platformRoles.includes("PLATFORM_COMPLIANCE")
+                  ? [["Customer report", "/platform/customers"]]
+                  : [];
 
   return (
     <div className="desk">

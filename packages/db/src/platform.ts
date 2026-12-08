@@ -4,6 +4,15 @@ import { catalogCity } from "./city-catalog";
 import { errorText } from "./finance";
 import { Prisma, PrismaClient } from "./generated/prisma/client";
 
+export type PlatformRoleName = "PLATFORM_ADMIN" | "PLATFORM_FINANCE" | "PLATFORM_COMPLIANCE";
+
+export function platformRoleName(role: string): PlatformRoleName | "" {
+  if (role === "PLATFORM_ADMIN" || role === "PLATFORM_FINANCE" || role === "PLATFORM_COMPLIANCE") {
+    return role;
+  }
+  return "";
+}
+
 export type PlatformCompanyInput = {
   legalName: string;
   tradingName?: string;
@@ -163,7 +172,7 @@ export type PlatformRepository = {
   listPlatformUsers(actorUserId: string): Promise<PlatformUser[]>;
   provisionPlatformUser(
     actorUserId: string,
-    input: { name: string; username: string; password: string; role: "PLATFORM_ADMIN" | "PLATFORM_FINANCE" },
+    input: { name: string; username: string; password: string; role: PlatformRoleName },
   ): Promise<WriteResult<PlatformUser>>;
   updatePlatformSignIn(
     actorUserId: string,
@@ -175,8 +184,8 @@ export type PlatformRepository = {
   setSinglePlatformRole(
     actorUserId: string,
     appUserId: string,
-    role: "PLATFORM_ADMIN" | "PLATFORM_FINANCE",
-  ): Promise<WriteResult<{ role: "PLATFORM_ADMIN" | "PLATFORM_FINANCE" }>>;
+    role: PlatformRoleName,
+  ): Promise<WriteResult<{ role: PlatformRoleName }>>;
   readPayoutOtp(): Promise<boolean>;
   setPayoutOtp(actorUserId: string, enabled: boolean): Promise<WriteResult<{ enabled: boolean }>>;
 };
@@ -186,8 +195,8 @@ export type PlatformUser = {
   name: string;
   username: string;
   email: string;
-  role: "PLATFORM_ADMIN" | "PLATFORM_FINANCE";
-  roles: Array<"PLATFORM_ADMIN" | "PLATFORM_FINANCE">;
+  role: PlatformRoleName;
+  roles: PlatformRoleName[];
   accessStatus: "ACTIVE" | "DISABLED";
   self: boolean;
 };
@@ -610,7 +619,10 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
       const emails = await signInEmails(prisma, authIds);
       const users: PlatformUser[] = [];
       for (const grant of grants) {
-        const role = grant.role === "PLATFORM_FINANCE" ? "PLATFORM_FINANCE" : "PLATFORM_ADMIN";
+        const role = platformRoleName(grant.role);
+        if (!role) {
+          continue;
+        }
         const existing = users.find((person) => person.appUserId === grant.appUser.id);
         if (existing) {
           if (!existing.roles.includes(role)) {
@@ -648,7 +660,7 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
           )
         `;
         const row = rows[0];
-        const role = row?.platform_role === "PLATFORM_ADMIN" || row?.platform_role === "PLATFORM_FINANCE" ? row.platform_role : "";
+        const role = platformRoleName(row?.platform_role ?? "");
         if (!row || !role) {
           return { status: "invalid" as const };
         }
@@ -738,10 +750,11 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
           SELECT app.set_single_platform_role(${actorUserId}::uuid, ${appUserId}::uuid, ${role}) AS set_single_platform_role
         `;
         const saved = rows[0]?.set_single_platform_role;
-        if (saved !== "PLATFORM_ADMIN" && saved !== "PLATFORM_FINANCE") {
+        const savedRole = platformRoleName(saved ?? "");
+        if (!savedRole) {
           return { status: "invalid" as const };
         }
-        return { status: "ok" as const, value: { role: saved } };
+        return { status: "ok" as const, value: { role: savedRole } };
       } catch (error) {
         const mapped = signInUpdateFailure(error);
         if (

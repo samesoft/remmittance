@@ -3,6 +3,7 @@ import { z } from "zod";
 export const menuRoleSchema = z.enum([
   "PLATFORM_ADMIN",
   "PLATFORM_FINANCE",
+  "PLATFORM_COMPLIANCE",
   "MAIN_AGENT_ADMIN",
   "SUB_AGENT_ADMIN",
   "OPERATOR",
@@ -60,7 +61,7 @@ export const updateRoleMenusSchema = z
 
 export const setPlatformRoleSchema = z
   .object({
-    role: z.enum(["PLATFORM_ADMIN", "PLATFORM_FINANCE"]),
+    role: z.enum(["PLATFORM_ADMIN", "PLATFORM_FINANCE", "PLATFORM_COMPLIANCE"]),
   })
   .strict();
 
