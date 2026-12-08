@@ -31,6 +31,7 @@ import type {
   TransferRepository,
   TransferDayReportRepository,
   TransferJournalRepository,
+  DatabaseTablesRepository,
 } from "@remit/db";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { Writable } from "node:stream";
@@ -67,6 +68,7 @@ import { registerFeeRoutes } from "./fee-routes";
 import { registerTransferRoutes } from "./transfer-routes";
 import { registerTransferDayReportRoutes } from "./transfer-day-report-routes";
 import { registerTransferJournalRoutes } from "./transfer-journal-routes";
+import { registerDatabaseTablesRoutes } from "./database-tables-routes";
 import type { Authenticated } from "./authenticate";
 import type { PayoutProvider } from "./payout-provider";
 import type { DocumentScanner } from "./scanner";
@@ -106,6 +108,7 @@ export type BuildAppOptions = {
   transferPricing?: TransferPricingRepository;
   transferDayReport?: TransferDayReportRepository;
   transferJournal?: TransferJournalRepository;
+  databaseTables?: DatabaseTablesRepository;
   extraction?: DocumentExtractionProvider;
   whatsapp?: WhatsAppSender;
   webOrigin?: string;
@@ -249,6 +252,13 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     registerTransferJournalRoutes(app, {
       authenticate: options.authenticate,
       transferJournal: options.transferJournal,
+    });
+  }
+
+  if (options.authenticate && options.databaseTables) {
+    registerDatabaseTablesRoutes(app, {
+      authenticate: options.authenticate,
+      databaseTables: options.databaseTables,
     });
   }
 

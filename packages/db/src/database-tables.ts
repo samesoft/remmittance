@@ -1,0 +1,213 @@
+import { Prisma, type PrismaClient } from "./generated/prisma/client";
+
+const tableNamePattern = /^[a-z_][a-z0-9_]*$/;
+
+export type DatabaseTableSummary = {
+  name: string;
+  rowCount: number;
+};
+
+export type DatabaseTableRows = {
+  name: string;
+  rowCount: number;
+  columns: string[];
+  rows: Array<Record<string, string | null>>;
+  hiddenColumns: string[];
+  limit: number;
+};
+
+export type DatabaseTableClear = {
+  name: string;
+  rowCount: number;
+};
+
+export type DatabaseTablesResult<T> =
+  | { status: "ok"; value: T }
+  | { status: "forbidden" }
+  | { status: "not_found" }
+  | { status: "not_ready" }
+  | { status: "invalid" }
+  | { status: "in_use" };
+
+export type DatabaseTablesRepository = {
+  list(actorUserId: string): Promise<DatabaseTablesResult<DatabaseTableSummary[]>>;
+  rows(actorUserId: string, tableName: string): Promise<DatabaseTablesResult<DatabaseTableRows>>;
+  truncate(actorUserId: string, tableName: string): Promise<DatabaseTablesResult<DatabaseTableClear>>;
+};
+
+export function isAppTableName(name: string): boolean {
+  return tableNamePattern.test(name);
+}
+
+export function createDatabaseTables(prisma: PrismaClient): DatabaseTablesRepository {
+  return {
+    async list(actorUserId) {
+      try {
+        const rows = await prisma.$queryRaw<Array<{ result: unknown }>>`
+          SELECT app.database_table_catalog(${actorUserId}::uuid) AS result
+        `;
+        return { status: "ok", value: presentCatalog(readJson(rows[0]?.result)) };
+      } catch (error) {
+        const mapped = mapDatabaseTablesError(error);
+        if (mapped) {
+          return mapped;
+        }
+        throw error;
+      }
+    },
+
+    async rows(actorUserId, tableName) {
+      if (!isAppTableName(tableName)) {
+        return { status: "invalid" };
+      }
+      try {
+        const rows = await prisma.$queryRaw<Array<{ result: unknown }>>(Prisma.sql`
+          SELECT app.database_table_rows(${actorUserId}::uuid, ${tableName}, 200) AS result
+        `);
+        const value = presentRows(readJson(rows[0]?.result), tableName);
+        if (!value) {
+          return { status: "invalid" };
+        }
+        return { status: "ok", value };
+      } catch (error) {
+        const mapped = mapDatabaseTablesError(error);
+        if (mapped) {
+          return mapped;
+        }
+        throw error;
+      }
+    },
+
+    async truncate(actorUserId, tableName) {
+      if (!isAppTableName(tableName)) {
+        return { status: "invalid" };
+      }
+      try {
+        const rows = await prisma.$queryRaw<Array<{ result: unknown }>>(Prisma.sql`
+          SELECT app.truncate_database_table(${actorUserId}::uuid, ${tableName}) AS result
+        `);
+        const raw = readJson(rows[0]?.result);
+        const record = recordOf(raw);
+        const name = typeof record?.name === "string" ? record.name : tableName;
+        if (!isAppTableName(name)) {
+          return { status: "invalid" };
+        }
+        return { status: "ok", value: { name, rowCount: 0 } };
+      } catch (error) {
+        const mapped = mapDatabaseTablesError(error);
+        if (mapped) {
+          return mapped;
+        }
+        throw error;
+      }
+    },
+  };
+}
+
+function readJson(value: unknown): unknown {
+  if (typeof value !== "string") {
+    return value;
+  }
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function presentCatalog(value: unknown): DatabaseTableSummary[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const tables: DatabaseTableSummary[] = [];
+  for (const item of value) {
+    const record = recordOf(item);
+    const name = typeof record?.name === "string" ? record.name : "";
+    const rowCount = wholeNumber(record?.rowCount);
+    if (!isAppTableName(name) || rowCount === undefined) {
+      continue;
+    }
+    tables.push({ name, rowCount });
+  }
+  return tables;
+}
+
+function presentRows(value: unknown, tableName: string): DatabaseTableRows | undefined {
+  const record = recordOf(value);
+  if (!record) {
+    return undefined;
+  }
+  const name = typeof record.name === "string" ? record.name : tableName;
+  const rowCount = wholeNumber(record.rowCount);
+  const limit = wholeNumber(record.limit);
+  const columns = stringList(record.columns);
+  const hiddenColumns = stringList(record.hiddenColumns);
+  if (!isAppTableName(name) || rowCount === undefined || limit === undefined || !columns || !hiddenColumns) {
+    return undefined;
+  }
+  if (!Array.isArray(record.rows)) {
+    return undefined;
+  }
+  const rows: Array<Record<string, string | null>> = [];
+  for (const item of record.rows) {
+    const row = recordOf(item);
+    if (!row) {
+      return undefined;
+    }
+    const cells: Record<string, string | null> = {};
+    for (const column of columns) {
+      const cell = row[column];
+      if (cell === null || cell === undefined) {
+        cells[column] = null;
+      } else if (typeof cell === "string") {
+        cells[column] = cell;
+      } else {
+        return undefined;
+      }
+    }
+    rows.push(cells);
+  }
+  return { name, rowCount, columns, rows, hiddenColumns, limit };
+}
+
+function stringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string" && isAppTableName(item))) {
+    return undefined;
+  }
+  return value;
+}
+
+function wholeNumber(value: unknown): number | undefined {
+  const numeric = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+  if (!Number.isSafeInteger(numeric) || numeric < 0) {
+    return undefined;
+  }
+  return numeric;
+}
+
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  return value as Record<string, unknown>;
+}
+
+function mapDatabaseTablesError(error: unknown): DatabaseTablesResult<never> | undefined {
+  const text = error instanceof Error ? error.message : "";
+  if (/42883|42P01/.test(text) || (/database_table_(catalog|rows)|truncate_database_table/.test(text) && /does not exist/.test(text))) {
+    return { status: "not_ready" };
+  }
+  if (/42501|\bforbidden\b/.test(text)) {
+    return { status: "forbidden" };
+  }
+  if (/23503|\bin_use\b/.test(text)) {
+    return { status: "in_use" };
+  }
+  if (/P0002|\bnot_found\b/.test(text)) {
+    return { status: "not_found" };
+  }
+  if (/22023|\binvalid\b/.test(text)) {
+    return { status: "invalid" };
+  }
+  return undefined;
+}

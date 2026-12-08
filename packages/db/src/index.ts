@@ -165,5 +165,13 @@ export type {
   PlatformUser,
   RegistrationReceipt,
 } from "./platform";
+export { createDatabaseTables, isAppTableName } from "./database-tables";
+export type {
+  DatabaseTableClear,
+  DatabaseTableRows,
+  DatabaseTableSummary,
+  DatabaseTablesRepository,
+  DatabaseTablesResult,
+} from "./database-tables";
 export { createDatabase } from "./client";
 export type { CreateDatabaseOptions, Database } from "./client";

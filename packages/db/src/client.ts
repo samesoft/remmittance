@@ -28,6 +28,7 @@ import { createPlatform, type PlatformRepository } from "./platform";
 import { createTransfers, type TransferRepository } from "./transfers";
 import { createTransferDayReport, type TransferDayReportRepository } from "./transfer-day-report";
 import { createTransferJournal, type TransferJournalRepository } from "./transfer-journal";
+import { createDatabaseTables, type DatabaseTablesRepository } from "./database-tables";
 import { PrismaClient } from "./generated/prisma/client";
 import { checkDatabase, type DatabaseProbe } from "./check-database";
 
@@ -67,6 +68,7 @@ export type Database = {
   transferPricing: TransferPricingRepository;
   transferDayReport: TransferDayReportRepository;
   transferJournal: TransferJournalRepository;
+  databaseTables: DatabaseTablesRepository;
 };
 
 export type CreateDatabaseOptions = {
@@ -197,6 +199,7 @@ export function createDatabase(
     transferPricing: createTransferPricing(prisma),
     transferDayReport: createTransferDayReport(prisma),
     transferJournal: createTransferJournal(prisma),
+    databaseTables: createDatabaseTables(prisma),
     check(): Promise<boolean> {
       return checkDatabase(prisma as unknown as DatabaseProbe);
     },
