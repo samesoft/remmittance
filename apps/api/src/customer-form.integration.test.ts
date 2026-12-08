@@ -359,10 +359,10 @@ test("customer form setup pins a version and enforces required fields", { skip }
 
     await admin.query(
       `INSERT INTO app.customer_documents (
-         id, main_agent_id, customer_id, document_type, issuing_country, object_key,
+         id, main_agent_id, customer_id, document_type, issuing_country, expiry_date, object_key,
          file_name, content_type, byte_size, scan_status, review_status, actor_user_id
        ) VALUES (
-         $1, $2, $3, 'PASSPORT', 'KE', 'abc123abc123abc123abc123abc123ab',
+         $1, $2, $3, 'PASSPORT', 'KE', DATE '2030-12-31', 'abc123abc123abc123abc123abc123ab',
          'passport.pdf', 'application/pdf', 120, 'PENDING', 'UNREVIEWED', $4
        )`,
       [documentId, tenant, customer.customerId, operatorUser],

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dayLabel, dayReportTotals, partyLabel, type DayReportRow } from "./transfer-day-report";
+import { dayLabel, dayReportTotals, isUnpaidSend, partyLabel, type DayReportRow } from "./transfer-day-report";
 
 function row(currencyCode: string, principal: string, fee: string, total: string): DayReportRow {
   return {
@@ -20,6 +20,15 @@ function row(currencyCode: string, principal: string, fee: string, total: string
     status: "PAYOUT_PENDING",
   };
 }
+
+test("unpaid today keeps a waiting send and a compliance hold", () => {
+  assert.equal(isUnpaidSend("PAYOUT_PENDING"), true);
+  assert.equal(isUnpaidSend("PENDING_COMPLIANCE"), true);
+  assert.equal(isUnpaidSend("PAID"), false);
+  assert.equal(isUnpaidSend("FUNDED"), false);
+  assert.equal(isUnpaidSend("FAILED"), false);
+  assert.equal(isUnpaidSend("CANCELLED"), false);
+});
 
 test("a blank frozen name stays unnamed", () => {
   assert.equal(partyLabel("  "), "Name unavailable");

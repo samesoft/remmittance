@@ -221,6 +221,7 @@ export function DashboardScreen() {
                 <>
                   <ButtonLink href="/desk/transfers/new" onClick={startFreshTransfer}>New transfer</ButtonLink>
                   <ButtonLink href="/desk/transfers/report" variant="secondary">Today's transfers</ButtonLink>
+                  <ButtonLink href="/desk/transfers/unpaid" variant="secondary">Unpaid today</ButtonLink>
                   {draftHref ? (
                     <ButtonLink href={draftHref} variant="secondary">
                       Continue draft

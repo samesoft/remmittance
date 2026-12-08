@@ -167,11 +167,11 @@ test("reconciliation, monitoring, and maker-checker", { skip }, async () => {
 
     await admin.query(
       `INSERT INTO app.customer_documents (
-         id, main_agent_id, customer_id, document_type, issuing_country, object_key,
+         id, main_agent_id, customer_id, document_type, issuing_country, expiry_date, object_key,
          storage_bucket, file_name, content_type, byte_size, bytes_received, scan_status,
          review_status, actor_user_id
        ) VALUES (
-         $1, $2, $3, 'PASSPORT', 'US', 'a8111111111141118111111111111801',
+         $1, $2, $3, 'PASSPORT', 'US', DATE '2030-12-31', 'a8111111111141118111111111111801',
          'quarantine', 'document.png', 'image/png', 8, true, 'REJECTED', 'UNREVIEWED', $4
        )`,
       [documentId, tenant, customer, makerUser],

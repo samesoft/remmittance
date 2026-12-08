@@ -756,6 +756,12 @@ html[data-remit-session="signed-out"] .workspace {
 }
 
 .workspace-side {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  position: sticky;
+  top: 0;
+  overflow: hidden;
   background: var(--color-ink);
   color: var(--color-canvas);
   padding: var(--space-3) var(--space-2);
@@ -769,11 +775,22 @@ html[data-remit-session="signed-out"] .workspace {
 
 nav.workspace-nav {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
   gap: var(--space-1);
+  min-height: 0;
   margin: var(--space-3) 0 0;
+  overflow: auto;
+}
+
+.workspace-release {
+  flex-shrink: 0;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-canvas);
+  font-size: 0.85rem;
 }
 
 nav.workspace-nav a {

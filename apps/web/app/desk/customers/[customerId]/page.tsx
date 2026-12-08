@@ -62,6 +62,7 @@ export default function CustomerPage() {
   const [query, setQuery] = useState("");
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [phone, setPhone] = useState("");
+  const [documentType, setDocumentType] = useState("PASSPORT");
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const saveLock = useSaveLock();
@@ -168,6 +169,12 @@ export default function CustomerPage() {
       return;
     }
     const contentType = file.type === "image/jpg" ? "image/jpeg" : file.type;
+    const chosenType = String(form.get("documentType"));
+    const expiryDate = String(form.get("expiryDate") || "").trim();
+    if (chosenType === "PASSPORT" && !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
+      setError("Enter the passport expiry date.");
+      return;
+    }
     await saveLock.run(async () => {
     const opened = await apiRequest<{ documentId: string; uploadToken: string }>(
       `/customers/${customerId}/documents`,
@@ -175,8 +182,9 @@ export default function CustomerPage() {
       {
         method: "POST",
         body: JSON.stringify({
-          documentType: String(form.get("documentType")),
+          documentType: chosenType,
           issuingCountry: String(form.get("issuingCountry")),
+          expiryDate: expiryDate || undefined,
           fileName: file.name,
           contentType,
           byteSize: file.size,
@@ -193,6 +201,7 @@ export default function CustomerPage() {
       headers: { "content-type": contentType, "upload-token": opened.data.uploadToken },
       body: await file.arrayBuffer(),
     });
+    setDocumentType("PASSPORT");
     formElement.reset();
     if (!uploaded.ok) {
       setError(uploaded.error);
@@ -359,10 +368,10 @@ export default function CustomerPage() {
 
       <form onSubmit={upload}>
         <h2>Document</h2>
-        <p className="hint">A profile does not open the file. Upload keeps the number off this page after you send it.</p>
+        <p className="hint">A profile does not open the file. Upload keeps the number off this page after you send it. A passport needs an expiry date. Other documents can leave that date blank.</p>
         <label>
           Type
-          <select name="documentType" defaultValue="PASSPORT">
+          <select name="documentType" value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
             <option value="PASSPORT">Passport</option>
             <option value="NATIONAL_ID">National ID</option>
             <option value="RESIDENCE_PERMIT">Residence permit</option>
@@ -376,6 +385,10 @@ export default function CustomerPage() {
         <label>
           Document number
           <input name="documentNumber" autoComplete="off" />
+        </label>
+        <label>
+          Expiry date
+          <input name="expiryDate" type="date" required={documentType === "PASSPORT"} />
         </label>
         <label>
           File

@@ -11,6 +11,10 @@ export const documentUploadSchema = z.object({
   contentType: z.enum(["application/pdf", "image/jpeg", "image/png"]),
   byteSize: z.number().int().positive().max(10_485_760),
   documentNumber: z.string().trim().regex(/^[A-Za-z0-9]{4,32}$/).optional(),
+}).superRefine((value, context) => {
+  if (value.documentType === "PASSPORT" && value.expiryDate === undefined) {
+    context.addIssue({ code: "custom", path: ["expiryDate"], message: "passport_expiry_required" });
+  }
 });
 
 export const documentReviewSchema = z.object({

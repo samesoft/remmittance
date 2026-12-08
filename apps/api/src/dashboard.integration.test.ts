@@ -398,10 +398,10 @@ describe("dashboard reports", { skip, concurrency: 1 }, () => {
       );
       await admin.query(
         `INSERT INTO app.customer_documents (
-           main_agent_id, customer_id, document_type, issuing_country, document_number,
+           main_agent_id, customer_id, document_type, issuing_country, expiry_date, document_number,
            object_key, file_name, content_type, byte_size, bytes_received, scan_status, review_status, actor_user_id
          ) VALUES (
-           $1, $2, 'PASSPORT', 'US', 'ZZDOC88421', 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+           $1, $2, 'PASSPORT', 'US', DATE '2030-12-31', 'ZZDOC88421', 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
            'passport.pdf', 'application/pdf', 10, true, 'CLEAN', 'APPROVED', $3
          )`,
         [metricTenant, senderCustomer, senderUser],

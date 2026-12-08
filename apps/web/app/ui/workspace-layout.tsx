@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { apiRequest } from "../lib/api";
+import { releaseMark } from "../lib/release";
 import { startFreshTransfer } from "../lib/counter-transfer";
 import { useSession } from "../lib/session";
 import { workspaceChoices, type WorkspaceChoice } from "../lib/staff-session";
@@ -175,6 +176,7 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
             </Link>
           ))}
         </nav>
+        <p className="workspace-release">{releaseMark}</p>
       </aside>
       <div className="workspace-content">
         <header className="workspace-top">

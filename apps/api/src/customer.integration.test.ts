@@ -107,10 +107,10 @@ test("operator customer history stays personal", { skip }, async () => {
     );
     await admin.query(
       `INSERT INTO app.customer_documents (
-         id, main_agent_id, customer_id, document_type, issuing_country, object_key,
+         id, main_agent_id, customer_id, document_type, issuing_country, expiry_date, object_key,
          file_name, content_type, byte_size, scan_status, review_status, actor_user_id
        ) VALUES (
-         'f4111111-1111-4111-8111-111111111801', $1, $2, 'PASSPORT', 'US', 'f4111111111141118111111111111801',
+         'f4111111-1111-4111-8111-111111111801', $1, $2, 'PASSPORT', 'US', DATE '2030-12-31', 'f4111111111141118111111111111801',
          'passport.pdf', 'application/pdf', 1200, 'PENDING', 'UNREVIEWED', $3
        )`,
       [tenant, maria, aminaUser],

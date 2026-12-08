@@ -100,6 +100,12 @@ export function dayLabel(start: Date | string, timezone: string): string {
 }
 
 const releasedFunds = new Set(["CANCELLED", "FAILED"]);
+const unpaidSends = new Set(["PAYOUT_PENDING", "PENDING_COMPLIANCE"]);
+
+/** A send the receiver has not been paid, still inside today's operator list. */
+export function isUnpaidSend(status: string): boolean {
+  return unpaidSends.has(status);
+}
 
 /** A cancelled or failed transfer released its hold, so it does not count in the day's funds. */
 export function holdsDayFunds(status: string): boolean {

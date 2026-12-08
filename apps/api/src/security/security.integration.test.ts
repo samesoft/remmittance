@@ -394,6 +394,7 @@ test("reassigning a mobile number does not move identity, documents, or history"
       payload: {
         documentType: "PASSPORT",
         issuingCountry: "US",
+        expiryDate: "2030-12-31",
         fileName: "document.png",
         contentType: "image/png",
         byteSize: png.length,
@@ -500,6 +501,7 @@ test("document bytes stay private, quarantined files stay unreadable, and denial
       payload: {
         documentType: "PASSPORT",
         issuingCountry: "US",
+        expiryDate: "2030-12-31",
         fileName: "document.png",
         contentType: "image/png",
         byteSize: png.length,
@@ -566,6 +568,7 @@ test("document bytes stay private, quarantined files stay unreadable, and denial
       payload: {
         documentType: "PASSPORT",
         issuingCountry: "US",
+        expiryDate: "2030-12-31",
         fileName: "document.png",
         contentType: "image/png",
         byteSize: png.length,

@@ -105,7 +105,7 @@ export type {
   SubmittedCustomer,
 } from "./customer-forms";
 export { createDashboard, decodeDashboardCursor, encodeDashboardCursor } from "./dashboard";
-export { createTransferDayReport, dayLabel, dayReportTotals, partyLabel } from "./transfer-day-report";
+export { createTransferDayReport, dayLabel, dayReportTotals, isUnpaidSend, partyLabel } from "./transfer-day-report";
 export type {
   DayReportRow,
   DayReportTotals,

@@ -109,6 +109,7 @@ test("the same browser does not keep the previous operator or a cached private r
       data: {
         documentType: "PASSPORT",
         issuingCountry: "US",
+        expiryDate: "2030-12-31",
         fileName: "document.png",
         contentType: "image/png",
         byteSize: png.length,

@@ -99,6 +99,9 @@ async function call<T>(run: () => Promise<T | undefined>): Promise<FinanceResult
     if (text.includes("receiver_document_required")) {
       return { status: "conflict", reason: "receiver_document_required" };
     }
+    if (text.includes("payout_already_recorded")) {
+      return { status: "conflict", reason: "payout_already_recorded" };
+    }
     if (text.includes("issuer_not_approved")) {
       return { status: "conflict", reason: "issuer_not_approved" };
     }

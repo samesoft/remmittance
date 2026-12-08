@@ -55,6 +55,7 @@ The public intake session does not include an approved agent name. `CustomerCapt
 | `/branch/legal-profile` | WorkspaceLayout | Form | Migrated |
 | `/desk` | WorkspaceLayout | Dashboard for an operator. A document reviewer keeps the handled-transfer list | Migrated |
 | `/desk/transfers/new` | WorkspaceLayout | Transaction | Send money. One sender search, then receivers this operator sent for that sender, then destination, amount, and a server fee quote. Review stays closed when that quote is missing or expired |
+| `/desk/transfers/unpaid` | WorkspaceLayout | List | Transfers this operator sent today that are still unpaid. Paid, failed, and cancelled transfers are not listed |
 | `/desk/transfers/[transferId]` | WorkspaceLayout | Detail. Print stays on this page | Old desk shell |
 | `/desk/intake` | WorkspaceLayout | List | Old desk shell |
 | `/desk/intake/[intakeId]` | WorkspaceLayout | Form | Old desk shell |

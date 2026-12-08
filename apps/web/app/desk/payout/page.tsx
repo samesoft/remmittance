@@ -56,6 +56,9 @@ function payoutError(code: string): string {
   if (code === "issuer_setup_required") {
     return "Recording the payout stays blocked until Local issuer & printing publishes a default for all agents, or one for this outlet.";
   }
+  if (code === "payout_already_recorded") {
+    return "This payout is already recorded.";
+  }
   return code;
 }
 
@@ -64,6 +67,7 @@ export default function PayoutPage() {
   const countries = useCountryCatalog(token);
   const [transferId, setTransferId] = useState("");
   const [issuingCountry, setIssuingCountry] = useState("");
+  const [documentType, setDocumentType] = useState("NATIONAL_ID");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -102,14 +106,21 @@ export default function PayoutPage() {
       return false;
     }
     const number = String(form.get("documentNumber") || "").trim();
+    const documentType = String(form.get("documentType"));
+    const expiryDate = String(form.get("expiryDate") || "").trim();
+    if (documentType === "PASSPORT" && !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
+      setError("Enter the passport expiry date.");
+      return false;
+    }
     const opened = await apiRequest<{ documentId: string; uploadToken: string }>(
       `/transfers/${encodeURIComponent(key)}/payout-document`,
       token,
       {
         method: "POST",
         body: JSON.stringify({
-          documentType: String(form.get("documentType")),
+          documentType,
           issuingCountry: issuingCountryCode,
+          expiryDate: expiryDate || undefined,
           fileName: file.name,
           contentType,
           byteSize: bytes.byteLength,
@@ -170,11 +181,13 @@ export default function PayoutPage() {
     }
     setNotice(
       hasFile || refreshed.receiverDocumentRecorded
-        ? "Payout recorded. The receiver's document is on file, and this transfer now belongs in your history for the receiver."
-        : "Payout recorded without a receiver file. This transfer now belongs in your history for the receiver.",
+        ? "Payout recorded and the journal is posted. The receiver's document is on file, and this transfer now belongs in your history for the receiver."
+        : "Payout recorded and the journal is posted. This transfer now belongs in your history for the receiver.",
     );
     setError("");
+    setPreview(null);
     setIssuingCountry("");
+    setDocumentType("NATIONAL_ID");
     formElement.reset();
     }, "record");
   }
@@ -212,13 +225,13 @@ export default function PayoutPage() {
           <h2>Receiver document</h2>
           <p className="hint">
             {preview.receiverDocumentRecorded
-              ? "A document is already on file. Attach a file only when the one they present is a new one. This screen does not open the file."
-              : "The file is optional. Leave it empty to record the payout without it. Attach a JPEG, PNG, or PDF when they present one. The sending desk cannot open it, and this screen does not open the file."}
+              ? "A document is already on file. Attach a file only when the one they present is a new one. A passport needs an expiry date. Other documents can leave that date blank. This screen does not open the file."
+              : "The file is optional. Leave it empty to record the payout without it. Attach a JPEG, PNG, or PDF when they present one. A passport needs an expiry date. Other documents can leave that date blank. The sending desk cannot open the file, and this screen does not open it."}
           </p>
           <div className="payout-fields">
             <label>
               Type
-              <select name="documentType" defaultValue="NATIONAL_ID">
+              <select name="documentType" value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
                 <option value="PASSPORT">Passport</option>
                 <option value="NATIONAL_ID">National ID</option>
                 <option value="RESIDENCE_PERMIT">Residence permit</option>
@@ -244,6 +257,10 @@ export default function PayoutPage() {
             <label>
               Document number
               <input name="documentNumber" autoComplete="off" />
+            </label>
+            <label>
+              Expiry date
+              <input name="expiryDate" type="date" />
             </label>
             <label>
               File

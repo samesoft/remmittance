@@ -153,6 +153,7 @@ test("customer files stay private until a clean reviewed read", { skip }, async 
     const opened = await openUpload(cleanApp, {
       documentType: "PASSPORT",
       issuingCountry: "US",
+      expiryDate: "2030-12-31",
       fileName: "passport.png",
       contentType: "image/png",
       byteSize: png.length,
@@ -276,6 +277,7 @@ test("customer files stay private until a clean reviewed read", { skip }, async 
       {
         documentType: "PASSPORT",
         issuingCountry: "US",
+        expiryDate: "2030-12-31",
         fileName: "passport-2.png",
         contentType: "image/png",
         byteSize: png.length,
