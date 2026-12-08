@@ -149,10 +149,6 @@ export default function PayoutPage() {
     const key = transferId.trim();
     const file = form.get("file");
     const hasFile = file instanceof File && file.size > 0;
-    if (preview?.receiverDocumentRecorded !== true && !hasFile) {
-      setError("Record the receiver's document before recording the payout.");
-      return;
-    }
     const issuingCountryCode = countryCodeFromEntry(issuingCountry, countries);
     if (hasFile && !issuingCountryCode) {
       setError("Choose the issuing country, or type its full name.");
@@ -172,7 +168,11 @@ export default function PayoutPage() {
       setError(payoutError(result.error));
       return;
     }
-    setNotice("Payout recorded. The receiver's document is on file, and this transfer now belongs in your history for the receiver.");
+    setNotice(
+      hasFile || refreshed.receiverDocumentRecorded
+        ? "Payout recorded. The receiver's document is on file, and this transfer now belongs in your history for the receiver."
+        : "Payout recorded without a receiver file. This transfer now belongs in your history for the receiver.",
+    );
     setError("");
     setIssuingCountry("");
     formElement.reset();
@@ -213,7 +213,7 @@ export default function PayoutPage() {
           <p className="hint">
             {preview.receiverDocumentRecorded
               ? "A document is already on file. Attach a file only when the one they present is a new one. This screen does not open the file."
-              : "Record the document they present. The sending desk cannot open it, and this screen does not open the file."}
+              : "The file is optional. Leave it empty to record the payout without it. Attach a JPEG, PNG, or PDF when they present one. The sending desk cannot open it, and this screen does not open the file."}
           </p>
           <div className="payout-fields">
             <label>
@@ -234,7 +234,6 @@ export default function PayoutPage() {
                 onChange={(event) => setIssuingCountry(event.target.value)}
                 placeholder="Kenya"
                 autoComplete="off"
-                required={preview.receiverDocumentRecorded !== true}
               />
               <datalist id="payout-issuing-countries">
                 {countries.map((country) => (
@@ -252,7 +251,6 @@ export default function PayoutPage() {
                 name="file"
                 type="file"
                 accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
-                required={preview.receiverDocumentRecorded !== true}
               />
             </label>
           </div>

@@ -524,18 +524,6 @@ test("local issuer snapshots stay on the receipt that was issued", { skip }, asy
       registrationCodes: [],
       notice: null,
     })).id);
-    await admin.query(
-      `INSERT INTO app.customer_documents (
-         main_agent_id, customer_id, document_type, issuing_country, object_key,
-         file_name, content_type, byte_size, scan_status, review_status, bytes_received, actor_user_id
-       )
-       SELECT r.main_agent_id, r.receiver_customer_id, 'NATIONAL_ID', 'KE',
-         'c8111111111141118111111111111701', 'id.png', 'image/png', 12,
-         'PENDING', 'UNREVIEWED', true, $2::uuid
-       FROM app.remittances r
-       WHERE r.id = $1::uuid`,
-      [payoutTransfer, operatorPayoutUser],
-    );
     const performed = await app.inject({
       method: "POST",
       url: `/transfers/${payoutTransfer}/payout`,

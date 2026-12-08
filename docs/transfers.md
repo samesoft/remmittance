@@ -57,7 +57,7 @@ Customer history is still the participation rule in `docs/database.md`. These ac
 
 `SEND` participation is inserted only when the sending operator commits. `PAYOUT` participation is inserted only when a payout operator performs the receiving workflow. A callback does not invent that participation. The reserving operator remains the actor for capture, release, and the funding engine's payout record.
 
-The sending operator cannot open the receiver's document. The payout operator records that customer document for the transfer they can pay. That upload does not insert participation. Recording the payout requires a received document for the receiver. The payout operator does not receive the file bytes. A later change to the document is a new row, and the previous row stays.
+The sending operator cannot open the receiver's document. The payout operator may record that customer document for the transfer they can pay. That upload does not insert participation. Recording the payout does not require the file. The payout operator does not receive the file bytes. A later change to the document is a new row, and the previous row stays.
 
 ## Receipts and the outbox
 
