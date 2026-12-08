@@ -5,12 +5,19 @@ const tableNamePattern = /^[a-z_][a-z0-9_]*$/;
 export type DatabaseTableSummary = {
   name: string;
   rowCount: number;
+  lastEntry: string | null;
+};
+
+export type DatabaseColumn = {
+  name: string;
+  dataType: string;
+  primaryKey: boolean;
 };
 
 export type DatabaseTableRows = {
   name: string;
   rowCount: number;
-  columns: string[];
+  columns: DatabaseColumn[];
   rows: Array<Record<string, string | null>>;
   hiddenColumns: string[];
   limit: number;
@@ -19,6 +26,7 @@ export type DatabaseTableRows = {
 export type DatabaseTableClear = {
   name: string;
   rowCount: number;
+  cascade: boolean;
 };
 
 export type DatabaseTablesResult<T> =
@@ -31,9 +39,17 @@ export type DatabaseTablesResult<T> =
 
 export type DatabaseTablesRepository = {
   list(actorUserId: string): Promise<DatabaseTablesResult<DatabaseTableSummary[]>>;
-  rows(actorUserId: string, tableName: string): Promise<DatabaseTablesResult<DatabaseTableRows>>;
-  truncate(actorUserId: string, tableName: string): Promise<DatabaseTablesResult<DatabaseTableClear>>;
+  rows(actorUserId: string, tableName: string, limit: number): Promise<DatabaseTablesResult<DatabaseTableRows>>;
+  truncate(actorUserId: string, tableName: string, cascade: boolean): Promise<DatabaseTablesResult<DatabaseTableClear>>;
 };
+
+export function tablePreviewLimit(value: unknown): number {
+  const numeric = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : 20;
+  if (!Number.isInteger(numeric)) {
+    return 20;
+  }
+  return Math.min(200, Math.max(1, numeric));
+}
 
 export function isAppTableName(name: string): boolean {
   return tableNamePattern.test(name);
@@ -56,13 +72,14 @@ export function createDatabaseTables(prisma: PrismaClient): DatabaseTablesReposi
       }
     },
 
-    async rows(actorUserId, tableName) {
+    async rows(actorUserId, tableName, limit) {
       if (!isAppTableName(tableName)) {
         return { status: "invalid" };
       }
+      const safeLimit = tablePreviewLimit(limit);
       try {
         const rows = await prisma.$queryRaw<Array<{ result: unknown }>>(Prisma.sql`
-          SELECT app.database_table_rows(${actorUserId}::uuid, ${tableName}, 200) AS result
+          SELECT app.database_table_rows(${actorUserId}::uuid, ${tableName}, ${safeLimit}) AS result
         `);
         const value = presentRows(readJson(rows[0]?.result), tableName);
         if (!value) {
@@ -78,13 +95,13 @@ export function createDatabaseTables(prisma: PrismaClient): DatabaseTablesReposi
       }
     },
 
-    async truncate(actorUserId, tableName) {
+    async truncate(actorUserId, tableName, cascade) {
       if (!isAppTableName(tableName)) {
         return { status: "invalid" };
       }
       try {
         const rows = await prisma.$queryRaw<Array<{ result: unknown }>>(Prisma.sql`
-          SELECT app.truncate_database_table(${actorUserId}::uuid, ${tableName}) AS result
+          SELECT app.truncate_database_table(${actorUserId}::uuid, ${tableName}, ${cascade}) AS result
         `);
         const raw = readJson(rows[0]?.result);
         const record = recordOf(raw);
@@ -92,7 +109,7 @@ export function createDatabaseTables(prisma: PrismaClient): DatabaseTablesReposi
         if (!isAppTableName(name)) {
           return { status: "invalid" };
         }
-        return { status: "ok", value: { name, rowCount: 0 } };
+        return { status: "ok", value: { name, rowCount: 0, cascade: record?.cascade === true } };
       } catch (error) {
         const mapped = mapDatabaseTablesError(error);
         if (mapped) {
@@ -124,10 +141,15 @@ function presentCatalog(value: unknown): DatabaseTableSummary[] {
     const record = recordOf(item);
     const name = typeof record?.name === "string" ? record.name : "";
     const rowCount = wholeNumber(record?.rowCount);
-    if (!isAppTableName(name) || rowCount === undefined) {
+    const lastEntry = record?.lastEntry === null || record?.lastEntry === undefined
+      ? null
+      : typeof record.lastEntry === "string" && record.lastEntry.length > 0 && record.lastEntry.length < 40
+        ? record.lastEntry
+        : undefined;
+    if (!isAppTableName(name) || rowCount === undefined || lastEntry === undefined) {
       continue;
     }
-    tables.push({ name, rowCount });
+    tables.push({ name, rowCount, lastEntry });
   }
   return tables;
 }
@@ -140,7 +162,7 @@ function presentRows(value: unknown, tableName: string): DatabaseTableRows | und
   const name = typeof record.name === "string" ? record.name : tableName;
   const rowCount = wholeNumber(record.rowCount);
   const limit = wholeNumber(record.limit);
-  const columns = stringList(record.columns);
+  const columns = presentColumns(record.columns);
   const hiddenColumns = stringList(record.hiddenColumns);
   if (!isAppTableName(name) || rowCount === undefined || limit === undefined || !columns || !hiddenColumns) {
     return undefined;
@@ -156,11 +178,11 @@ function presentRows(value: unknown, tableName: string): DatabaseTableRows | und
     }
     const cells: Record<string, string | null> = {};
     for (const column of columns) {
-      const cell = row[column];
+      const cell = row[column.name];
       if (cell === null || cell === undefined) {
-        cells[column] = null;
+        cells[column.name] = null;
       } else if (typeof cell === "string") {
-        cells[column] = cell;
+        cells[column.name] = cell;
       } else {
         return undefined;
       }
@@ -168,6 +190,23 @@ function presentRows(value: unknown, tableName: string): DatabaseTableRows | und
     rows.push(cells);
   }
   return { name, rowCount, columns, rows, hiddenColumns, limit };
+}
+
+function presentColumns(value: unknown): DatabaseColumn[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const columns: DatabaseColumn[] = [];
+  for (const item of value) {
+    const record = recordOf(item);
+    const name = typeof record?.name === "string" ? record.name : "";
+    const dataType = typeof record?.dataType === "string" ? record.dataType : "";
+    if (!isAppTableName(name) || !/^[a-z][a-z0-9_]*$/.test(dataType) || typeof record?.primaryKey !== "boolean") {
+      return undefined;
+    }
+    columns.push({ name, dataType, primaryKey: record.primaryKey });
+  }
+  return columns;
 }
 
 function stringList(value: unknown): string[] | undefined {

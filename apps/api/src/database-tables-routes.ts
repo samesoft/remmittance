@@ -1,4 +1,4 @@
-import { isAppTableName, type DatabaseTablesRepository, type Principal } from "@remit/db";
+import { isAppTableName, tablePreviewLimit, type DatabaseTablesRepository, type Principal } from "@remit/db";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
 
@@ -32,7 +32,8 @@ export function registerDatabaseTablesRoutes(app: FastifyInstance, options: Data
       reply.code(400).send({ error: "invalid_request" });
       return;
     }
-    const result = await options.databaseTables.rows(caller.appUserId, name);
+    const limit = tablePreviewLimit((request.query as { limit?: unknown }).limit);
+    const result = await options.databaseTables.rows(caller.appUserId, name, limit);
     if (result.status === "ok") {
       reply.header("Cache-Control", "no-store");
       reply.code(200).send(result.value);
@@ -52,7 +53,7 @@ export function registerDatabaseTablesRoutes(app: FastifyInstance, options: Data
       reply.code(400).send({ error: "invalid_request", message: "Type the table name to remove its rows." });
       return;
     }
-    const result = await options.databaseTables.truncate(caller.appUserId, name);
+    const result = await options.databaseTables.truncate(caller.appUserId, name, cascadeRequested(request.body));
     if (result.status === "ok") {
       reply.header("Cache-Control", "no-store");
       reply.code(200).send(result.value);
@@ -67,6 +68,10 @@ function tableName(params: unknown): string | undefined {
     ? params.name
     : "";
   return isAppTableName(name) ? name : undefined;
+}
+
+function cascadeRequested(body: unknown): boolean {
+  return typeof body === "object" && body !== null && "cascade" in body && body.cascade === true;
 }
 
 function confirmTableName(body: unknown): string {

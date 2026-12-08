@@ -1,60 +1,86 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
-import { Button, DataTable, EmptyState, FilterBar, FormTabs, InlineAlert, PageHeader } from "../../ui/components";
-import { ListPage } from "../../ui/patterns";
 import { entryPreview } from "../../ui/preview-principals";
 import { LoadingState } from "../../ui/states";
 
 type DatabaseTable = {
   name: string;
   rowCount: number;
+  lastEntry: string | null;
+};
+
+type DatabaseColumn = {
+  name: string;
+  dataType: string;
+  primaryKey: boolean;
 };
 
 type TableRows = {
   name: string;
   rowCount: number;
-  columns: string[];
+  columns: DatabaseColumn[];
   rows: Array<Record<string, string | null>>;
   hiddenColumns: string[];
   limit: number;
 };
 
-type TabId = "filled" | "empty";
+type SortKey = "name" | "rows";
+
+const schemaName = "app";
 
 const previewTables: DatabaseTable[] = [
-  { name: "country_catalog", rowCount: 2 },
-  { name: "city_catalog", rowCount: 0 },
+  { name: "country_catalog", rowCount: 6, lastEntry: "2026-03-04T02:49:09Z" },
+  { name: "city_catalog", rowCount: 49, lastEntry: "2026-11-23T04:33:57Z" },
+  { name: "currencies", rowCount: 4, lastEntry: null },
 ];
 
 const previewRows: TableRows = {
   name: "country_catalog",
-  rowCount: 2,
-  columns: ["code", "name"],
+  rowCount: 6,
+  columns: [
+    { name: "code", dataType: "char", primaryKey: true },
+    { name: "name", dataType: "varchar", primaryKey: false },
+    { name: "created_at", dataType: "timestamp", primaryKey: false },
+  ],
   rows: [
-    { code: "KE", name: "Kenya" },
-    { code: "US", name: "United States" },
+    { code: "KE", name: "Kenya", created_at: "2025-06-20 00:00:00" },
+    { code: "US", name: "United States", created_at: "2025-06-20 00:00:00" },
+    { code: "SO", name: "Somalia", created_at: "2026-03-04 02:49:09" },
   ],
   hiddenColumns: [],
-  limit: 200,
+  limit: 20,
 };
 
 export default function DatabaseTablesPage() {
   const session = useSession();
   const [tables, setTables] = useState<DatabaseTable[]>(entryPreview ? previewTables : []);
-  const [tab, setTab] = useState<TabId>("filled");
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState("");
-  const [rows, setRows] = useState<TableRows | null>(entryPreview ? null : null);
+  const [sortKey, setSortKey] = useState<SortKey>("name");
+  const [ascending, setAscending] = useState(true);
+  const [selected, setSelected] = useState(entryPreview ? previewTables[0]?.name ?? "" : "");
+  const [rows, setRows] = useState<TableRows | null>(entryPreview ? previewRows : null);
+  const [limit, setLimit] = useState("20");
+  const [showKeys, setShowKeys] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loaded, setLoaded] = useState(entryPreview);
   const [rowsLoading, setRowsLoading] = useState(false);
-  const [confirmName, setConfirmName] = useState("");
   const [pending, setPending] = useState(false);
   const rowsRequest = useRef(0);
+
+  async function loadTables(token: string): Promise<DatabaseTable[] | null> {
+    const result = await apiRequest<{ tables: DatabaseTable[] }>("/platform/database/tables", token);
+    if (!result.ok) {
+      setError(failureText(result.error, result.message));
+      return null;
+    }
+    setTables(result.data.tables);
+    setError("");
+    return result.data.tables;
+  }
 
   useEffect(() => {
     if (entryPreview || !session.token) {
@@ -62,62 +88,57 @@ export default function DatabaseTablesPage() {
     }
     let active = true;
     setLoaded(false);
-    void apiRequest<{ tables: DatabaseTable[] }>("/platform/database/tables", session.token).then((result) => {
+    void loadTables(session.token).then((listed) => {
       if (!active) {
         return;
       }
       setLoaded(true);
-      if (!result.ok) {
-        setTables([]);
-        setError(failureText(result.error, result.message));
-        return;
+      const first = listed?.[0];
+      if (first) {
+        setSelected(first.name);
       }
-      setTables(result.data.tables);
-      setError("");
     });
     return () => {
       active = false;
     };
   }, [session.token]);
 
-  const needle = query.trim().toLowerCase();
-  const filled = tables.filter((table) => table.rowCount > 0);
-  const empty = tables.filter((table) => table.rowCount === 0);
-  const visible = (tab === "filled" ? filled : empty).filter((table) => table.name.includes(needle));
-  const current = tables.find((table) => table.name === selected) ?? null;
-
-  function chooseTab(next: TabId): void {
-    setTab(next);
-    const pool = next === "filled" ? filled : empty;
-    if (selected && !pool.some((table) => table.name === selected)) {
-      setSelected("");
-      setRows(null);
-      setConfirmName("");
+  useEffect(() => {
+    if (!selected || entryPreview) {
+      return;
     }
-  }
+    void loadRows(selected, limit);
+  }, [selected, session.token]);
 
-  async function choose(table: DatabaseTable): Promise<void> {
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const filtered = tables.filter((table) => table.name.includes(needle));
+    const sorted = [...filtered].sort((left, right) => {
+      const difference = sortKey === "rows"
+        ? left.rowCount - right.rowCount
+        : left.name.localeCompare(right.name);
+      return ascending ? difference : -difference;
+    });
+    return sorted;
+  }, [tables, query, sortKey, ascending]);
+
+  async function loadRows(name: string, rawLimit: string): Promise<void> {
+    if (entryPreview) {
+      setRows(name === previewRows.name ? { ...previewRows, limit: Number(rawLimit) || 20 } : { ...previewRows, name, rowCount: 0, rows: [], limit: Number(rawLimit) || 20 });
+      return;
+    }
     const request = rowsRequest.current + 1;
     rowsRequest.current = request;
-    setSelected(table.name);
-    setConfirmName("");
-    setNotice("");
-    setRows(null);
-    if (table.rowCount === 0) {
-      setRowsLoading(false);
-      return;
-    }
-    if (entryPreview) {
-      setRows(table.name === previewRows.name ? previewRows : null);
-      return;
-    }
     setRowsLoading(true);
-    const result = await apiRequest<TableRows>(`/platform/database/tables/${encodeURIComponent(table.name)}`, session.token);
+    const parsed = Number(rawLimit);
+    const path = `/platform/database/tables/${encodeURIComponent(name)}?limit=${encodeURIComponent(String(Number.isInteger(parsed) ? parsed : 20))}`;
+    const result = await apiRequest<TableRows>(path, session.token);
     if (rowsRequest.current !== request) {
       return;
     }
     setRowsLoading(false);
     if (!result.ok) {
+      setRows(null);
       setError(failureText(result.error, result.message));
       return;
     }
@@ -125,158 +146,207 @@ export default function DatabaseTablesPage() {
     setError("");
   }
 
-  async function reload(): Promise<DatabaseTable[]> {
-    if (entryPreview || !session.token) {
-      return tables;
+  async function refresh(): Promise<void> {
+    setNotice("");
+    if (entryPreview) {
+      setLoaded(true);
+      return;
     }
-    const result = await apiRequest<{ tables: DatabaseTable[] }>("/platform/database/tables", session.token);
-    if (!result.ok) {
-      setError(failureText(result.error, result.message));
-      return tables;
+    setLoaded(false);
+    const listed = await loadTables(session.token);
+    setLoaded(true);
+    if (selected) {
+      await loadRows(selected, limit);
+      return;
     }
-    setTables(result.data.tables);
-    setError("");
-    return result.data.tables;
+    const first = listed?.[0];
+    if (first) {
+      setSelected(first.name);
+    }
   }
 
-  async function truncate(): Promise<void> {
-    if (!current || confirmName !== current.name) {
+  async function clearTable(cascade: boolean): Promise<void> {
+    if (!selected) {
+      return;
+    }
+    const warning = cascade
+      ? `Clear every row in ${schemaName}.${selected}, including tables that reference it? This does not post a reversal.`
+      : `Clear every row in ${schemaName}.${selected}? Tables that still reference these rows are left unchanged.`;
+    if (!window.confirm(warning)) {
       return;
     }
     setNotice("");
     setError("");
     if (entryPreview) {
-      setTables((items) => items.map((table) => (table.name === current.name ? { ...table, rowCount: 0 } : table)));
-      setRows(null);
-      setConfirmName("");
-      setTab("empty");
-      setNotice("This preview does not change the database.");
+      setTables((items) => items.map((table) => (table.name === selected ? { ...table, rowCount: 0, lastEntry: null } : table)));
+      setRows((current) => current && current.name === selected ? { ...current, rowCount: 0, rows: [] } : current);
+      setNotice(cascade ? "This preview does not clear related tables." : "This preview does not change the database.");
       return;
     }
     setPending(true);
-    const result = await apiRequest<{ name: string; rowCount: number }>(
-      `/platform/database/tables/${encodeURIComponent(current.name)}/truncate`,
+    const result = await apiRequest<{ name: string }>(
+      `/platform/database/tables/${encodeURIComponent(selected)}/truncate`,
       session.token,
-      { method: "POST", body: JSON.stringify({ confirmName }) },
+      { method: "POST", body: JSON.stringify({ confirmName: selected, cascade }) },
     );
     setPending(false);
     if (!result.ok) {
       setError(failureText(result.error, result.message));
       return;
     }
-    setRows(null);
-    setConfirmName("");
-    setTab("empty");
-    setNotice(`${result.data.name} now has no rows.`);
-    await reload();
+    setNotice(cascade ? `${schemaName}.${result.data.name} and the tables that reference it were cleared.` : `${schemaName}.${result.data.name} was cleared.`);
+    await refresh();
   }
 
+  const current = tables.find((table) => table.name === selected) ?? null;
+  const preview = rows && rows.name === selected ? rows : null;
+
   return (
-    <ListPage
-      header={
-        <PageHeader
-          title="Database"
-          description="Application tables, split into tables that have rows and tables that are empty. Select one table to read its rows or remove every row from that table only."
-        />
-      }
-      filters={
-        <FilterBar
-          id="database-table-search"
-          label="Find a table"
-          value={query}
-          onChange={setQuery}
-          placeholder="Table name"
-        />
-      }
-    >
-      {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
-      {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
-      {!loaded ? <LoadingState label="Loading tables." /> : null}
-      <FormTabs
-        label="Tables"
-        tabs={[
-          { id: "filled", label: `With rows (${filled.length})` },
-          { id: "empty", label: `Empty (${empty.length})` },
-        ]}
-        value={tab}
-        onChange={(id) => chooseTab(id as TabId)}
-      />
-      <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
-        {loaded && visible.length === 0 ? (
-          <EmptyState
-            title={tab === "filled" ? "No tables with rows" : "No empty tables"}
-            description={needle ? "No table name matches this search." : "Nothing is in this list."}
+    <div className="db-browser">
+      <aside className="db-browser-list" aria-label="Tables">
+        <div className="db-browser-schema">
+          <label>
+            Schema
+            <input value={schemaName} readOnly />
+          </label>
+          <button type="button" onClick={() => void refresh()}>Refresh</button>
+        </div>
+        <label className="db-browser-search">
+          <span className="db-browser-sr">Search tables</span>
+          <input
+            type="search"
+            value={query}
+            placeholder="Search tables..."
+            onChange={(event) => setQuery(event.target.value)}
           />
+        </label>
+        <div className="db-browser-sort">
+          <label>
+            Sort by
+            <select value={sortKey} onChange={(event) => setSortKey(event.target.value as SortKey)}>
+              <option value="name">Name</option>
+              <option value="rows">Rows</option>
+            </select>
+          </label>
+          <button type="button" onClick={() => setAscending((currentSort) => !currentSort)}>{ascending ? "Asc" : "Desc"}</button>
+        </div>
+        {!loaded ? <LoadingState label="Loading tables." /> : null}
+        <ul>
+          {visible.map((table) => (
+            <li key={table.name}>
+              <button
+                type="button"
+                className={table.name === selected ? "is-selected" : undefined}
+                onClick={() => {
+                  setSelected(table.name);
+                  if (entryPreview) {
+                    void loadRows(table.name, limit);
+                  }
+                }}
+              >
+                <strong>{table.name}</strong>
+                <span>{tableSummary(table)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {loaded && visible.length === 0 ? <p className="db-browser-empty">No table name matches this search.</p> : null}
+      </aside>
+      <section className="db-browser-preview" aria-label="Table preview">
+        <header>
+          <h1>{current ? `Preview: ${schemaName}.${current.name}` : "Preview"}</h1>
+        </header>
+        {notice ? <p className="db-browser-notice" role="status">{notice}</p> : null}
+        {error ? <p className="db-browser-error" role="alert">{error}</p> : null}
+        <div className="db-browser-tools">
+          <label>
+            Limit
+            <input
+              type="number"
+              min={1}
+              max={200}
+              value={limit}
+              onChange={(event) => setLimit(event.target.value)}
+              onBlur={() => {
+                if (selected) {
+                  void loadRows(selected, limit);
+                }
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && selected) {
+                  event.preventDefault();
+                  void loadRows(selected, limit);
+                }
+              }}
+            />
+          </label>
+          <button type="button" onClick={() => void refresh()}>Reload Tables</button>
+          <button type="button" className="is-clear" disabled={!current || pending} onClick={() => void clearTable(false)}>Clear Table</button>
+          <button type="button" className="is-cascade" disabled={!current || pending} onClick={() => void clearTable(true)}>Clear + CASCADE</button>
+          <label className="db-browser-key">
+            <input type="checkbox" checked={showKeys} onChange={(event) => setShowKeys(event.target.checked)} />
+            View Primary Key
+          </label>
+        </div>
+        {rowsLoading ? <LoadingState label={current ? `Loading ${current.name}.` : "Loading rows."} /> : null}
+        {preview && preview.hiddenColumns.length > 0 ? (
+          <p className="db-browser-note">Passwords, tokens, file bytes, and storage locations are not shown.</p>
         ) : null}
-        {visible.length > 0 ? (
-          <DataTable
-            caption={tab === "filled" ? "Tables with rows" : "Tables with no rows"}
-            columns={[
-              { key: "name", header: "Table" },
-              { key: "rows", header: "Rows", align: "end" },
-            ]}
-            rows={visible.map((table) => ({
-              id: table.name,
-              selected: table.name === selected,
-              onSelect: () => void choose(table),
-              cells: {
-                name: table.name,
-                rows: table.rowCount.toLocaleString("en-GB"),
-              },
-            }))}
-          />
+        {preview && preview.rowCount > preview.rows.length ? (
+          <p className="db-browser-note">{`Showing ${preview.rows.length.toLocaleString("en-GB")} of ${preview.rowCount.toLocaleString("en-GB")} rows.`}</p>
         ) : null}
-      </div>
-      {current ? (
-        <section aria-label={`Selected table ${current.name}`}>
-          <h2>{current.name}</h2>
-          <p>{current.rowCount === 0 ? "This table has no rows." : `${current.rowCount.toLocaleString("en-GB")} rows.`}</p>
-          {rowsLoading ? <LoadingState label={`Loading rows from ${current.name}.`} /> : null}
-          {rows && rows.name === current.name && rows.hiddenColumns.length > 0 ? (
-            <InlineAlert tone="info">Passwords, tokens, file bytes, and storage locations are not shown.</InlineAlert>
-          ) : null}
-          {rows && rows.name === current.name && rows.columns.length === 0 ? (
-            <p>Every column in this table is hidden.</p>
-          ) : null}
-          {rows && rows.name === current.name && rows.columns.length > 0 ? (
-            <>
-              {rows.rowCount > rows.rows.length ? (
-                <p>{`Showing ${rows.rows.length.toLocaleString("en-GB")} of ${rows.rowCount.toLocaleString("en-GB")} rows.`}</p>
-              ) : null}
-              <DataTable
-                caption={`Rows in ${current.name}`}
-                columns={rows.columns.map((column) => ({ key: column, header: column }))}
-                rows={rows.rows.map((row, index) => ({
-                  id: `${current.name}-${index}`,
-                  cells: Object.fromEntries(rows.columns.map((column) => [column, row[column] ?? ""])),
-                }))}
-              />
-            </>
-          ) : null}
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void truncate();
-            }}
-          >
-            <p>Removing rows does not post a reversal. Other tables that still reference these rows keep this table unchanged.</p>
-            <label className="ui-field" htmlFor="truncate-confirm">
-              {`Type ${current.name} to remove every row`}
-              <input
-                id="truncate-confirm"
-                value={confirmName}
-                autoComplete="off"
-                onChange={(event) => setConfirmName(event.target.value)}
-              />
-            </label>
-            <Button type="submit" pending={pending} disabled={confirmName !== current.name}>
-              {pending ? "Removing rows..." : "Remove every row"}
-            </Button>
-          </form>
-        </section>
-      ) : null}
-    </ListPage>
+        {preview && preview.columns.length > 0 ? (
+          <div className="db-browser-grid-wrap">
+            <table className="db-browser-grid">
+              <thead>
+                <tr>
+                  {preview.columns.map((column) => (
+                    <th key={column.name} className={showKeys && column.primaryKey ? "is-key" : undefined} scope="col">
+                      <span>{column.name.replace(/_/g, " ")}</span>
+                      <small>{column.dataType}</small>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {preview.rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={preview.columns.length}>This table has no rows.</td>
+                  </tr>
+                ) : preview.rows.map((row, index) => (
+                  <tr key={`${preview.name}-${index}`}>
+                    {preview.columns.map((column) => (
+                      <td key={column.name} className={showKeys && column.primaryKey ? "is-key" : undefined}>{row[column.name] ?? ""}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+        {current && preview && preview.columns.length === 0 ? <p className="db-browser-note">Every column in this table is hidden.</p> : null}
+        {!current && loaded ? <p className="db-browser-note">Select a table.</p> : null}
+      </section>
+    </div>
   );
+}
+
+function tableSummary(table: DatabaseTable): string {
+  const count = `Rows: ${table.rowCount.toLocaleString("en-GB")}`;
+  const when = formatEntry(table.lastEntry);
+  return when ? `${count} · Last entry: ${when}` : count;
+}
+
+function formatEntry(value: string | null): string {
+  if (!value) {
+    return "";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${pad(date.getUTCDate())}-${pad(date.getUTCMonth() + 1)}-${date.getUTCFullYear()} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
 }
 
 function failureText(error: string, message?: string): string {
