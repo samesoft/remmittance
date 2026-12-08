@@ -66,6 +66,7 @@ export type PreparedCustomerReport = {
   country: string | null;
   name: { kind: "none" } | { kind: "either"; prefix: string } | { kind: "both"; given: string; family: string };
   mobilePrefix: string | null;
+  missingDocument: boolean;
   cursor: NameCursor | MobileCursor | null;
 };
 
@@ -73,7 +74,7 @@ export type CustomerReportRepository = {
   summary(actorUserId: string): Promise<CustomerReportResult<CustomerReportSummary>>;
   list(
     actorUserId: string,
-    input: { country?: string; name?: string; mobile?: string; cursor?: string },
+    input: { country?: string; name?: string; mobile?: string; cursor?: string; missing?: string },
   ): Promise<CustomerReportResult<CustomerReportPage>>;
   update(actorUserId: string, customerId: string, input: CustomerProfileEdit): Promise<CustomerReportResult<CustomerReportRow>>;
   documents(actorUserId: string, customerId: string): Promise<CustomerReportResult<CustomerDocumentList>>;
@@ -84,6 +85,7 @@ export function prepareCustomerReport(input: {
   name?: string;
   mobile?: string;
   cursor?: string;
+  missing?: string;
 }): CustomerReportResult<PreparedCustomerReport> {
   const country = input.country?.trim().toUpperCase() ?? "";
   if (country && !/^[A-Z]{2}$/.test(country)) {
@@ -96,6 +98,10 @@ export function prepareCustomerReport(input: {
   const mobile = prepareMobile(input.mobile ?? "");
   if (mobile.status !== "ok") {
     return mobile;
+  }
+  const missing = input.missing?.trim() ?? "";
+  if (missing && missing !== "1") {
+    return { status: "invalid", field: "missing" };
   }
   const cursor = decodeCursor(input.cursor ?? "");
   if (cursor.status !== "ok") {
@@ -113,6 +119,7 @@ export function prepareCustomerReport(input: {
       country: country || null,
       name: name.value,
       mobilePrefix: mobile.value,
+      missingDocument: missing === "1",
       cursor: cursor.value,
     },
   };
@@ -299,6 +306,9 @@ async function listByName(prisma: PrismaClient, query: PreparedCustomerReport): 
   if (query.cursor?.kind === "name") {
     filters.push(Prisma.sql`(lower(c.family_name), lower(c.given_name), c.id) > (${query.cursor.family}, ${query.cursor.given}, ${query.cursor.id}::uuid)`);
   }
+  if (query.missingDocument) {
+    filters.push(missingDocumentSql);
+  }
   return prisma.$queryRaw<RawRow[]>(Prisma.sql`
     SELECT
       c.id::text AS id,
@@ -353,6 +363,9 @@ async function listByMobile(prisma: PrismaClient, query: PreparedCustomerReport)
   if (query.cursor?.kind === "mobile") {
     filters.push(Prisma.sql`(m.e164, c.id) > (${query.cursor.mobile}, ${query.cursor.id}::uuid)`);
   }
+  if (query.missingDocument) {
+    filters.push(missingDocumentSql);
+  }
   return prisma.$queryRaw<RawRow[]>(Prisma.sql`
     SELECT
       c.id::text AS id,
@@ -378,6 +391,14 @@ async function listByMobile(prisma: PrismaClient, query: PreparedCustomerReport)
     LIMIT ${pageSize + 1}
   `);
 }
+
+const missingDocumentSql = Prisma.sql`NOT EXISTS (
+  SELECT 1
+  FROM app.customer_documents d
+  WHERE d.customer_id = c.id
+    AND d.main_agent_id = c.main_agent_id
+    AND d.bytes_received
+)`;
 
 type RawRow = {
   id: string;

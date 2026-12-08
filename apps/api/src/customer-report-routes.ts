@@ -27,12 +27,13 @@ export function registerCustomerReportRoutes(app: FastifyInstance, options: Cust
     if (!caller) {
       return;
     }
-    const query = request.query as { country?: string; name?: string; mobile?: string; cursor?: string };
+    const query = request.query as { country?: string; name?: string; mobile?: string; cursor?: string; missing?: string };
     const result = await options.customerReport.list(caller.appUserId, {
       country: query.country,
       name: query.name,
       mobile: query.mobile,
       cursor: query.cursor,
+      missing: query.missing,
     });
     if (result.status === "forbidden") {
       reply.code(403).send({ error: "forbidden" });

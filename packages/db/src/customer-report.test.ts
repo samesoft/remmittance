@@ -45,6 +45,20 @@ test("a country filter is a two-letter code", () => {
   assert.deepEqual(prepareCustomerReport({ country: "Kenya" }), { status: "invalid", field: "country" });
 });
 
+test("a missing-document list is an explicit flag", () => {
+  const prepared = prepareCustomerReport({ missing: "1" });
+  assert.equal(prepared.status, "ok");
+  if (prepared.status === "ok") {
+    assert.equal(prepared.value.missingDocument, true);
+  }
+  const blank = prepareCustomerReport({});
+  assert.equal(blank.status, "ok");
+  if (blank.status === "ok") {
+    assert.equal(blank.value.missingDocument, false);
+  }
+  assert.deepEqual(prepareCustomerReport({ missing: "yes" }), { status: "invalid", field: "missing" });
+});
+
 test("a document list keeps an unreviewed record and drops the file", () => {
   const listed = presentCustomerDocuments([
     {

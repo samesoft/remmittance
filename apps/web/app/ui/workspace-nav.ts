@@ -56,6 +56,7 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
   compliance: [
     { href: "/platform/customers", label: "Customer report" },
     { href: "/desk/compliance", label: "Compliance" },
+    { href: "/desk/compliance/documents", label: "Document lookup" },
     { href: "/desk/compliance/report", label: "Case report" },
   ],
   funding: [
@@ -134,6 +135,19 @@ export function assignedTasks(choice: WorkspaceChoice, hrefs: readonly string[])
   const visible = tasks[choice.kind].filter((task) => allowed.has(task.href));
   if (choice.kind === "organization" && !visible.some((task) => task.href === "/platform/role-menus")) {
     visible.splice(2, 0, { href: "/platform/role-menus", label: "Role menus" });
+  }
+  if (
+    choice.kind === "compliance" &&
+    allowed.has("/desk/compliance") &&
+    !visible.some((task) => task.href === "/desk/compliance/documents")
+  ) {
+    const compliance = visible.findIndex((task) => task.href === "/desk/compliance");
+    const lookup = { href: "/desk/compliance/documents", label: "Document lookup" };
+    if (compliance >= 0) {
+      visible.splice(compliance + 1, 0, lookup);
+    } else {
+      visible.push(lookup);
+    }
   }
   if (choice.kind === "operator" && !visible.some((task) => task.href === "/desk/payout")) {
     const payout = { href: "/desk/payout", label: "Payout" };

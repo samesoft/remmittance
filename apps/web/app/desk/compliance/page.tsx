@@ -143,6 +143,10 @@ export default function ComplianceQueuePage() {
           : "Compliance review for this company. Document files stay on the document reviewer permission."}
       </p>
       <p><a href="/desk/compliance/report">Case report</a></p>
+      {session.principal?.platformRoles.includes("PLATFORM_COMPLIANCE") ||
+      session.principal?.platformRoles.includes("PLATFORM_ADMIN") ? (
+        <p><a href="/desk/compliance/documents">Document lookup</a></p>
+      ) : null}
       {error ? <p className="error">{error}</p> : null}
       {notice ? <p>{notice}</p> : null}
       {!loaded && !error ? <LoadingState label="Loading compliance cases." /> : null}

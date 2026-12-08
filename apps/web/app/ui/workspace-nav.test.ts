@@ -155,10 +155,15 @@ test("compliance opens the customer report and not one agent", () => {
   assert.deepEqual(tasksForWorkspace(active).map((task) => task.href), [
     "/platform/customers",
     "/desk/compliance",
+    "/desk/compliance/documents",
     "/desk/compliance/report",
   ]);
   const granted = assignedTasks(active, ["/platform/customers", "/desk/compliance"]);
-  assert.deepEqual(granted.map((task) => task.href), ["/platform/customers", "/desk/compliance"]);
+  assert.deepEqual(granted.map((task) => task.href), [
+    "/platform/customers",
+    "/desk/compliance",
+    "/desk/compliance/documents",
+  ]);
   assert.equal(workspaceForPath(caller, "/desk/compliance", "", "platform-compliance")?.kind, "compliance");
   assert.equal(menuAllows("/desk/compliance", ["/platform/customers", "/desk/compliance"]), true);
 });
