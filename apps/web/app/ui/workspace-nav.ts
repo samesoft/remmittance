@@ -22,7 +22,6 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/platform/settings/cities", label: "Cities" },
     { href: "/platform/settings/transfer-purposes", label: "Transfer purposes" },
     { href: "/platform/settings/fees", label: "Fees & commissions" },
-    { href: "/platform/settings/payout-otp", label: "Payout code" },
   ],
   "main-agent": [
     { href: "/agent", label: "Overview" },

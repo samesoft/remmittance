@@ -393,7 +393,7 @@ type RawRow = {
 
 const documentTypes = new Set(["PASSPORT", "NATIONAL_ID", "RESIDENCE_PERMIT", "OTHER"]);
 const scanStatuses = new Set(["PENDING", "CLEAN", "REJECTED"]);
-const reviewStatuses = new Set(["PENDING", "APPROVED", "REJECTED"]);
+const reviewStatuses = new Set(["UNREVIEWED", "APPROVED", "REJECTED"]);
 
 export function presentCustomerDocuments(value: unknown): CustomerDocumentSummary[] {
   if (!Array.isArray(value)) {

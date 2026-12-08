@@ -45,7 +45,7 @@ test("a country filter is a two-letter code", () => {
   assert.deepEqual(prepareCustomerReport({ country: "Kenya" }), { status: "invalid", field: "country" });
 });
 
-test("a document list keeps the masked number and drops the file", () => {
+test("a document list keeps an unreviewed record and drops the file", () => {
   const listed = presentCustomerDocuments([
     {
       id: "a6111111-1111-4111-8111-111111111501",
@@ -62,11 +62,25 @@ test("a document list keeps the masked number and drops the file", () => {
       byteSize: 12,
       storageBucket: "final",
       scanStatus: "CLEAN",
-      reviewStatus: "APPROVED",
+      reviewStatus: "UNREVIEWED",
       recordedLegalName: "Amina Hassan",
       singleNameReview: false,
       previousDocumentId: null,
       createdAt: "2026-01-04T00:00:00.000Z",
+    },
+    {
+      id: "a6111111-1111-4111-8111-111111111502",
+      documentType: "NATIONAL_ID",
+      issuingCountry: "US",
+      issueDate: null,
+      expiryDate: null,
+      maskedNumber: "····1001",
+      scanStatus: "PENDING",
+      reviewStatus: "PENDING",
+      recordedLegalName: "Sahra Wahelie",
+      singleNameReview: false,
+      previousDocumentId: null,
+      createdAt: "2026-02-04T00:00:00.000Z",
     },
     {
       id: "not-a-document",
@@ -78,6 +92,7 @@ test("a document list keeps the masked number and drops the file", () => {
     },
   ]);
   assert.equal(listed.length, 1);
+  assert.equal(listed[0]?.reviewStatus, "UNREVIEWED");
   assert.equal(listed[0]?.issuingCountry, "KE");
   assert.equal(listed[0]?.issueDate, "2020-01-02");
   assert.equal(listed[0]?.maskedNumber, "····5678");

@@ -99,6 +99,7 @@ const statusLabels: Record<string, string> = {
   CLEAN: "Clean",
   PENDING: "Pending",
   REJECTED: "Rejected",
+  UNREVIEWED: "Unreviewed",
   APPROVED: "Approved",
 };
 
@@ -487,8 +488,8 @@ export default function CustomerReportPage() {
             { key: "mobile", header: "Mobile" },
             { key: "country", header: "Country" },
             { key: "reference", header: "Reference" },
-            { key: "uploaded", header: "Document uploaded" },
-            { key: "document", header: "Document" },
+            { key: "uploaded", header: "Document" },
+            { key: "document", header: "View Doc" },
             { key: "edit", header: "Edit" },
           ]}
           rows={rows.map((customer) => ({
@@ -506,7 +507,7 @@ export default function CustomerReportPage() {
                   pending={documentsPending && viewingId === customer.id}
                   onClick={() => openDocuments(customer)}
                 >
-                  {documentsPending && viewingId === customer.id ? "Loading..." : "View document"}
+                  {documentsPending && viewingId === customer.id ? "Loading..." : "View Doc"}
                 </Button>
               ),
               edit: <Button variant="quiet" onClick={() => openEdit(customer)}>Edit</Button>,
