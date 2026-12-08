@@ -10,6 +10,14 @@ test("a role menu saves one role and its chosen routes", () => {
   assert.equal(parsed.success, true);
 });
 
+test("compliance can be given the compliance queue and the customer report", () => {
+  const parsed = updateRoleMenusSchema.safeParse({
+    role: "PLATFORM_COMPLIANCE",
+    hrefs: ["/platform/customers", "/desk/compliance", "/desk/compliance/report"],
+  });
+  assert.equal(parsed.success, true);
+});
+
 test("platform administrator keeps the role menu route", () => {
   assert.equal(
     updateRoleMenusSchema.safeParse({

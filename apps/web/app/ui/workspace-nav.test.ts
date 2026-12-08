@@ -152,7 +152,29 @@ test("compliance opens the customer report and not one agent", () => {
   assert.equal(active.kind, "compliance");
   assert.equal(active.membershipId, null);
   assert.equal(menuRoleForWorkspace(active, caller), "PLATFORM_COMPLIANCE");
-  assert.deepEqual(tasksForWorkspace(active).map((task) => task.href), ["/platform/customers"]);
+  assert.deepEqual(tasksForWorkspace(active).map((task) => task.href), [
+    "/platform/customers",
+    "/desk/compliance",
+    "/desk/compliance/report",
+  ]);
+  const granted = assignedTasks(active, ["/platform/customers", "/desk/compliance"]);
+  assert.deepEqual(granted.map((task) => task.href), ["/platform/customers", "/desk/compliance"]);
+  assert.equal(workspaceForPath(caller, "/desk/compliance", "", "platform-compliance")?.kind, "compliance");
+  assert.equal(menuAllows("/desk/compliance", ["/platform/customers", "/desk/compliance"]), true);
+});
+
+test("a document reviewer keeps the compliance queue", () => {
+  const caller = principal();
+  caller.platformRoles = [];
+  const membership = caller.memberships[0];
+  if (!membership) {
+    throw new Error("missing membership");
+  }
+  membership.role = "DOCUMENT_REVIEWER";
+  const active = workspaceForPath(caller, "/desk/compliance", membership.id, membership.id);
+  assert.ok(active);
+  assert.equal(active.kind, "review");
+  assert.equal(tasksForWorkspace(active).some((task) => task.href === "/desk/compliance"), true);
 });
 
 test("a missing platform company name stays a label", () => {

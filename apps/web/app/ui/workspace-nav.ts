@@ -55,6 +55,8 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
   ],
   compliance: [
     { href: "/platform/customers", label: "Customer report" },
+    { href: "/desk/compliance", label: "Compliance" },
+    { href: "/desk/compliance/report", label: "Case report" },
   ],
   funding: [
     { href: "/desk/funding", label: "Funding" },
@@ -234,6 +236,13 @@ export function workspaceForPath(
   }
   if (pathname.startsWith("/desk/funding") || pathname.startsWith("/desk/reconciliation")) {
     return choices.find((choice) => choice.kind === "funding") ?? ofKind(choices, "main-agent", membershipId);
+  }
+  if (pathname === "/desk/compliance" || pathname.startsWith("/desk/compliance/")) {
+    const selected = workspaceId ? choices.find((choice) => choice.id === workspaceId) : undefined;
+    if (selected && (selected.kind === "review" || selected.kind === "compliance")) {
+      return selected;
+    }
+    return ofKind(choices, "review", membershipId) ?? choices.find((choice) => choice.kind === "compliance") ?? null;
   }
   if (pathname.startsWith("/desk")) {
     return ofKind(choices, "operator", membershipId) ?? ofKind(choices, "review", membershipId);

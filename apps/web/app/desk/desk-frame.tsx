@@ -18,7 +18,9 @@ export function DeskFrame({ children }: { children: ReactNode }) {
     pathname === "/desk/funding" ||
     pathname.startsWith("/desk/funding/") ||
     pathname === "/desk/reconciliation" ||
-    pathname.startsWith("/desk/reconciliation/")
+    pathname.startsWith("/desk/reconciliation/") ||
+    pathname === "/desk/compliance" ||
+    pathname.startsWith("/desk/compliance/")
   ) {
     return <WorkspaceLayout>{children}</WorkspaceLayout>;
   }

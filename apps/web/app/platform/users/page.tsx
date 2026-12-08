@@ -67,6 +67,9 @@ function createError(code: string): string {
   if (code === "forbidden") {
     return "A platform administrator has to create this user.";
   }
+  if (code === "confirm_password") {
+    return "Enter the password the same way in both fields.";
+  }
   if (code === "invalid_request") {
     return "Enter a name, a username, a password of at least 8 characters, and a platform role.";
   }
@@ -100,6 +103,8 @@ export default function PlatformUsersPage() {
   const session = useSession();
   const [users, setUsers] = useState<PlatformUser[] | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [editing, setEditing] = useState<PlatformUser | null>(null);
   const [profile, setProfile] = useState(emptyProfile);
   const [notice, setNotice] = useState("");
@@ -144,6 +149,11 @@ export default function PlatformUsersPage() {
 
   async function createUser(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (form.password !== confirmPassword) {
+      setNotice("");
+      setError(createError("confirm_password"));
+      return;
+    }
     setPending("create");
     setNotice("");
     setError("");
@@ -157,6 +167,8 @@ export default function PlatformUsersPage() {
       return;
     }
     setForm(emptyForm);
+    setConfirmPassword("");
+    setShowPassword(false);
     setNotice(`${result.data.username} can sign in with that username and the password you entered.`);
     await load();
   }
@@ -251,11 +263,33 @@ export default function PlatformUsersPage() {
             />
           </FormField>
           <FormField id="platform-user-password" label="Password">
+            <span className="ui-password">
+              <input
+                id="platform-user-password"
+                type={showPassword ? "text" : "password"}
+                value={form.password}
+                onChange={(event) => setForm({ ...form, password: event.target.value })}
+                autoComplete="new-password"
+                required
+                minLength={8}
+                maxLength={72}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowPassword((current) => !current)}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </Button>
+            </span>
+          </FormField>
+          <FormField id="platform-user-confirm" label="Re-enter password">
             <input
-              id="platform-user-password"
-              type="password"
-              value={form.password}
-              onChange={(event) => setForm({ ...form, password: event.target.value })}
+              id="platform-user-confirm"
+              type={showPassword ? "text" : "password"}
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
               autoComplete="new-password"
               required
               minLength={8}
