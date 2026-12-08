@@ -1044,29 +1044,6 @@ form.ui-form.customer-report-filters select {
   padding: 0 0.5rem;
 }
 
-.customer-report-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.customer-report-counts button {
-  min-height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-surface);
-  font-size: 0.8rem;
-}
-
-.customer-report-counts button.is-selected {
-  border-color: var(--color-action);
-  color: var(--color-action);
-}
-
 form.ui-form.customer-edit {
   max-width: none;
   grid-template-columns: minmax(8rem, 12rem) minmax(8rem, 12rem) minmax(8rem, 12rem) minmax(10rem, 14rem) auto;

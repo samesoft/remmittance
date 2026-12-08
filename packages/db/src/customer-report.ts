@@ -19,6 +19,7 @@ export type CustomerReportRow = {
   country: string | null;
   mobile: string | null;
   agentName: string;
+  documentUploaded: boolean;
 };
 
 export type CustomerProfileEdit = {
@@ -212,6 +213,10 @@ export function createCustomerReport(prisma: PrismaClient): CustomerReportReposi
         select: { e164: true },
       });
       const agent = await prisma.mainAgent.findUnique({ where: { id: existing.mainAgentId }, select: { name: true } });
+      const uploaded = await prisma.customerDocument.findFirst({
+        where: { customerId: existing.id, bytesReceived: true },
+        select: { id: true },
+      });
       return {
         status: "ok",
         value: {
@@ -223,6 +228,7 @@ export function createCustomerReport(prisma: PrismaClient): CustomerReportReposi
           country: saved.residenceCountry?.trim() || null,
           mobile: contact?.e164 ?? null,
           agentName: agent?.name ?? "",
+          documentUploaded: uploaded !== null,
         },
       };
     },
@@ -302,7 +308,14 @@ async function listByName(prisma: PrismaClient, query: PreparedCustomerReport): 
       c.family_name AS family_name,
       btrim(c.residence_country) AS country,
       m.e164 AS mobile,
-      a.name AS agent_name
+      a.name AS agent_name,
+      EXISTS (
+        SELECT 1
+        FROM app.customer_documents d
+        WHERE d.customer_id = c.id
+          AND d.main_agent_id = c.main_agent_id
+          AND d.bytes_received
+      ) AS document_uploaded
     FROM app.customers c
     JOIN app.main_agents a ON a.id = c.main_agent_id
     LEFT JOIN LATERAL (
@@ -349,7 +362,14 @@ async function listByMobile(prisma: PrismaClient, query: PreparedCustomerReport)
       c.family_name AS family_name,
       btrim(c.residence_country) AS country,
       m.e164 AS mobile,
-      a.name AS agent_name
+      a.name AS agent_name,
+      EXISTS (
+        SELECT 1
+        FROM app.customer_documents d
+        WHERE d.customer_id = c.id
+          AND d.main_agent_id = c.main_agent_id
+          AND d.bytes_received
+      ) AS document_uploaded
     FROM app.customer_mobile_assignments m
     JOIN app.customers c ON c.id = m.customer_id AND c.main_agent_id = m.main_agent_id
     JOIN app.main_agents a ON a.id = c.main_agent_id
@@ -368,6 +388,7 @@ type RawRow = {
   country: string | null;
   mobile: string | null;
   agent_name: string;
+  document_uploaded: boolean;
 };
 
 const documentTypes = new Set(["PASSPORT", "NATIONAL_ID", "RESIDENCE_PERMIT", "OTHER"]);
@@ -456,6 +477,7 @@ function presentRow(row: RawRow): CustomerReportRow {
     country: row.country?.trim() || null,
     mobile: row.mobile,
     agentName: row.agent_name,
+    documentUploaded: row.document_uploaded === true,
   };
 }
 

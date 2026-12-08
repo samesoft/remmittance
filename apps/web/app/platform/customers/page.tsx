@@ -21,7 +21,7 @@ type CustomerRow = {
   familyName: string;
   country: string | null;
   mobile: string | null;
-  agentName: string;
+  documentUploaded: boolean;
 };
 
 type Draft = {
@@ -62,9 +62,9 @@ const previewSummary: Summary = {
 };
 
 const previewCustomers: CustomerRow[] = [
-  { id: "1", reference: "C-100", givenName: "Amina", middleName: null, familyName: "Hassan", country: "KE", mobile: "+254700000001", agentName: "Harbor Exchange" },
-  { id: "2", reference: "C-101", givenName: "Sahra", middleName: null, familyName: "Wahelie", country: "US", mobile: "+16122297630", agentName: "Karamel Mall" },
-  { id: "3", reference: "C-102", givenName: "Faarah", middleName: null, familyName: "Jaama", country: "US", mobile: "+16125550100", agentName: "Karamel Mall" },
+  { id: "1", reference: "C-100", givenName: "Amina", middleName: null, familyName: "Hassan", country: "KE", mobile: "+254700000001", documentUploaded: true },
+  { id: "2", reference: "C-101", givenName: "Sahra", middleName: null, familyName: "Wahelie", country: "US", mobile: "+16122297630", documentUploaded: false },
+  { id: "3", reference: "C-102", givenName: "Faarah", middleName: null, familyName: "Jaama", country: "US", mobile: "+16125550100", documentUploaded: false },
 ];
 
 const previewDocuments: Record<string, CustomerDocument[]> = {
@@ -476,25 +476,6 @@ export default function CustomerReportPage() {
         </section>
       ) : null}
       <p>Customers: <strong>{summary ? summary.total.toLocaleString() : "…"}</strong></p>
-      {summary && summary.countries.length > 0 ? (
-        <ul className="customer-report-counts">
-          {summary.countries.map((item) => {
-            const selected = (item.country ?? "") === country;
-            const label = item.country ? names.get(item.country) ?? item.country : "No country";
-            return (
-              <li key={item.country ?? "none"}>
-                <button
-                  type="button"
-                  className={selected ? "is-selected" : undefined}
-                  onClick={() => chooseCountry(selected ? "" : item.country ?? "")}
-                >
-                  {label} {item.count.toLocaleString()}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
       {rows.length === 0 ? (
         <EmptyState title="No customers match" description="Try another name, mobile number, or country." />
       ) : (
@@ -505,8 +486,8 @@ export default function CustomerReportPage() {
             { key: "name", header: "Name" },
             { key: "mobile", header: "Mobile" },
             { key: "country", header: "Country" },
-            { key: "agent", header: "Main agent" },
             { key: "reference", header: "Reference" },
+            { key: "uploaded", header: "Document uploaded" },
             { key: "document", header: "Document" },
             { key: "edit", header: "Edit" },
           ]}
@@ -517,8 +498,8 @@ export default function CustomerReportPage() {
               name: [customer.givenName, customer.middleName, customer.familyName].filter(Boolean).join(" "),
               mobile: customer.mobile ?? "—",
               country: customer.country ? names.get(customer.country) ?? customer.country : "—",
-              agent: customer.agentName,
               reference: customer.reference,
+              uploaded: customer.documentUploaded ? "Yes" : "No",
               document: (
                 <Button
                   variant="quiet"
