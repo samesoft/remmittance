@@ -4,11 +4,15 @@ import { readDocumentText } from "./document-text";
 
 const instruction = [
   "Read the identity document in the photo.",
-  "Reply with JSON only, using the keys given_names, surname, date_of_birth, and blurry.",
+  "Reply with JSON only, using the keys given_names, surname, date_of_birth, document_number, issuing_country, issuing_state, expiry, and blurry.",
   "given_names is the given names as printed, including a middle name when it is printed with them.",
   "surname is the family name.",
   "date_of_birth is YYYY-MM-DD when both the day and the month are clear.",
-  "If a numeric date could be read as either day-first or month-first, date_of_birth is null.",
+  "document_number is the document number as printed.",
+  "issuing_country is the ISO 3166-1 alpha-2 code of the country that issued the document.",
+  "issuing_state is the state, province, or region printed as the place of issue. If the document has none, issuing_state is null.",
+  "expiry is YYYY-MM-DD when an expiry date is printed and both the day and the month are clear. If the document has no expiry date, expiry is null.",
+  "If a numeric date could be read as either day-first or month-first, that date is null.",
   "blurry is true only when the photo is too unclear to read a name.",
   "Use null for any value you cannot read. Do not guess.",
 ].join(" ");
@@ -31,7 +35,7 @@ export function readModelDocument(content: string): CaptureExtraction {
   ].filter((line) => line.length > 0);
   const read = readDocumentText(lines.join("\n"));
   if (read.status === "extracted") {
-    return read;
+    return { status: "extracted", fields: [...read.fields, ...documentFields(body)] };
   }
   if (body.blurry === true) {
     return { status: "blurry", fields: [] };
@@ -95,6 +99,67 @@ export function createOpenAiExtractionProvider(options: {
       }
     },
   };
+}
+
+function documentFields(body: Record<string, unknown>): CaptureExtraction["fields"] {
+  const fields: CaptureExtraction["fields"] = [];
+  const number = compactNumber(body.document_number);
+  if (number) {
+    fields.push({ fieldKey: "document_number", value: number, confidence: "high" });
+  }
+  const country = text(body.issuing_country)?.toUpperCase() ?? "";
+  if (/^[A-Z]{2}$/.test(country)) {
+    fields.push({ fieldKey: "issuing_country", value: country, confidence: "high" });
+  }
+  const state = issuingState(body.issuing_state);
+  if (state) {
+    fields.push({ fieldKey: "issuing_state", value: state, confidence: "high" });
+  }
+  const expiry = isoDate(text(body.expiry) ?? "");
+  if (expiry) {
+    fields.push({ fieldKey: "expiry", value: expiry, confidence: "high" });
+  }
+  return fields;
+}
+
+function issuingState(value: unknown): string | null {
+  const raw = text(value)?.replace(/\s+/g, " ") ?? "";
+  return /^[A-Za-z][A-Za-z .'-]{1,39}$/.test(raw) ? raw : null;
+}
+
+function compactNumber(value: unknown): string | null {
+  const raw = text(value);
+  if (!raw) {
+    return null;
+  }
+  const compact = raw.replace(/[\s-]/g, "");
+  return /^[A-Za-z0-9]{4,32}$/.test(compact) ? compact : null;
+}
+
+function isoDate(value: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return null;
+  }
+  return value;
+}
+
+function text(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === "null") {
+    return null;
+  }
+  return trimmed;
 }
 
 function labeled(label: string, value: unknown): string {

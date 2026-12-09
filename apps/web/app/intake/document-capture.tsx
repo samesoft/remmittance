@@ -16,6 +16,8 @@ type CaptureProps = {
   membershipId?: string;
   intakeId?: string;
   cameraOnly?: boolean;
+  filesOnly?: boolean;
+  plain?: boolean;
   onReview?: (review: Review) => void;
   onUploaded?: (review: Review) => void;
 };
@@ -168,9 +170,9 @@ export function DocumentCapture(props: CaptureProps) {
 
   return (
     <section data-capture={props.cameraOnly ? "camera" : "desk"}>
-      <h2>{props.cameraOnly ? "Take a picture" : "Document"}</h2>
+      {props.plain ? null : <h2>{props.cameraOnly ? "Take a picture" : "Document"}</h2>}
       {pending ? <p className="ui-loading" role="status">Saving the document.</p> : null}
-      {props.cameraOnly ? <p>A readable picture fills the name and date of birth. Check the spelling before you send.</p> : null}
+      {props.cameraOnly && !props.plain ? <p>A readable picture fills the name and date of birth. Check the spelling before you send.</p> : null}
       {previewCamera ? (
         <label className="camera-capture">
           Take a picture
@@ -195,7 +197,8 @@ export function DocumentCapture(props: CaptureProps) {
           const slot = review?.slots.find((item) => item.documentType === rule.documentType && item.side === side);
           return (
             <div key={key}>
-              <p>{rule.documentType} · {side === "FRONT" ? "Front" : "Back"}{rule.requirement === "REQUIRED" ? " · Required" : ""}</p>
+              {props.plain ? null : <p>{rule.documentType} · {side === "FRONT" ? "Front" : "Back"}{rule.requirement === "REQUIRED" ? " · Required" : ""}</p>}
+              {props.plain && rule.sides === "FRONT_AND_BACK" ? <p>{side === "FRONT" ? "Front" : "Back"}</p> : null}
               {previews[key] && !previews[key].endsWith(".pdf") ? <img src={previews[key]} alt="" /> : null}
               {props.cameraOnly ? (
                 <label className="camera-capture">
@@ -216,23 +219,25 @@ export function DocumentCapture(props: CaptureProps) {
                 </label>
               ) : (
                 <>
+                  {props.filesOnly ? null : (
+                    <label>
+                      Phone camera
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        disabled={pending}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) {
+                            void upload(rule, side, file);
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
                   <label>
-                    Phone camera
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      disabled={pending}
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) {
-                          void upload(rule, side, file);
-                        }
-                      }}
-                    />
-                  </label>
-                  <label>
-                    Upload a file
+                    {props.filesOnly ? "Browse" : "Upload a file"}
                     <input
                       type="file"
                       accept="image/jpeg,image/png,application/pdf"
@@ -272,13 +277,13 @@ export function DocumentCapture(props: CaptureProps) {
                 </button>
               ) : null}
               {slot?.quality === "BLURRY" ? <p>image blurry</p> : null}
-              {slot?.quality === "UNSUPPORTED" || slot?.quality === "FAILED" ? <p>Enter the details yourself. Another photo is not required.</p> : null}
+              {slot?.quality === "UNSUPPORTED" || slot?.quality === "FAILED" ? <p>{props.plain ? "The document could not be read. Take the picture again." : "Enter the details yourself. Another photo is not required."}</p> : null}
             </div>
           );
         });
       })}
       {feedback ? <p>{feedback}</p> : null}
-      {review?.needsOperatorReview ? <p>This intake is waiting for operator review.</p> : null}
+      {review?.needsOperatorReview && !props.plain ? <p>This intake is waiting for operator review.</p> : null}
     </section>
   );
 }

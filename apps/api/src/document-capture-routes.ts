@@ -162,7 +162,16 @@ export function registerDocumentCaptureRoutes(app: FastifyInstance, options: Cap
 export async function prepareIntakeSubmit(
   captures: DocumentCaptureRepository,
   intakeId: string,
-  body: { confirmNames?: boolean; firstName?: string | null; lastName?: string | null; answers?: Record<string, string> },
+  body: {
+    confirmNames?: boolean;
+    firstName?: string | null;
+    lastName?: string | null;
+    answers?: Record<string, string>;
+    documentType?: "PASSPORT" | "NATIONAL_ID" | "RESIDENCE_PERMIT" | "OTHER";
+    issuingCountry?: string;
+    expiryDate?: string;
+    documentNumber?: string;
+  },
 ): Promise<{ ok: true } | { ok: false; error: string; feedback?: string }> {
   const result = await captures.prepareSubmit({
     intakeId,
@@ -170,6 +179,10 @@ export async function prepareIntakeSubmit(
     firstName: body.firstName,
     lastName: body.lastName,
     dateOfBirth: body.answers?.date_of_birth ?? null,
+    documentType: body.documentType,
+    issuingCountry: body.issuingCountry,
+    expiryDate: body.expiryDate,
+    documentNumber: body.documentNumber,
   });
   if (result.status === "ok" || result.status === "not_found") {
     return { ok: true };

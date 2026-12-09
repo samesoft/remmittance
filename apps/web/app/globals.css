@@ -148,6 +148,63 @@ label.inline {
   cursor: pointer;
 }
 
+.scan-page {
+  width: min(28rem, 100%);
+  margin: 0 auto;
+  padding: 1.25rem 1rem 2rem;
+}
+
+.scan-page h1 {
+  margin: 0 0 1.25rem;
+  font-size: 1.6rem;
+}
+
+.scan-mobile {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.scan-mobile-value {
+  margin: 0.15rem 0 1.25rem;
+  font-size: 1.45rem;
+  font-weight: 700;
+}
+
+.scan-facts {
+  display: grid;
+  gap: 0.85rem;
+  margin: 1.25rem 0;
+}
+
+.scan-facts div {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.scan-facts dt {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.scan-facts dd {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.scan-page .camera-capture {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-height: 3rem;
+  font-size: 1.05rem;
+}
+
+.scan-page [data-capture] img {
+  width: 100%;
+  max-height: 14rem;
+}
+
 .camera-capture input {
   position: absolute;
   width: 1px;
@@ -797,12 +854,31 @@ nav.workspace-nav {
   overflow-y: auto;
 }
 
+.workspace-help {
+  flex-shrink: 0;
+  margin-top: var(--space-2);
+  color: var(--color-canvas);
+  text-decoration: none;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+}
+
 .workspace-release {
   flex-shrink: 0;
   margin: var(--space-2) 0 0;
   padding: var(--space-1) var(--space-2);
   color: var(--color-canvas);
   font-size: 0.85rem;
+}
+
+.help-page .help-download {
+  margin: 0 0 var(--space-2);
+  font-size: 1.05rem;
+}
+
+.help-page .help-download a {
+  color: var(--color-info);
+  font-weight: 650;
 }
 
 nav.workspace-nav a {

@@ -176,6 +176,9 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
             </Link>
           ))}
         </nav>
+        <Link href="/help" className="workspace-help">
+          Help
+        </Link>
         <p className="workspace-release">{releaseMark}</p>
       </aside>
       <div className="workspace-content">

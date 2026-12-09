@@ -12,7 +12,16 @@ type IntakeLinkRouteOptions = {
   nodeEnv?: string;
   prepareSubmit?: (
     intakeId: string,
-    body: { confirmNames?: boolean; firstName?: string | null; lastName?: string | null; answers?: Record<string, string> },
+    body: {
+      confirmNames?: boolean;
+      firstName?: string | null;
+      lastName?: string | null;
+      answers?: Record<string, string>;
+      documentType?: "PASSPORT" | "NATIONAL_ID" | "RESIDENCE_PERMIT" | "OTHER";
+      issuingCountry?: string;
+      expiryDate?: string;
+      documentNumber?: string;
+    },
   ) => Promise<{ ok: true } | { ok: false; error: string; feedback?: string }>;
 };
 

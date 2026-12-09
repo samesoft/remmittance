@@ -32,6 +32,7 @@ export type PublicIntake = {
   firstName: string | null;
   middleName: string | null;
   lastName: string | null;
+  mobile: string | null;
   residenceCountry: string | null;
   residenceRegion: string | null;
   intakeRole: string;
@@ -427,6 +428,7 @@ async function publicIntake(prisma: PrismaClient, intakeId: string, replayed: bo
     firstName: row.firstName,
     middleName: row.middleName,
     lastName: row.lastName,
+    mobile: row.pendingE164 ?? row.whatsappE164,
     residenceCountry: row.residenceCountry?.trim() ?? "",
     residenceRegion: row.residenceRegion,
     intakeRole: row.intakeRole,
@@ -458,6 +460,7 @@ function toPublic(view: IntakeView, replayed: boolean): PublicIntake {
     firstName: view.firstName,
     middleName: view.middleName,
     lastName: view.lastName,
+    mobile: view.mobile,
     residenceCountry: view.residenceCountry,
     residenceRegion: view.residenceRegion,
     intakeRole: view.intakeRole,

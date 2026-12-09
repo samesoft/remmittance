@@ -128,7 +128,37 @@ function browserOrigin(origin: string | undefined): string | undefined {
   if (process.env.NODE_ENV === "production") {
     return process.env.WEB_ORIGIN && origin === process.env.WEB_ORIGIN ? origin : undefined;
   }
-  return /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin) ? origin : undefined;
+  return developmentPageOrigin(origin);
+}
+
+function developmentPageOrigin(origin: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "http:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash || !url.port) {
+    return undefined;
+  }
+  const host = url.hostname;
+  if (host === "127.0.0.1" || host === "localhost" || privateLanHost(host)) {
+    return origin;
+  }
+  return undefined;
+}
+
+function privateLanHost(host: string): boolean {
+  const parts = host.split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part))) {
+    return false;
+  }
+  const octets = parts.map((part) => Number(part));
+  if (octets.some((octet) => octet > 255)) {
+    return false;
+  }
+  const [first = -1, second = -1] = octets;
+  return first === 10 || (first === 192 && second === 168) || (first === 172 && second >= 16 && second <= 31);
 }
 
 export function redactIntakeUrl(url: string): string {

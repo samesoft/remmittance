@@ -2,12 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { PrismaClient } from "./generated/prisma/client";
 import type { FormResult } from "./customer-forms";
 
-const fieldKeys = ["given_names", "surname", "date_of_birth", "document_number", "issuing_country", "expiry"] as const;
+const fieldKeys = ["given_names", "surname", "date_of_birth", "document_number", "issuing_country", "issuing_state", "expiry"] as const;
 const supportedByDocument: Record<string, ReadonlyArray<(typeof fieldKeys)[number]>> = {
   PASSPORT: fieldKeys,
   NATIONAL_ID: fieldKeys,
   RESIDENCE_PERMIT: fieldKeys,
-  OTHER: ["document_number", "issuing_country", "expiry"],
+  OTHER: ["document_number", "issuing_country", "issuing_state", "expiry"],
 };
 
 export type CaptureField = {
@@ -79,6 +79,10 @@ export type DocumentCaptureRepository = {
     firstName?: string | null;
     lastName?: string | null;
     dateOfBirth?: string | null;
+    documentType?: string | null;
+    issuingCountry?: string | null;
+    expiryDate?: string | null;
+    documentNumber?: string | null;
   }): Promise<FormResult<{ needsOperatorReview: boolean }>>;
 };
 
@@ -205,6 +209,7 @@ export function createDocumentCapture(prisma: PrismaClient): DocumentCaptureRepo
       }
       if (session.captures.length > 0) {
         await confirmFields(prisma, input);
+        await recordedDocumentType(prisma, input);
       }
       const needsOperatorReview = session.captures.some((capture) => capture.quality === "FAILED" || capture.quality === "UNSUPPORTED")
         || session.extractionFields.some((field) => field.confidence !== "high");
@@ -314,8 +319,18 @@ function cleanSuggestion(field: CaptureField): string | null {
   if (field.confidence !== "high" || !field.value) {
     return null;
   }
-  if (field.fieldKey === "date_of_birth") {
+  if (field.fieldKey === "date_of_birth" || field.fieldKey === "expiry") {
     return /^\d{4}-\d{2}-\d{2}$/.test(field.value) ? field.value : null;
+  }
+  if (field.fieldKey === "issuing_country") {
+    return /^[A-Za-z]{2}$/.test(field.value) ? field.value.toUpperCase() : null;
+  }
+  if (field.fieldKey === "issuing_state") {
+    const state = field.value.trim().replace(/\s+/g, " ");
+    return /^[A-Za-z][A-Za-z .'-]{1,39}$/.test(state) ? state : null;
+  }
+  if (field.fieldKey === "document_number") {
+    return /^[A-Za-z0-9]{4,32}$/.test(field.value) ? field.value : null;
   }
   return field.value;
 }
@@ -324,15 +339,54 @@ function ambiguousOr(confidence: CaptureField["confidence"]): CaptureField["conf
   return confidence === "ambiguous" ? "ambiguous" : confidence;
 }
 
+const recordedTypes = new Set(["PASSPORT", "NATIONAL_ID", "RESIDENCE_PERMIT", "OTHER"]);
+
 async function confirmFields(
   prisma: PrismaClient,
-  input: { intakeId: string; firstName?: string | null; lastName?: string | null; dateOfBirth?: string | null },
+  input: {
+    intakeId: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    dateOfBirth?: string | null;
+    issuingCountry?: string | null;
+    expiryDate?: string | null;
+    documentNumber?: string | null;
+  },
 ): Promise<void> {
   await confirmOne(prisma, input.intakeId, "given_names", input.firstName);
   await confirmOne(prisma, input.intakeId, "surname", input.lastName);
   if (input.dateOfBirth && /^\d{4}-\d{2}-\d{2}$/.test(input.dateOfBirth)) {
     await confirmOne(prisma, input.intakeId, "date_of_birth", input.dateOfBirth);
   }
+  if (input.issuingCountry && /^[A-Za-z]{2}$/.test(input.issuingCountry)) {
+    await confirmOne(prisma, input.intakeId, "issuing_country", input.issuingCountry.toUpperCase());
+  }
+  if (input.expiryDate && /^\d{4}-\d{2}-\d{2}$/.test(input.expiryDate)) {
+    await confirmOne(prisma, input.intakeId, "expiry", input.expiryDate);
+  }
+  if (input.documentNumber && /^[A-Za-z0-9]{4,32}$/.test(input.documentNumber)) {
+    await confirmOne(prisma, input.intakeId, "document_number", input.documentNumber);
+  }
+}
+
+async function recordedDocumentType(
+  prisma: PrismaClient,
+  input: { intakeId: string; documentType?: string | null },
+): Promise<void> {
+  if (!input.documentType || !recordedTypes.has(input.documentType)) {
+    return;
+  }
+  const fronts = await prisma.intakeDocumentCapture.findMany({
+    where: { intakeSessionId: input.intakeId, side: "FRONT" },
+  });
+  const front = fronts.length === 1 ? fronts[0] : undefined;
+  if (!front || front.documentType === input.documentType) {
+    return;
+  }
+  await prisma.intakeDocumentCapture.update({
+    where: { id: front.id },
+    data: { documentType: input.documentType },
+  });
 }
 
 async function confirmOne(prisma: PrismaClient, intakeId: string, fieldKey: string, value: string | null | undefined): Promise<void> {

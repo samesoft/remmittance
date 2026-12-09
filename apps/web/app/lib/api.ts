@@ -46,7 +46,34 @@ const principalKey = "remit.principal";
 const principalCookie = "remit_principal";
 
 export function apiBaseUrl(): string {
-  return process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:3001";
+  const configured = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:3001";
+  if (typeof window === "undefined") {
+    return configured;
+  }
+  try {
+    const url = new URL(configured);
+    const pageHost = window.location.hostname;
+    if ((url.hostname === "127.0.0.1" || url.hostname === "localhost") && privateLanHost(pageHost)) {
+      url.hostname = pageHost;
+      return url.origin;
+    }
+  } catch {
+    return configured;
+  }
+  return configured;
+}
+
+function privateLanHost(host: string): boolean {
+  const parts = host.split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part))) {
+    return false;
+  }
+  const octets = parts.map((part) => Number(part));
+  if (octets.some((octet) => octet > 255)) {
+    return false;
+  }
+  const [first = -1, second = -1] = octets;
+  return first === 10 || (first === 192 && second === 168) || (first === 172 && second >= 16 && second <= 31);
 }
 
 export function readToken(): string {

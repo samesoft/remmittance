@@ -57,6 +57,12 @@ const employmentOptions = [
   ["retired", "Retired"],
   ["other", "Other"],
 ] as const;
+const documentSuggestionKeys = new Set(["document_number", "issuing_country", "expiry"]);
+const suggestionLabels: Record<string, string> = {
+  given_names: "Given names",
+  surname: "Surname",
+  date_of_birth: "Date of birth",
+};
 const documentLabels: Record<string, string> = {
   PASSPORT: "Passport",
   NATIONAL_ID: "National ID",
@@ -102,7 +108,14 @@ export function RegisterSender({
   const [nationalNumber, setNationalNumber] = useState(initialDigits);
   const [mobileDigits, setMobileDigits] = useState(initialDigits);
   const [residenceCountry, setResidenceCountry] = useState("");
+  const [documentType, setDocumentType] = useState("");
+  const [expiryDate, setExpiryDate] = useState("");
+  const [issuingCountry, setIssuingCountry] = useState("");
+  const [documentNumber, setDocumentNumber] = useState("");
   const [consent, setConsent] = useState(false);
+  const [operatorCountry, setOperatorCountry] = useState("");
+  const [operatorNumber, setOperatorNumber] = useState("");
+  const [operatorConsent, setOperatorConsent] = useState(false);
   const [manualLink, setManualLink] = useState("");
   const [copyNote, setCopyNote] = useState("");
   const [error, setError] = useState("");
@@ -127,6 +140,10 @@ export function RegisterSender({
     setLastName("");
     setAnswers(initialAnswers(initialMobile));
     setSuggestions([]);
+    setDocumentType("");
+    setExpiryDate("");
+    setIssuingCountry("");
+    setDocumentNumber("");
     setError("");
     setMethod("manual");
     setManualLink("");
@@ -221,7 +238,18 @@ export function RegisterSender({
     }
   }, [callingCodes, phoneChosen, phoneCountry, preferredCalling, preview?.senderCountry, preview?.outletCountry]);
 
-  async function ensureSession(capture: "device" | "whatsapp", phone?: string): Promise<StartedIntake | null> {
+  useEffect(() => {
+    if (!operatorCountry && phoneCountry) {
+      setOperatorCountry(phoneCountry);
+    }
+  }, [operatorCountry, phoneCountry]);
+
+  async function ensureSession(
+    capture: "device" | "whatsapp",
+    phone?: string,
+    agreed?: boolean,
+    options?: { keepExistingId?: boolean },
+  ): Promise<StartedIntake | null> {
     if (!/^[A-Z]{2}$/.test(residenceCountry)) {
       setError("This agent has no country. Set the branch country or the main agent country before registering a sender.");
       return null;
@@ -241,7 +269,7 @@ export function RegisterSender({
       body: JSON.stringify({
         capture,
         whatsappE164: phone,
-        consent: capture === "whatsapp" ? consent : undefined,
+        consent: capture === "whatsapp" ? agreed ?? consent : undefined,
         residenceCountry,
         intakeRole: "SENDER",
       }),
@@ -254,7 +282,9 @@ export function RegisterSender({
           : "Unable to start registration.");
       return null;
     }
-    setIntakeId(created.data.id);
+    if (!(options?.keepExistingId && intakeId)) {
+      setIntakeId(created.data.id);
+    }
     if (preview?.formVersionId && created.data.formVersionId !== preview.formVersionId) {
       setPreview((current) => current ? {
         ...current,
@@ -289,6 +319,10 @@ export function RegisterSender({
       setError("Enter the mobile number after the country code.");
       return;
     }
+    if (method === "scan" && documentType === "PASSPORT" && !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
+      setError("Enter the passport expiry date.");
+      return;
+    }
     setPending(true);
     const started = await ensureSession("device");
     if (!started) {
@@ -314,6 +348,7 @@ export function RegisterSender({
       residenceCountry,
       answers: nextAnswers,
       confirmNames: true,
+      ...scannedDocument(),
     };
     const saved = await apiRequest(`/customer-intakes/${started.id}`, session.token, {
       method: "PUT",
@@ -384,6 +419,22 @@ export function RegisterSender({
     return callingCodes.find((country) => country.code === phoneCountry)?.callingCode ?? "";
   }
 
+  function customerMobile(): string | null {
+    const phoneEntry = mobileEntry(residenceCountry);
+    return phoneEntry ? composeE164(phoneEntry.callingCode, mobileDigits) : null;
+  }
+
+  function chooseMethod(next: "manual" | "scan" | "whatsapp"): void {
+    setMethod(next);
+    setError("");
+    setNotice("");
+    setCopyNote("");
+    setManualLink("");
+    if (next === "scan" && !intakeId) {
+      void ensureSession("device");
+    }
+  }
+
   function readyPhone(): string | null {
     const phone = composeE164(selectedCallingCode(), nationalNumber);
     if (!phone) {
@@ -402,6 +453,75 @@ export function RegisterSender({
       return;
     }
     writeCounterTransfer({ ...readCounterTransfer(), pendingSlot: "sender", pendingIntakeId: id });
+  }
+
+  function readyOperatorPhone(): string | null {
+    const calling = callingCodes.find((country) => country.code === operatorCountry)?.callingCode ?? "";
+    const phone = composeE164(calling, operatorNumber);
+    if (!phone) {
+      setError("Enter your mobile number.");
+      return null;
+    }
+    if (!operatorConsent) {
+      setError("Confirm that the scan link should go to your phone.");
+      return null;
+    }
+    return phone;
+  }
+
+  async function rememberCustomerMobile(id: string): Promise<void> {
+    const phone = customerMobile();
+    if (!phone) {
+      return;
+    }
+    await apiRequest(`/customer-intakes/${id}`, session.token, {
+      method: "PUT",
+      headers: headers(),
+      body: JSON.stringify({ mobile: phone }),
+    });
+  }
+
+  async function sendOperatorLink(copyOnly: boolean): Promise<void> {
+    setError("");
+    setNotice("");
+    setCopyNote("");
+    const phone = readyOperatorPhone();
+    if (!phone) {
+      return;
+    }
+    setPending(true);
+    const started = await ensureSession("whatsapp", phone, true, { keepExistingId: true });
+    if (!started) {
+      setPending(false);
+      return;
+    }
+    await rememberCustomerMobile(started.id);
+    if (copyOnly) {
+      const created = await apiRequest<{ link: string }>(`/customer-intakes/${started.id}/manual-link`, session.token, {
+        method: "POST",
+        headers: headers(),
+      });
+      setPending(false);
+      if (!created.ok || !created.data.link) {
+        setError("The link could not be created.");
+        return;
+      }
+      setManualLink(created.data.link);
+      setNotice("Link created. Open it on your phone and scan the document.");
+      return;
+    }
+    const sent = await apiRequest<{ deliveryStatus: string }>(`/customer-intakes/${started.id}/whatsapp-link`, session.token, {
+      method: "POST",
+      headers: headers(),
+    });
+    setPending(false);
+    if (!sent.ok) {
+      setError("The link could not be sent to your phone. Create a link and open it there.");
+      return;
+    }
+    setNotice(sent.data.deliveryStatus === "SENT"
+      ? "The link was sent to your phone. Open it and scan the document."
+      : "WhatsApp delivery failed. Create a link and open it on your phone.");
   }
 
   async function sendLink(): Promise<void> {
@@ -495,6 +615,39 @@ export function RegisterSender({
     );
   }
 
+  function scannedDocument(): { documentType?: string; issuingCountry?: string; expiryDate?: string; documentNumber?: string } {
+    if (method !== "scan") {
+      return {};
+    }
+    return {
+      ...(documentType ? { documentType } : {}),
+      ...( /^[A-Z]{2}$/.test(issuingCountry) ? { issuingCountry } : {}),
+      ...( /^\d{4}-\d{2}-\d{2}$/.test(expiryDate) ? { expiryDate } : {}),
+      ...( /^[A-Za-z0-9]{4,32}$/.test(documentNumber) ? { documentNumber } : {}),
+    };
+  }
+
+  function applyScannedDocument(review: { slots: Array<{ documentType: string; side: string; quality: string }>; suggestions: Array<{ fieldKey: string; value: string | null }> }): void {
+    const front = review.slots.find((slot) => slot.side === "FRONT" && slot.quality === "ACCEPTED")
+      ?? review.slots.find((slot) => slot.side === "FRONT");
+    if (front && front.documentType in documentLabels) {
+      setDocumentType(front.documentType);
+    }
+    const read = (key: string) => review.suggestions.find((field) => field.fieldKey === key)?.value?.trim() ?? "";
+    const expiry = read("expiry");
+    const country = read("issuing_country").toUpperCase();
+    const number = read("document_number").replace(/[\s-]/g, "");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(expiry)) {
+      setExpiryDate(expiry);
+    }
+    if (/^[A-Z]{2}$/.test(country)) {
+      setIssuingCountry(country);
+    }
+    if (/^[A-Za-z0-9]{4,32}$/.test(number)) {
+      setDocumentNumber(number);
+    }
+  }
+
   function applySuggestion(suggestion: Suggestion): void {
     if (suggestion.fieldKey === "first_name") {
       setFirstName(suggestion.value);
@@ -528,35 +681,74 @@ export function RegisterSender({
             <p className="error">This agent has no country. Set the branch country or the main agent country before registering a sender.</p>
           ) : null}
           <div className="choice-row">
-            <button type="button" aria-pressed={method === "manual"} onClick={() => setMethod("manual")}>Enter manually</button>
-            <button type="button" className="secondary" aria-pressed={method === "scan"} onClick={() => setMethod("scan")}>Scan document</button>
-            <button type="button" className="secondary" aria-pressed={method === "whatsapp"} onClick={() => setMethod("whatsapp")}>Send WhatsApp link</button>
+            <button type="button" aria-pressed={method === "manual"} onClick={() => chooseMethod("manual")}>Enter manually</button>
+            <button type="button" className="secondary" aria-pressed={method === "scan"} onClick={() => chooseMethod("scan")}>Scan document</button>
+            <button type="button" className="secondary" aria-pressed={method === "whatsapp"} onClick={() => chooseMethod("whatsapp")}>Send to customer</button>
           </div>
-          {method === "scan" && intakeId ? (
-            <DocumentCapture
-              operatorToken={session.token}
-              membershipId={readMembershipId()}
-              intakeId={intakeId || undefined}
-              onReview={(review) => {
-                const labels = new Map((preview.fields ?? []).map((field) => [field.fieldKey, field.label]));
-                setSuggestions(review.suggestions.flatMap((suggestion) => {
-                  if (!suggestion.value) {
-                    return [];
-                  }
-                  return [{
-                    fieldKey: suggestion.fieldKey,
-                    label: labels.get(suggestion.fieldKey) ?? suggestion.fieldKey,
-                    value: suggestion.value,
-                  }];
-                }));
-                if (!intakeId) {
-                  void ensureSession("device");
-                }
-              }}
-            />
-          ) : null}
-          {method === "scan" && !intakeId ? (
-            <button type="button" onClick={() => void ensureSession("device")}>Prepare scan</button>
+          {method === "scan" ? (
+            <div className="intake-span">
+              <p>Browse a document file on this computer.</p>
+              {intakeId ? (
+                <DocumentCapture
+                  operatorToken={session.token}
+                  membershipId={readMembershipId()}
+                  intakeId={intakeId}
+                  filesOnly
+                  onReview={(review) => {
+                    const labels = new Map((preview.fields ?? []).map((field) => [field.fieldKey, field.label]));
+                    applyScannedDocument(review);
+                    setSuggestions(review.suggestions.flatMap((suggestion) => {
+                      if (!suggestion.value || documentSuggestionKeys.has(suggestion.fieldKey)) {
+                        return [];
+                      }
+                      return [{
+                        fieldKey: suggestion.fieldKey,
+                        label: labels.get(suggestion.fieldKey) ?? suggestionLabels[suggestion.fieldKey] ?? suggestion.fieldKey,
+                        value: suggestion.value,
+                      }];
+                    }));
+                  }}
+                />
+              ) : (
+                <button type="button" disabled={pending} onClick={() => void ensureSession("device")}>
+                  {pending ? "Preparing..." : "Prepare scan"}
+                </button>
+              )}
+              <p>Or send the link to your phone and scan the document there.</p>
+              <label>
+                Your calling code
+                <select value={operatorCountry} onChange={(event) => setOperatorCountry(event.target.value)}>
+                  {callingCodes.length === 0 ? <option value="">No countries yet</option> : null}
+                  {callingCodes.map((option) => (
+                    <option key={option.code} value={option.code}>{option.name} +{option.callingCode}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Your mobile number
+                <input value={operatorNumber} inputMode="tel" onChange={(event) => setOperatorNumber(event.target.value)} />
+              </label>
+              <label className="inline">
+                <input type="checkbox" checked={operatorConsent} onChange={(event) => setOperatorConsent(event.target.checked)} />
+                Send the scan link to my phone
+              </label>
+              <div className="actions">
+                <button type="button" disabled={pending || callingCodes.length === 0} onClick={() => void sendOperatorLink(false)}>
+                  {pending ? "Sending..." : "Send to my phone"}
+                </button>
+                <button type="button" className="secondary" disabled={pending || callingCodes.length === 0} onClick={() => void sendOperatorLink(true)}>
+                  {pending ? "Saving..." : "Create link"}
+                </button>
+              </div>
+              {manualLink && method === "scan" ? (
+                <label>
+                  Scan link
+                  <input id="registration-link" readOnly value={manualLink} onFocus={(event) => event.currentTarget.select()} />
+                </label>
+              ) : null}
+              {manualLink && method === "scan" ? <button type="button" onClick={copyManualLink}>Copy</button> : null}
+              {copyNote && method === "scan" ? <p>{copyNote}</p> : null}
+            </div>
           ) : null}
           {suggestions.length > 0 ? (
             <div>
@@ -577,7 +769,37 @@ export function RegisterSender({
                 void saveSender();
               }}
             >
-              <p className="intake-span">Required fields are labeled Required. Date of birth can be left empty.</p>
+              <p className="intake-span">{method === "scan" ? "Check the document details, then save the sender." : "Required fields are labeled Required. Date of birth can be left empty."}</p>
+              {method === "scan" ? (
+                <>
+                  <label>
+                    Document type
+                    <select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
+                      <option value="">Choose</option>
+                      {Object.entries(documentLabels).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Issuing country
+                    <select value={issuingCountry} onChange={(event) => setIssuingCountry(event.target.value)}>
+                      <option value="">Choose</option>
+                      {countries.map((item) => (
+                        <option key={item.code} value={item.code}>{item.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Expiry date{documentType === "PASSPORT" ? " · Required" : ""}
+                    <input type="date" value={expiryDate} onChange={(event) => setExpiryDate(event.target.value)} />
+                  </label>
+                  <label>
+                    Document number
+                    <input value={documentNumber} onChange={(event) => setDocumentNumber(event.target.value.replace(/[\s-]/g, "").slice(0, 32))} />
+                  </label>
+                </>
+              ) : null}
               {formFields.map((field) => (
                 <IntakeControl
                   key={field.fieldKey}
@@ -622,6 +844,7 @@ export function RegisterSender({
                 void sendLink();
               }}
             >
+              <p>The customer opens the link and scans the document.</p>
               <label>
                 Calling code
                 <select

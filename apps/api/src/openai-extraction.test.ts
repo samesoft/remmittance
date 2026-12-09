@@ -15,6 +15,60 @@ test("a model reading fills the name and an unambiguous date", () => {
   assert.equal(value(read, "date_of_birth"), "1992-01-20");
 });
 
+test("a model reading fills the document number, issuing country, and expiry when they are printed", () => {
+  const read = readModelDocument(JSON.stringify({
+    given_names: "Amina",
+    surname: "Hassan",
+    date_of_birth: "1992-01-20",
+    document_number: "AB 123456",
+    issuing_country: "ke",
+    expiry: "2030-01-02",
+    blurry: false,
+  }));
+  assert.equal(value(read, "document_number"), "AB123456");
+  assert.equal(value(read, "issuing_country"), "KE");
+  assert.equal(value(read, "expiry"), "2030-01-02");
+  assert.equal(value(read, "issuing_state"), "");
+});
+
+test("a printed state is kept and a missing state stays blank", () => {
+  const printed = readModelDocument(JSON.stringify({
+    given_names: "Amina",
+    surname: "Hassan",
+    date_of_birth: "1992-01-20",
+    document_number: "AB123456",
+    issuing_country: "US",
+    issuing_state: "California",
+    expiry: "2030-01-02",
+    blurry: false,
+  }));
+  assert.equal(value(printed, "issuing_state"), "California");
+  const blank = readModelDocument(JSON.stringify({
+    given_names: "Amina",
+    surname: "Hassan",
+    date_of_birth: "1992-01-20",
+    issuing_country: "CA",
+    issuing_state: null,
+    blurry: false,
+  }));
+  assert.equal(value(blank, "issuing_state"), "");
+});
+
+test("a document with no expiry leaves that date blank", () => {
+  const read = readModelDocument(JSON.stringify({
+    given_names: "Amina",
+    surname: "Hassan",
+    date_of_birth: "1992-01-20",
+    document_number: "AB123456",
+    issuing_country: "Kenya",
+    expiry: null,
+    blurry: false,
+  }));
+  assert.equal(value(read, "document_number"), "AB123456");
+  assert.equal(value(read, "issuing_country"), "");
+  assert.equal(value(read, "expiry"), "");
+});
+
 test("a numeric date that could be either order stays blank", () => {
   const read = readModelDocument(JSON.stringify({
     given_names: "Samir",

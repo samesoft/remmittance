@@ -420,8 +420,9 @@ async function issuingCountry(prisma: PrismaClient, intakeId: string): Promise<s
   const field = await prisma.intakeExtractionField.findUnique({
     where: { intakeSessionId_fieldKey: { intakeSessionId: intakeId, fieldKey: "issuing_country" } },
   });
-  if (field?.confidence === "high" && field.suggestedValue && /^[A-Za-z]{2}$/.test(field.suggestedValue)) {
-    return field.suggestedValue.toUpperCase();
+  const recorded = field?.confirmedValue || (field?.confidence === "high" ? field.suggestedValue : null);
+  if (recorded && /^[A-Za-z]{2}$/.test(recorded)) {
+    return recorded.toUpperCase();
   }
   const session = await prisma.customerIntakeSession.findUnique({ where: { id: intakeId }, select: { residenceCountry: true } });
   return session?.residenceCountry?.trim() || "US";

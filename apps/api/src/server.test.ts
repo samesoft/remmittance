@@ -9,6 +9,32 @@ import { buildApp } from "./server";
 const secret = "super-secret-password";
 const leakedUrl = `postgresql://postgres:${secret}@127.0.0.1:54322/postgres`;
 
+test("development accepts a private Wi-Fi page and rejects a public origin", async () => {
+  const app = buildApp({
+    checkDatabase: async () => true,
+  });
+
+  try {
+    const phone = await app.inject({
+      method: "OPTIONS",
+      url: "/intake-links/exchange",
+      headers: { origin: "http://192.168.100.103:3000" },
+    });
+    assert.equal(phone.statusCode, 204);
+    assert.equal(phone.headers["access-control-allow-origin"], "http://192.168.100.103:3000");
+
+    const stranger = await app.inject({
+      method: "OPTIONS",
+      url: "/intake-links/exchange",
+      headers: { origin: "https://example.com" },
+    });
+    assert.equal(stranger.statusCode, 403);
+    assert.equal(stranger.headers["access-control-allow-origin"], undefined);
+  } finally {
+    await app.close();
+  }
+});
+
 test("GET /health/live does not call the database", async () => {
   const app = buildApp({
     checkDatabase: async () => {

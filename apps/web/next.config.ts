@@ -4,7 +4,7 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ["@remit/contracts"],
   distDir: process.env.NEXT_DIST_DIR || ".next",
-  allowedDevOrigins: ["127.0.0.1"],
+  allowedDevOrigins: ["127.0.0.1", "192.168.*.*", "10.*.*.*"],
   async headers() {
     return [
       {
