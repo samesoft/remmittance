@@ -32,27 +32,79 @@ test("a model reading fills the document number, issuing country, and expiry whe
   assert.equal(value(read, "issuing_state"), "");
 });
 
-test("a passport name comes from the checked machine line, not a guessed spelling", () => {
+test("a printed given name is kept when the machine line disagrees by one letter", () => {
   const read = readModelDocument(JSON.stringify({
-    given_names: "LENAJ",
-    surname: "BERG",
+    given_names: "MARIAM",
+    surname: "HASSAN",
     date_of_birth: "1990-01-01",
     document_number: "L898902C3",
     issuing_country: "CA",
     issuing_authority: "OTTAWA",
     issuing_region: "OTTAWA",
     mrz: [
-      "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
+      "P<UTOHASSAN<<MARIAN<<<<<<<<<<<<<<<<<<<<<<<<<",
       "L898902C36UTO7408122F1204159ZE184226B<<<<<10",
     ],
     blurry: false,
   }), "PASSPORT");
   assert.equal(read.status, "extracted");
-  assert.equal(value(read, "given_names"), "ANNA MARIA");
-  assert.equal(value(read, "surname"), "ERIKSSON");
+  assert.equal(value(read, "given_names"), "MARIAM");
+  assert.equal(read.fields.find((field) => field.fieldKey === "given_names")?.source, "printed_text");
+  assert.equal(read.fields.find((field) => field.fieldKey === "given_names")?.confidence, "ambiguous");
+  assert.equal(read.givenNameReview?.machine, "MARIAN");
+  assert.equal(read.givenNameReview?.reason, "mismatch");
+  assert.equal(read.fields.some((field) => field.value === "MARIAN"), false);
+  assert.equal(value(read, "surname"), "HASSAN");
   assert.equal(value(read, "document_number"), "L898902C3");
   assert.equal(value(read, "date_of_birth"), "1974-08-12");
   assert.equal(value(read, "issuing_state"), "");
+});
+
+test("MARY ANN is kept as two given names", () => {
+  const read = readModelDocument(JSON.stringify({
+    given_names: "MARY ANN",
+    surname: "HASSAN",
+    mrz: [
+      "P<UTOHASSAN<<MARY<ANN<<<<<<<<<<<<<<<<<<<<<<<",
+      "L898902C36UTO7408122F1204159ZE184226B<<<<<10",
+    ],
+    blurry: false,
+  }), "PASSPORT");
+  assert.equal(value(read, "given_names"), "MARY ANN");
+  assert.equal(read.givenNameReview?.needsReview, false);
+  assert.equal(read.fields.filter((field) => field.fieldKey === "given_names").length, 1);
+});
+
+test("José keeps the printed accent beside a JOSE machine line", () => {
+  const read = readModelDocument(JSON.stringify({
+    given_names: "José",
+    surname: "ALVAREZ",
+    mrz: [
+      "P<UTOALVAREZ<<JOSE<<<<<<<<<<<<<<<<<<<<<<<<<<",
+      "L898902C36UTO7408122F1204159ZE184226B<<<<<10",
+    ],
+    blurry: false,
+  }), "PASSPORT");
+  assert.equal(value(read, "given_names"), "José");
+  assert.equal(read.givenNameReview?.machine, "JOSE");
+  assert.equal(read.givenNameReview?.needsReview, false);
+  assert.equal(read.fields.find((field) => field.fieldKey === "given_names")?.confidence, "missing");
+});
+
+test("a blurry passport does not invent a given name from the machine line", () => {
+  const read = readModelDocument(JSON.stringify({
+    given_names: "MARIAM",
+    surname: "HASSAN",
+    mrz: [
+      "P<UTOHASSAN<<MARIAM<<<<<<<<<<<<<<<<<<<<<<<<<",
+      "L898902C36UTO7408122F1204159ZE184226B<<<<<10",
+    ],
+    blurry: true,
+  }), "PASSPORT");
+  assert.equal(read.status, "blurry");
+  assert.equal(value(read, "given_names"), "");
+  assert.equal(read.givenNameReview?.printed, null);
+  assert.equal(read.givenNameReview?.reason, "unreadable");
 });
 
 test("a printed number that disagrees with the machine line needs review", () => {

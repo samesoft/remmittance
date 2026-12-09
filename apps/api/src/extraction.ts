@@ -1,8 +1,9 @@
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
+import { compareGivenNames } from "@remit/contracts";
 import type { CaptureExtraction, CaptureField } from "@remit/db";
 import Tesseract from "tesseract.js";
-import { readDocumentText } from "./document-text";
+import { inspectPassportMrz, labeledGivenName, readDocumentText } from "./document-text";
 
 const require = createRequire(import.meta.url);
 const trainedEnglish = require("@tesseract.js-data/eng") as { langPath: string };
@@ -116,11 +117,38 @@ export function createTesseractExtractionProvider(): DocumentExtractionProvider 
       }
       try {
         const text = await recognize(input.bytes);
-        return readDocumentText(text);
+        const read = readDocumentText(text);
+        if (input.documentType !== "PASSPORT") {
+          return read;
+        }
+        return passportGivenReading(read, text);
       } catch {
         return { status: "failed", fields: [] };
       }
     },
+  };
+}
+
+function passportGivenReading(read: CaptureExtraction, text: string): CaptureExtraction {
+  const machine = inspectPassportMrz(text);
+  const review = compareGivenNames(labeledGivenName(text), machine.zoneFound ? machine.givenNames : null, {
+    mrzPresent: machine.zoneFound,
+    incomplete: machine.zoneFound && machine.incomplete,
+    ambiguous: machine.ambiguousSplit,
+  });
+  const fields = read.fields.filter((field) => field.fieldKey !== "given_names");
+  if (review.printed) {
+    fields.unshift({
+      fieldKey: "given_names",
+      value: review.printed,
+      confidence: review.needsReview ? "ambiguous" : "high",
+      source: "printed_text",
+    });
+  }
+  return {
+    status: fields.length > 0 ? "extracted" : read.status,
+    fields,
+    givenNameReview: machine.zoneFound || review.printed ? review : undefined,
   };
 }
 

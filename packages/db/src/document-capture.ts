@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import type { GivenNameReview } from "@remit/contracts";
 import { PrismaClient } from "./generated/prisma/client";
 import type { FormResult } from "./customer-forms";
 
@@ -26,6 +27,7 @@ export type CaptureExtraction = {
   status: "extracted" | "failed" | "blurry" | "unsupported_layout";
   fields: CaptureField[];
   conflicts?: CaptureConflict[];
+  givenNameReview?: GivenNameReview;
 };
 
 export type CaptureSlot = {
@@ -42,6 +44,7 @@ export type CaptureSuggestion = {
   confidence: string;
   source: string;
   corrected: boolean;
+  nameReview?: boolean;
 };
 
 export type CaptureReview = {
@@ -83,6 +86,7 @@ export type DocumentCaptureRepository = {
   prepareSubmit(input: {
     intakeId: string;
     confirmNames?: boolean;
+    givenNameConfirmed?: boolean;
     firstName?: string | null;
     lastName?: string | null;
     dateOfBirth?: string | null;
@@ -197,7 +201,7 @@ export function createDocumentCapture(prisma: PrismaClient): DocumentCaptureRepo
           capture.documentType,
           input.extraction.fields.filter((field) => !blocked.has(field.fieldKey)),
         );
-        if ((input.extraction.conflicts ?? []).length > 0) {
+        if ((input.extraction.conflicts ?? []).length > 0 || input.extraction.givenNameReview?.needsReview) {
           await prisma.customerIntakeSession.update({
             where: { id: input.intakeId },
             data: { needsOperatorReview: true },
@@ -225,6 +229,15 @@ export function createDocumentCapture(prisma: PrismaClient): DocumentCaptureRepo
       }
       if (session.captures.length > 0 && input.confirmNames !== true) {
         return { status: "invalid", reason: "name_confirmation_required" };
+      }
+      const given = session.extractionFields.find((field) => field.fieldKey === "given_names");
+      if (given?.confidence === "ambiguous" && !given.confirmedValue) {
+        const submitted = input.firstName?.trim() ?? "";
+        const suggested = given.suggestedValue?.trim() ?? "";
+        const corrected = submitted.length > 0 && submitted !== suggested;
+        if (!submitted || (!corrected && input.givenNameConfirmed !== true)) {
+          return { status: "invalid", reason: "given_name_review_required" };
+        }
       }
       if (session.captures.length > 0) {
         await confirmFields(prisma, input);
@@ -314,6 +327,9 @@ async function storeSuggestions(
     const existing = await prisma.intakeExtractionField.findUnique({
       where: { intakeSessionId_fieldKey: { intakeSessionId: intakeId, fieldKey: field.fieldKey } },
     });
+    if (field.fieldKey === "given_names" && existing && (existing.confirmedValue || existing.corrected)) {
+      continue;
+    }
     if (existing?.confirmedValue) {
       await prisma.intakeExtractionField.update({
         where: { id: existing.id },
@@ -362,7 +378,10 @@ function storedSource(source: CaptureField["source"]): string {
 }
 
 function cleanSuggestion(field: CaptureField): string | null {
-  if (!field.value || field.confidence === "low" || field.confidence === "ambiguous") {
+  if (!field.value || field.confidence === "low") {
+    return null;
+  }
+  if (field.confidence === "ambiguous" && field.fieldKey !== "given_names") {
     return null;
   }
   if (field.fieldKey === "date_of_birth" || field.fieldKey === "expiry") {
@@ -520,13 +539,19 @@ async function readReview(prisma: PrismaClient, intakeId: string): Promise<Captu
         sides: document.sides === "FRONT_AND_BACK" ? "FRONT_AND_BACK" as const : "FRONT" as const,
       })),
     slots,
-    suggestions: (session?.extractionFields ?? []).map((field) => ({
-      fieldKey: field.fieldKey,
-      value: field.confidence === "low" || field.confidence === "ambiguous" ? null : field.suggestedValue,
-      confidence: field.confidence,
-      source: field.source,
-      corrected: field.corrected,
-    })),
+    suggestions: (session?.extractionFields ?? []).map((field) => {
+      const confirmedGiven = field.fieldKey === "given_names" ? field.confirmedValue : null;
+      const nameReview = field.fieldKey === "given_names" && field.confidence === "ambiguous" && !field.confirmedValue;
+      const hidden = field.confidence === "low" || (field.confidence === "ambiguous" && field.fieldKey !== "given_names");
+      return {
+        fieldKey: field.fieldKey,
+        value: confirmedGiven ?? (hidden ? null : field.suggestedValue),
+        confidence: field.confidence,
+        source: field.source,
+        corrected: field.corrected,
+        nameReview,
+      };
+    }),
     needsOperatorReview: session?.needsOperatorReview ?? false,
   };
 }

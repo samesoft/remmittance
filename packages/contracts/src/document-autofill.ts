@@ -1,3 +1,5 @@
+import { compareGivenNames } from "./given-name";
+
 export const readingSources = ["printed_text", "passport_mrz", "licence_barcode", "manual"] as const;
 export type ReadingSource = (typeof readingSources)[number];
 
@@ -118,15 +120,21 @@ export function suggestProfile(reading: DocumentReading, existing: CustomerProfi
     };
   }
   const allowed = new Set(profileAllowlist[reading.documentType]);
-  const given = allowed.has("given_names") ? agreed(reading, "given_names", conflicts) : null;
-  const middle = allowed.has("middle_name") ? agreed(reading, "middle_name", conflicts) : null;
+  const nameConflicts = reading.documentType === "PASSPORT"
+    ? conflicts.filter((conflict) => conflict.key !== "given_names")
+    : conflicts;
+  const givenCheck = reading.documentType === "PASSPORT" ? passportGivenName(reading) : null;
+  const given = givenCheck
+    ? givenCheck.printed
+    : allowed.has("given_names") ? agreed(reading, "given_names", nameConflicts) : null;
+  const middle = allowed.has("middle_name") ? agreed(reading, "middle_name", nameConflicts) : null;
   return {
     profile: {
       verified: false,
       givenName: given,
       middleName: middle,
-      familyName: allowed.has("surname") ? agreed(reading, "surname", conflicts) : null,
-      dateOfBirth: allowed.has("date_of_birth") ? agreed(reading, "date_of_birth", conflicts) : null,
+      familyName: allowed.has("surname") ? agreed(reading, "surname", nameConflicts) : null,
+      dateOfBirth: allowed.has("date_of_birth") ? agreed(reading, "date_of_birth", nameConflicts) : null,
       residenceCountry: existing.residenceCountry,
       residenceRegion: existing.residenceRegion,
       residenceState: existing.residenceState,
@@ -139,9 +147,23 @@ export function suggestProfile(reading: DocumentReading, existing: CustomerProfi
       issuingRegion: reading.documentType === "PASSPORT" ? null : agreed(reading, "issuing_region", conflicts) ?? agreed(reading, "issuing_state", conflicts),
       expiry: agreed(reading, "expiry", conflicts),
     },
-    conflicts,
-    needsReview: conflicts.length > 0,
+    conflicts: nameConflicts,
+    needsReview: nameConflicts.length > 0 || givenCheck?.needsReview === true,
   };
+}
+
+function passportGivenName(reading: DocumentReading): { printed: string | null; needsReview: boolean } | null {
+  const printed = reading.fields.find((field) => field.key === "given_names" && field.source === "printed_text");
+  const machine = reading.fields.find((field) => field.key === "given_names" && field.source === "passport_mrz");
+  if (!printed && !machine) {
+    return null;
+  }
+  const review = compareGivenNames(printed?.value ?? null, machine?.value ?? null, {
+    mrzPresent: Boolean(machine),
+    incomplete: false,
+    ambiguous: false,
+  });
+  return { printed: review.printed, needsReview: review.needsReview };
 }
 
 function authority(reading: DocumentReading, conflicts: FieldConflict[]): string | null {

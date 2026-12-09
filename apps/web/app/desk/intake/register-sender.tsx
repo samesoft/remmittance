@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { blockedCustomerAutofill, callingCountries, digitPlaceholder, maskNationalDigits, mobileEntry } from "@remit/contracts";
+import { blockedCustomerAutofill, callingCountries, digitPlaceholder, givenNameSaveAllowed, maskNationalDigits, mobileEntry } from "@remit/contracts";
 import { DocumentCapture } from "../../intake/document-capture";
+import { GivenNameField } from "../../intake/given-name-field";
 import { apiRequest } from "../../lib/api";
 import { useCountryCatalog } from "../../lib/country-catalog";
 import { composeE164 } from "../../lib/countries";
@@ -100,6 +101,11 @@ export function RegisterSender({
   const [preview, setPreview] = useState<IntakePreview | null>(null);
   const [intakeId, setIntakeId] = useState("");
   const [firstName, setFirstName] = useState("");
+  const [nameReview, setNameReview] = useState(false);
+  const [nameConfirmed, setNameConfirmed] = useState(false);
+  const [suggestedGiven, setSuggestedGiven] = useState("");
+  const [cropUrl, setCropUrl] = useState<string | null>(null);
+  const nameEdited = useRef(false);
   const [middleName, setMiddleName] = useState("");
   const [lastName, setLastName] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>(() => initialAnswers(initialMobile));
@@ -190,6 +196,11 @@ export function RegisterSender({
     return subscribeMembership(() => {
       setIntakeId("");
       setFirstName("");
+      setNameReview(false);
+      setNameConfirmed(false);
+      setSuggestedGiven("");
+      setCropUrl(null);
+      nameEdited.current = false;
       setMiddleName("");
       setLastName("");
       setAnswers(initialAnswers(initialMobile));
@@ -338,6 +349,10 @@ export function RegisterSender({
       setError("First name and last name are required.");
       return;
     }
+    if (method === "scan" && !givenNameSaveAllowed({ firstName, needsReview: nameReview, confirmed: nameConfirmed })) {
+      setError("Confirm the first name or correct it before saving.");
+      return;
+    }
     const phoneEntry = mobileEntry(residenceCountry);
     const phone = phoneEntry ? composeE164(phoneEntry.callingCode, mobileDigits) : null;
     if (mobileDigits && phoneEntry && mobileDigits.length !== phoneEntry.digitCount) {
@@ -377,6 +392,7 @@ export function RegisterSender({
       residenceCountry,
       answers: nextAnswers,
       confirmNames: true,
+      givenNameConfirmed: nameConfirmed || (nameReview && firstName.trim() !== suggestedGiven.trim()),
       ...scannedDocument(),
     };
     const saved = await apiRequest(`/customer-intakes/${started.id}`, session.token, {
@@ -682,7 +698,9 @@ export function RegisterSender({
       return;
     }
     if (suggestion.fieldKey === "first_name" || suggestion.fieldKey === "given_names") {
+      nameEdited.current = true;
       setFirstName(suggestion.value);
+      setNameConfirmed(suggestion.value.trim() !== suggestedGiven.trim());
     } else if (suggestion.fieldKey === "middle_name") {
       setMiddleName(suggestion.value);
     } else if (suggestion.fieldKey === "last_name" || suggestion.fieldKey === "surname") {
@@ -725,9 +743,20 @@ export function RegisterSender({
                   membershipId={readMembershipId()}
                   intakeId={intakeId}
                   filesOnly
+                  onCapturePreview={(previewImage) => {
+                    if (previewImage.documentType === "PASSPORT" && previewImage.side === "FRONT") {
+                      setCropUrl(previewImage.url);
+                    }
+                  }}
                   onReview={(review) => {
                     const labels = new Map((preview.fields ?? []).map((field) => [field.fieldKey, field.label]));
                     applyScannedDocument(review);
+                    const given = review.suggestions.find((suggestion) => suggestion.fieldKey === "given_names");
+                    if (!nameEdited.current) {
+                      setSuggestedGiven(given?.value ?? "");
+                      setNameReview(given?.nameReview === true);
+                      setNameConfirmed(false);
+                    }
                     setSuggestions(review.suggestions.flatMap((suggestion) => {
                       if (!suggestion.value || documentSuggestionKeys.has(suggestion.fieldKey) || blockedCustomerAutofill.includes(suggestion.fieldKey as typeof blockedCustomerAutofill[number])) {
                         return [];
@@ -842,9 +871,20 @@ export function RegisterSender({
                   middleName={middleName}
                   lastName={lastName}
                   value={answers[field.fieldKey] ?? ""}
+                  scanName={method === "scan"}
+                  nameReview={nameReview}
+                  nameConfirmed={nameConfirmed}
+                  suggestedGiven={suggestedGiven}
+                  cropUrl={documentType === "PASSPORT" ? cropUrl : null}
+                  onNameConfirmed={setNameConfirmed}
                   onName={(key, next) => {
                     if (key === "first_name") {
+                      nameEdited.current = true;
+                      const corrected = next.trim() !== suggestedGiven.trim();
                       setFirstName(next);
+                      if (corrected) {
+                        setNameConfirmed(true);
+                      }
                     } else if (key === "middle_name") {
                       setMiddleName(next);
                     } else {
@@ -1081,6 +1121,12 @@ function IntakeControl({
   middleName,
   lastName,
   value,
+  scanName = false,
+  nameReview = false,
+  nameConfirmed = false,
+  suggestedGiven = "",
+  cropUrl = null,
+  onNameConfirmed,
   onName,
   onAnswer,
 }: {
@@ -1093,6 +1139,12 @@ function IntakeControl({
   middleName: string;
   lastName: string;
   value: string;
+  scanName?: boolean;
+  nameReview?: boolean;
+  nameConfirmed?: boolean;
+  suggestedGiven?: string;
+  cropUrl?: string | null;
+  onNameConfirmed?: (confirmed: boolean) => void;
   onName: (key: "first_name" | "middle_name" | "last_name", value: string) => void;
   onAnswer: (value: string) => void;
 }) {
@@ -1135,6 +1187,24 @@ function IntakeControl({
           ))}
         </select>
       </label>
+    );
+  }
+  if (field.fieldKey === "first_name" && scanName) {
+    return (
+      <GivenNameField
+        label={`${field.label}${mark}`}
+        value={firstName}
+        suggested={suggestedGiven}
+        needsReview={nameReview}
+        confirmed={nameConfirmed}
+        cropUrl={cropUrl}
+        allowCrop={Boolean(cropUrl)}
+        onValue={(next, confirmed) => {
+          onName("first_name", next);
+          onNameConfirmed?.(confirmed);
+        }}
+        onConfirm={(confirmed) => onNameConfirmed?.(confirmed)}
+      />
     );
   }
   if (field.fieldKey === "first_name" || field.fieldKey === "middle_name" || field.fieldKey === "last_name") {
@@ -1214,6 +1284,9 @@ function saveFailure(result: { error: string; field?: string }): string {
   }
   if (result.field === "residenceCountry") {
     return "This agent has no country. Set the branch country or the main agent country before registering a sender.";
+  }
+  if (result.error === "given_name_review_required") {
+    return "Confirm the first name or correct it before saving.";
   }
   if (result.error === "field_required") {
     return requiredFieldMessage(result.field);

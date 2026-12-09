@@ -318,7 +318,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   }
 
   const prepareSubmit = options.documentCapture
-    ? (intakeId: string, body: { confirmNames?: boolean; firstName?: string | null; lastName?: string | null; answers?: Record<string, string> }) =>
+    ? (intakeId: string, body: { confirmNames?: boolean; givenNameConfirmed?: boolean; firstName?: string | null; lastName?: string | null; answers?: Record<string, string> }) =>
       prepareIntakeSubmit(options.documentCapture as DocumentCaptureRepository, intakeId, body)
     : undefined;
 

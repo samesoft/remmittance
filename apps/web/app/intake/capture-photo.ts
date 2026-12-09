@@ -1,9 +1,9 @@
-/** Phone cameras return multi-megabyte pictures. The intake upload and the reader both need a smaller JPEG. */
-export const captureLongEdge = 2000;
-export const captureMaxBytes = 900_000;
-const uploadLimit = 10_485_760;
+/** The extraction upload uses the original capture. A smaller file is made only when the original is over the upload limit. */
+export const uploadByteLimit = 10_485_760;
+const reduceLongEdges = [4000, 3200, 2800, 2400];
+const reduceQuality = 0.85;
 
-export function capturePixelSize(width: number, height: number, longEdge = captureLongEdge): { width: number; height: number } {
+export function capturePixelSize(width: number, height: number, longEdge: number): { width: number; height: number } {
   if (width < 1 || height < 1) {
     return { width: 1, height: 1 };
   }
@@ -18,20 +18,42 @@ export function capturePixelSize(width: number, height: number, longEdge = captu
   };
 }
 
+/** A JPEG or PNG that already fits is sent as captured. It is not replaced by a preview thumbnail. */
+export function captureUploadPlan(input: { byteSize: number; contentType: string }): "original" | "reduce" | "too-large" {
+  const typed = input.contentType === "image/jpeg"
+    || input.contentType === "image/jpg"
+    || input.contentType === "image/png"
+    || input.contentType === "application/pdf";
+  if (typed && input.byteSize > 0 && input.byteSize <= uploadByteLimit) {
+    return "original";
+  }
+  if (input.contentType === "application/pdf") {
+    return "too-large";
+  }
+  if (input.contentType.startsWith("image/")) {
+    return "reduce";
+  }
+  return "too-large";
+}
+
 /** A given name stays whole. A space is not a middle name when the document does not print one. */
 export function splitGivenNames(given: string): { firstName: string; middleName: string } {
   return { firstName: given.trim().replace(/\s+/g, " "), middleName: "" };
 }
 
 export async function prepareCapturePhoto(file: File): Promise<{ file: File } | { error: string }> {
-  if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
-    return file.size > uploadLimit ? { error: "This file is too large. Use a smaller PDF." } : { file };
+  const plan = captureUploadPlan({ byteSize: file.size, contentType: file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "") });
+  if (plan === "original") {
+    return { file };
+  }
+  if (plan === "too-large" && (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"))) {
+    return { error: "This file is too large. Use a smaller PDF." };
   }
   let bitmap: ImageBitmap;
   try {
     bitmap = await decodePhoto(file);
   } catch {
-    if (file.size > uploadLimit) {
+    if (file.size > uploadByteLimit) {
       return { error: "This picture is too large. Take it again." };
     }
     if (file.type === "image/jpeg" || file.type === "image/jpg" || file.type === "image/png") {
@@ -40,29 +62,22 @@ export async function prepareCapturePhoto(file: File): Promise<{ file: File } | 
     return { error: "Use a JPEG or PNG picture." };
   }
   try {
-    const size = capturePixelSize(bitmap.width, bitmap.height);
-    const typed = file.type === "image/jpeg" || file.type === "image/jpg" || file.type === "image/png";
-    if (typed && file.size <= captureMaxBytes && size.width === bitmap.width && size.height === bitmap.height) {
-      return { file };
-    }
     const canvas = document.createElement("canvas");
-    canvas.width = size.width;
-    canvas.height = size.height;
     const context = canvas.getContext("2d");
     if (!context) {
-      return file.size > uploadLimit ? { error: "This picture is too large. Take it again." } : { file };
+      return file.size > uploadByteLimit ? { error: "This picture is too large. Take it again." } : { file };
     }
-    context.drawImage(bitmap, 0, 0, size.width, size.height);
-    let quality = 0.82;
-    let blob = await jpegBlob(canvas, quality);
-    while (blob && blob.size > captureMaxBytes && quality > 0.46) {
-      quality = Math.round((quality - 0.12) * 100) / 100;
-      blob = await jpegBlob(canvas, quality);
+    for (const edge of reduceLongEdges) {
+      const size = capturePixelSize(bitmap.width, bitmap.height, edge);
+      canvas.width = size.width;
+      canvas.height = size.height;
+      context.drawImage(bitmap, 0, 0, size.width, size.height);
+      const blob = await jpegBlob(canvas, reduceQuality);
+      if (blob && blob.size <= uploadByteLimit) {
+        return { file: new File([blob], "document.jpg", { type: "image/jpeg", lastModified: Date.now() }) };
+      }
     }
-    if (!blob || blob.size > uploadLimit) {
-      return { error: "This picture is too large. Take it again." };
-    }
-    return { file: new File([blob], "document.jpg", { type: "image/jpeg", lastModified: Date.now() }) };
+    return { error: "This picture is too large. Take it again." };
   } finally {
     bitmap.close();
   }

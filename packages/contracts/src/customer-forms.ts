@@ -64,6 +64,7 @@ export const intakeDraftSchema = z.object({
   residenceRegion: z.string().trim().min(1).max(80).nullable().optional(),
   answers: z.record(z.string(), z.string().max(500)).optional(),
   confirmNames: z.boolean().optional(),
+  givenNameConfirmed: z.boolean().optional(),
   documentType: z.enum(["PASSPORT", "NATIONAL_ID", "RESIDENCE_PERMIT", "OTHER"]).optional(),
   issuingCountry: countryCode.optional(),
   expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),

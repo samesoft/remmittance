@@ -7,7 +7,7 @@ import { prepareCapturePhoto } from "./capture-photo";
 
 type Rule = { documentType: string; requirement: string; sides: "FRONT" | "FRONT_AND_BACK" };
 type Slot = { captureId: string; documentType: string; side: "FRONT" | "BACK"; quality: string; feedback: string | null };
-type Suggestion = { fieldKey: string; value: string | null; confidence: string; corrected: boolean };
+type Suggestion = { fieldKey: string; value: string | null; confidence: string; corrected: boolean; nameReview?: boolean };
 type Review = { rules: Rule[]; slots: Slot[]; suggestions: Suggestion[]; needsOperatorReview: boolean };
 
 type CaptureProps = {
@@ -20,6 +20,7 @@ type CaptureProps = {
   plain?: boolean;
   onReview?: (review: Review) => void;
   onUploaded?: (review: Review) => void;
+  onCapturePreview?: (preview: { documentType: string; side: "FRONT" | "BACK"; url: string }) => void;
 };
 
 export function DocumentCapture(props: CaptureProps) {
@@ -103,14 +104,16 @@ export function DocumentCapture(props: CaptureProps) {
       return;
     }
     const key = `${rule.documentType}-${side}`;
+    const previewUrl = URL.createObjectURL(ready);
     setFiles((current) => ({ ...current, [key]: ready }));
     setPreviews((current) => {
       const previous = current[key];
       if (previous) {
         URL.revokeObjectURL(previous);
       }
-      return { ...current, [key]: URL.createObjectURL(ready) };
+      return { ...current, [key]: previewUrl };
     });
+    props.onCapturePreview?.({ documentType: rule.documentType, side, url: previewUrl });
     const contentType = ready.type === "image/png" ? "image/png" : ready.type === "application/pdf" ? "application/pdf" : "image/jpeg";
     const opened = await fetch(`${apiBaseUrl()}${capturePath()}`, {
       method: "POST",

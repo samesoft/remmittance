@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import {
   documentFieldKeys,
   emptyCustomerProfile,
+  givenNameSaveAllowed,
   readingSources,
+  reopenGivenName,
+  retainConfirmedGivenName,
   suggestProfile,
   type DocumentKind,
   type DocumentReading,
@@ -13,8 +16,9 @@ import {
 import { apiBaseUrl } from "../lib/api";
 import { countryOptions } from "../lib/countries";
 import { DocumentCapture } from "./document-capture";
+import { GivenNameField } from "./given-name-field";
 
-type Suggestion = { fieldKey: string; value: string | null; confidence: string; source?: string };
+type Suggestion = { fieldKey: string; value: string | null; confidence: string; source?: string; nameReview?: boolean };
 type Slot = { documentType: string; side: "FRONT" | "BACK"; quality: string };
 type Review = { slots: Slot[]; suggestions: Suggestion[]; needsOperatorReview?: boolean };
 
@@ -28,6 +32,9 @@ type Draft = {
   dateOfBirth: string;
   documentType: string;
   needsReview: boolean;
+  nameReview: boolean;
+  nameConfirmed: boolean;
+  suggestedFirstName: string;
 };
 
 type PublicIntake = {
@@ -48,7 +55,9 @@ export function ScanIntake() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [cropUrl, setCropUrl] = useState<string | null>(null);
   const started = useRef(false);
+  const nameEdited = useRef(false);
 
   useEffect(() => {
     if (started.current) {
@@ -73,6 +82,25 @@ export function ScanIntake() {
     setToken(browserToken);
     setMobile(body.mobile ?? "");
     setSubmitted(body.submitted);
+    const saved = reopenGivenName(body.firstName, null);
+    if (!saved) {
+      return;
+    }
+    nameEdited.current = true;
+    setDraft((current) => ({
+      firstName: saved,
+      middleName: body.middleName ?? current?.middleName ?? "",
+      lastName: body.lastName ?? current?.lastName ?? "",
+      documentNumber: current?.documentNumber ?? "",
+      issuingCountry: current?.issuingCountry ?? "",
+      expiry: current?.expiry ?? "",
+      dateOfBirth: current?.dateOfBirth ?? "",
+      documentType: current?.documentType ?? "",
+      needsReview: current?.needsReview ?? false,
+      nameReview: false,
+      nameConfirmed: true,
+      suggestedFirstName: current?.suggestedFirstName ?? saved,
+    }));
   }
 
   async function load(browserToken: string): Promise<void> {
@@ -135,17 +163,29 @@ export function ScanIntake() {
       return;
     }
     const suggestion = suggestProfile(reading, emptyCustomerProfile());
+    const given = next.suggestions.find((item) => item.fieldKey === "given_names");
+    const incoming = given?.value ?? suggestion.profile.givenName;
     setError("");
-    setDraft({
-      firstName: suggestion.profile.givenName ?? "",
-      middleName: suggestion.profile.middleName ?? "",
-      lastName: suggestion.profile.familyName ?? "",
-      documentNumber: suggestion.document.documentNumber ?? "",
-      issuingCountry: suggestion.document.issuingCountry ?? "",
-      expiry: suggestion.document.expiry ?? "",
-      dateOfBirth: suggestion.profile.dateOfBirth ?? "",
-      documentType: front.documentType,
-      needsReview: suggestion.needsReview || next.needsOperatorReview === true,
+    setDraft((current) => {
+      const locked = nameEdited.current || current?.nameConfirmed === true;
+      return {
+        firstName: retainConfirmedGivenName({
+          current: current?.firstName ?? "",
+          edited: locked,
+          incoming,
+        }),
+        middleName: locked && current ? current.middleName : suggestion.profile.middleName ?? "",
+        lastName: locked && current ? current.lastName : suggestion.profile.familyName ?? "",
+        documentNumber: suggestion.document.documentNumber ?? current?.documentNumber ?? "",
+        issuingCountry: suggestion.document.issuingCountry ?? current?.issuingCountry ?? "",
+        expiry: suggestion.document.expiry ?? current?.expiry ?? "",
+        dateOfBirth: suggestion.profile.dateOfBirth ?? current?.dateOfBirth ?? "",
+        documentType: front.documentType,
+        needsReview: suggestion.needsReview || next.needsOperatorReview === true,
+        nameReview: locked ? false : given?.nameReview === true,
+        nameConfirmed: current?.nameConfirmed ?? false,
+        suggestedFirstName: locked ? current?.suggestedFirstName ?? incoming ?? "" : incoming ?? "",
+      };
     });
   }
 
@@ -153,8 +193,10 @@ export function ScanIntake() {
     if (!draft) {
       return;
     }
-    if (!draft.firstName.trim() || !draft.lastName.trim()) {
-      setError("Enter the first and last name before sending.");
+    if (!givenNameSaveAllowed({ firstName: draft.firstName, needsReview: draft.nameReview, confirmed: draft.nameConfirmed }) || !draft.lastName.trim()) {
+      setError(draft.nameReview && !draft.nameConfirmed
+        ? "Confirm the first name or correct it before saving."
+        : "Enter the first and last name before sending.");
       return;
     }
     void save(true, draft);
@@ -169,6 +211,7 @@ export function ScanIntake() {
     issuingCountry: string;
     expiry: string;
     documentNumber: string;
+    nameConfirmed: boolean;
   }): Promise<void> {
     setPending(true);
     setError("");
@@ -193,7 +236,14 @@ export function ScanIntake() {
           lastName: names.lastName,
           mobile: mobile || null,
           answers,
-          ...(submit ? { confirmNames: true, documentType, issuingCountry, expiryDate, documentNumber } : {}),
+          ...(submit ? {
+            confirmNames: true,
+            givenNameConfirmed: names.nameConfirmed,
+            documentType,
+            issuingCountry,
+            expiryDate,
+            documentNumber,
+          } : {}),
         }),
         cache: "no-store",
       });
@@ -204,10 +254,12 @@ export function ScanIntake() {
     }
     setPending(false);
     if (!response.ok) {
-      const body = await response.json().catch(() => null) as { field?: string } | null;
-      setError(body?.field === "first_name" || body?.field === "last_name"
-        ? "The name could not be read from the document."
-        : "The intake could not be saved.");
+      const failed = await response.json().catch(() => null) as { field?: string; error?: string } | null;
+      setError(failed?.error === "given_name_review_required"
+        ? "Confirm the first name or correct it before saving."
+        : failed?.field === "first_name" || failed?.field === "last_name"
+          ? "The name could not be read from the document."
+          : "The intake could not be saved.");
       return;
     }
     const body = (await response.json()) as PublicIntake;
@@ -223,13 +275,18 @@ export function ScanIntake() {
         <>
           <p className="scan-mobile">Mobile number</p>
           <p className="scan-mobile-value">{mobile || "Not on this intake"}</p>
-          {submitted ? <p>Sent.</p> : (
+          {submitted ? <p>Sent.{draft?.firstName ? ` ${draft.firstName}` : ""}</p> : (
             <DocumentCapture
               intakeToken={token}
               cameraOnly
               plain
               onReview={(next) => showDocument(next)}
               onUploaded={(next) => showDocument(next)}
+              onCapturePreview={(preview) => {
+                if (preview.documentType === "PASSPORT" && preview.side === "FRONT") {
+                  setCropUrl(preview.url);
+                }
+              }}
             />
           )}
           {draft ? (
@@ -242,10 +299,19 @@ export function ScanIntake() {
             >
               <p>Check these suggestions. They are saved only when you send them.</p>
               {draft.needsReview ? <p>This reading needs a check before it is saved. Enter the document number from the document.</p> : null}
-              <label>
-                First name
-                <input value={draft.firstName} onChange={(event) => setDraft({ ...draft, firstName: event.target.value })} />
-              </label>
+              <GivenNameField
+                value={draft.firstName}
+                suggested={draft.suggestedFirstName}
+                needsReview={draft.nameReview}
+                confirmed={draft.nameConfirmed}
+                cropUrl={cropUrl}
+                allowCrop={draft.documentType === "PASSPORT" && Boolean(cropUrl)}
+                onValue={(value, confirmed) => {
+                  nameEdited.current = true;
+                  setDraft({ ...draft, firstName: value, nameConfirmed: confirmed });
+                }}
+                onConfirm={(confirmed) => setDraft({ ...draft, nameConfirmed: confirmed })}
+              />
               <label>
                 Middle name
                 <input value={draft.middleName} onChange={(event) => setDraft({ ...draft, middleName: event.target.value })} />

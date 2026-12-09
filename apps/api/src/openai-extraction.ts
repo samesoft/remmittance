@@ -1,6 +1,7 @@
+import { compareGivenNames, verbatimGivenName } from "@remit/contracts";
 import type { CaptureExtraction, CaptureField } from "@remit/db";
 import type { DocumentExtractionProvider } from "./extraction";
-import { readDocumentText } from "./document-text";
+import { inspectPassportMrz, readDocumentText } from "./document-text";
 
 const instruction = [
   "Read the identity document in the photo.",
@@ -67,6 +68,9 @@ export function readModelDocument(content: string, documentType = "OTHER"): Capt
   }
   const body = parsed as Record<string, unknown>;
   const passport = documentType === "PASSPORT";
+  if (passport) {
+    return readPassportModel(body);
+  }
   const zone = passportZone(body.mrz);
   if (zone) {
     const checked = readDocumentText(zone);
@@ -91,7 +95,7 @@ export function readModelDocument(content: string, documentType = "OTHER"): Capt
     if (machineNumber || conflicts.length > 0) {
       locked.add("document_number");
     }
-    const extra = documentFields(body, passport).filter((field) => !locked.has(field.fieldKey));
+    const extra = documentFields(body, false).filter((field) => !locked.has(field.fieldKey));
     return { status: "extracted", fields: [...machineFields, ...extra], conflicts };
   }
   const lines = [
@@ -103,7 +107,7 @@ export function readModelDocument(content: string, documentType = "OTHER"): Capt
   if (read.status === "extracted") {
     return {
       status: "extracted",
-      fields: [...unverified(read.fields, "printed_text"), ...documentFields(body, passport)],
+      fields: [...unverified(read.fields, "printed_text"), ...documentFields(body, false)],
     };
   }
   if (body.blurry === true) {
@@ -171,6 +175,81 @@ export function createOpenAiExtractionProvider(options: {
       }
     },
   };
+}
+
+function readPassportModel(body: Record<string, unknown>): CaptureExtraction {
+  const zone = passportZone(body.mrz);
+  const machine = zone
+    ? inspectPassportMrz(zone)
+    : { zoneFound: false, givenNames: null, incomplete: false, ambiguousSplit: false };
+  const review = compareGivenNames(verbatimGivenName(body.given_names), machine.zoneFound ? machine.givenNames : null, {
+    mrzPresent: machine.zoneFound,
+    incomplete: machine.zoneFound && machine.incomplete,
+    ambiguous: machine.ambiguousSplit,
+  });
+  if (body.blurry === true) {
+    return { status: "blurry", fields: [], givenNameReview: { ...review, printed: null, needsReview: true, reason: "unreadable" } };
+  }
+  const printed = readPrinted(body, true);
+  let fields = printed.fields.filter((field) => field.fieldKey !== "given_names");
+  let conflicts = printed.conflicts;
+  if (zone) {
+    const checked = readDocumentText(zone);
+    if (checked.status === "extracted") {
+      const visualNumber = compactNumber(body.document_number);
+      const machineNumber = checked.fields.find((field) => field.fieldKey === "document_number")?.value ?? null;
+      conflicts = [];
+      let machineFields = markSource(checked.fields, "passport_mrz").filter((field) => field.fieldKey !== "given_names");
+      if (machineNumber && visualNumber && machineNumber !== visualNumber) {
+        machineFields = machineFields.filter((field) => field.fieldKey !== "document_number");
+        conflicts.push({
+          fieldKey: "document_number",
+          values: [
+            { value: machineNumber, source: "passport_mrz" },
+            { value: visualNumber, source: "printed_text" },
+          ],
+        });
+      }
+      const locked = new Set(["surname", "date_of_birth", "expiry"]);
+      if (machineNumber || conflicts.length > 0) {
+        locked.add("document_number");
+      }
+      const extra = documentFields(body, true).filter((field) => !locked.has(field.fieldKey));
+      fields = [...machineFields, ...extra];
+    }
+  }
+  if (review.printed) {
+    fields = [{
+      fieldKey: "given_names",
+      value: review.printed,
+      confidence: review.needsReview ? "ambiguous" : "missing",
+      source: "printed_text",
+    }, ...fields.filter((field) => field.fieldKey !== "given_names")];
+  }
+  if (fields.length === 0) {
+    return { status: "failed", fields: [], givenNameReview: review };
+  }
+  return { status: "extracted", fields, conflicts, givenNameReview: review };
+}
+
+function readPrinted(body: Record<string, unknown>, passport: boolean): CaptureExtraction {
+  const lines = [
+    labeled("Given names", body.given_names),
+    labeled("Surname", body.surname),
+    labeled("Date of birth", body.date_of_birth),
+  ].filter((line) => line.length > 0);
+  const read = readDocumentText(lines.join("\n"));
+  if (read.status === "extracted") {
+    return {
+      status: "extracted",
+      fields: [...unverified(read.fields, "printed_text"), ...documentFields(body, passport)],
+    };
+  }
+  const extra = documentFields(body, passport);
+  if (extra.length > 0) {
+    return { status: "extracted", fields: extra };
+  }
+  return { status: "failed", fields: [] };
 }
 
 function passportZone(value: unknown): string | null {

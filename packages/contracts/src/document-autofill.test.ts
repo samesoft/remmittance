@@ -7,7 +7,7 @@ test("an issuing authority leaves residence state, city, and country blank", () 
     documentType: "PASSPORT",
     status: "extracted",
     fields: [
-      { key: "given_names", value: "ANNA MARIA", source: "passport_mrz" },
+      { key: "given_names", value: "ANNA MARIA", source: "printed_text" },
       { key: "surname", value: "ERIKSSON", source: "passport_mrz" },
       { key: "issuing_authority", value: "OTTAWA", source: "printed_text" },
       { key: "issuing_state", value: "OTTAWA", source: "printed_text" },
@@ -27,7 +27,7 @@ test("an issuing authority leaves residence state, city, and country blank", () 
 
 test("a missing middle name stays blank", () => {
   const suggestion = suggestProfile(passport([
-    { key: "given_names", value: "LENA", source: "passport_mrz" },
+    { key: "given_names", value: "LENA", source: "printed_text" },
     { key: "surname", value: "BERG", source: "passport_mrz" },
   ]), emptyCustomerProfile());
   assert.equal(suggestion.profile.givenName, "LENA");
@@ -37,18 +37,51 @@ test("a missing middle name stays blank", () => {
 
 test("a multiword given name is not silently split", () => {
   const suggestion = suggestProfile(passport([
-    { key: "given_names", value: "ANNA MARIA", source: "passport_mrz" },
+    { key: "given_names", value: "MARY ANN", source: "printed_text" },
+    { key: "given_names", value: "MARY ANN", source: "passport_mrz" },
     { key: "surname", value: "ERIKSSON", source: "passport_mrz" },
   ]), emptyCustomerProfile());
-  assert.equal(suggestion.profile.givenName, "ANNA MARIA");
+  assert.equal(suggestion.profile.givenName, "MARY ANN");
   assert.equal(suggestion.profile.middleName, null);
+  assert.equal(suggestion.needsReview, false);
+});
+
+test("a one-letter machine disagreement keeps the printed given name for review", () => {
+  const suggestion = suggestProfile(passport([
+    { key: "given_names", value: "MARIAM", source: "printed_text" },
+    { key: "given_names", value: "MARIAN", source: "passport_mrz" },
+    { key: "surname", value: "HASSAN", source: "printed_text" },
+  ]), emptyCustomerProfile());
+  assert.equal(suggestion.profile.givenName, "MARIAM");
+  assert.equal(suggestion.profile.middleName, null);
+  assert.equal(suggestion.needsReview, true);
+  assert.equal(suggestion.conflicts.some((conflict) => conflict.key === "given_names"), false);
+});
+
+test("an accented printed given name is not replaced by the machine spelling", () => {
+  const suggestion = suggestProfile(passport([
+    { key: "given_names", value: "José", source: "printed_text" },
+    { key: "given_names", value: "JOSE", source: "passport_mrz" },
+    { key: "surname", value: "ALVAREZ", source: "printed_text" },
+  ]), emptyCustomerProfile());
+  assert.equal(suggestion.profile.givenName, "José");
+  assert.equal(suggestion.needsReview, false);
+});
+
+test("a machine-readable given name does not fill the first name when the print is missing", () => {
+  const suggestion = suggestProfile(passport([
+    { key: "given_names", value: "MARIAM", source: "passport_mrz" },
+    { key: "surname", value: "HASSAN", source: "printed_text" },
+  ]), emptyCustomerProfile());
+  assert.equal(suggestion.profile.givenName, null);
+  assert.equal(suggestion.needsReview, true);
 });
 
 test("conflicting document numbers require review and are not chosen", () => {
   const suggestion = suggestProfile(passport([
     { key: "document_number", value: "L898902C3", source: "passport_mrz" },
     { key: "document_number", value: "L898902C8", source: "printed_text" },
-    { key: "given_names", value: "ANNA MARIA", source: "passport_mrz" },
+    { key: "given_names", value: "ANNA MARIA", source: "printed_text" },
     { key: "surname", value: "ERIKSSON", source: "passport_mrz" },
   ]), emptyCustomerProfile());
   assert.equal(suggestion.needsReview, true);

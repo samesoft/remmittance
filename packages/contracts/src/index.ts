@@ -190,6 +190,16 @@ export {
   readingSources,
   suggestProfile,
 } from "./document-autofill";
+export {
+  compareGivenNames,
+  givenNameReviewReasons,
+  givenNameSaveAllowed,
+  normalizeGivenName,
+  reopenGivenName,
+  retainConfirmedGivenName,
+  verbatimGivenName,
+} from "./given-name";
+export type { GivenNameReview, GivenNameReviewReason } from "./given-name";
 export type {
   CustomerProfile,
   DocumentFacts,

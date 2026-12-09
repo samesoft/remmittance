@@ -164,6 +164,7 @@ export async function prepareIntakeSubmit(
   intakeId: string,
   body: {
     confirmNames?: boolean;
+    givenNameConfirmed?: boolean;
     firstName?: string | null;
     lastName?: string | null;
     answers?: Record<string, string>;
@@ -176,6 +177,7 @@ export async function prepareIntakeSubmit(
   const result = await captures.prepareSubmit({
     intakeId,
     confirmNames: body.confirmNames,
+    givenNameConfirmed: body.givenNameConfirmed,
     firstName: body.firstName,
     lastName: body.lastName,
     dateOfBirth: body.answers?.date_of_birth ?? null,
@@ -200,6 +202,9 @@ function feedbackText(reason: string | undefined): string | undefined {
   }
   if (reason === "retry") {
     return "Retry the upload.";
+  }
+  if (reason === "given_name_review_required") {
+    return "Confirm the first name or correct it before saving.";
   }
   return undefined;
 }

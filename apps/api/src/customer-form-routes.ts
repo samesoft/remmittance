@@ -16,6 +16,7 @@ type CustomerFormRouteOptions = {
     intakeId: string,
     body: {
       confirmNames?: boolean;
+      givenNameConfirmed?: boolean;
       firstName?: string | null;
       lastName?: string | null;
       answers?: Record<string, string>;

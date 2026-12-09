@@ -1,3 +1,4 @@
+import { verbatimGivenName } from "@remit/contracts";
 import type { CaptureExtraction, CaptureField } from "@remit/db";
 
 const months: Record<string, number> = {
@@ -83,7 +84,6 @@ function readPassport(line1: string, line2: string): CaptureField[] | null {
   }
   const fields: CaptureField[] = [
     field("surname", names.surname),
-    field("given_names", names.given),
     field("date_of_birth", born),
   ];
   const number = line2.slice(0, 9).replace(/<+$/g, "");
@@ -129,7 +129,7 @@ function readLabels(text: string): CaptureField[] {
   const given = labeledValue(rows, givenLabel);
   const born = labeledValue(rows, birthLabel);
   const surnameName = surname ? cleanName(surname) : null;
-  const givenName = given ? cleanName(given) : null;
+  const givenName = given ? verbatimGivenName(given) : null;
   if (surnameName) {
     fields.push(field("surname", surnameName));
   }
@@ -143,6 +143,60 @@ function readLabels(text: string): CaptureField[] {
     }
   }
   return fields;
+}
+
+export type PassportMachineName = {
+  zoneFound: boolean;
+  givenNames: string | null;
+  incomplete: boolean;
+  ambiguousSplit: boolean;
+};
+
+/** Printed "Given names" text. This is not the machine-readable line. */
+export function labeledGivenName(text: string): string | null {
+  const rows = text.split(/\r?\n/).map((row) => row.trim()).filter((row) => row.length > 0);
+  return verbatimGivenName(labeledValue(rows, givenLabel));
+}
+
+/** Checksummed passport MRZ names. The result is for comparison, not for the saved spelling. */
+export function inspectPassportMrz(text: string): PassportMachineName {
+  const lines = text
+    .toUpperCase()
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[^A-Z0-9<]/g, ""))
+    .filter((line) => line.length === 44);
+  const index = lines.findIndex((line, position) => line.startsWith("P<") && lines[position + 1]?.length === 44);
+  if (index < 0) {
+    return { zoneFound: false, givenNames: null, incomplete: false, ambiguousSplit: false };
+  }
+  const line1 = lines[index] ?? "";
+  const line2 = lines[index + 1] ?? "";
+  const split = splitPassportName(line1.slice(5));
+  const birthOk = checkMatches(line2.slice(13, 19), line2[19]);
+  return {
+    zoneFound: true,
+    givenNames: split.given,
+    incomplete: !birthOk || split.truncated || !split.given,
+    ambiguousSplit: split.ambiguous,
+  };
+}
+
+function splitPassportName(nameField: string): { given: string | null; ambiguous: boolean; truncated: boolean } {
+  const truncated = nameField.length > 0 && !nameField.endsWith("<");
+  const separator = nameField.indexOf("<<");
+  if (separator < 0) {
+    return { given: null, ambiguous: true, truncated };
+  }
+  const givenBody = nameField.slice(separator + 2).replace(/<+$/g, "");
+  if (givenBody.includes("<<")) {
+    return { given: null, ambiguous: true, truncated };
+  }
+  const tokens = givenBody.split("<");
+  if (tokens.some((token) => token.length === 0)) {
+    return { given: null, ambiguous: true, truncated };
+  }
+  const given = tokens.join(" ").trim();
+  return { given: given || null, ambiguous: false, truncated };
 }
 
 function labeledValue(rows: string[], pattern: RegExp): string | null {
