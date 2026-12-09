@@ -31,6 +31,41 @@ test("a model reading fills the document number, issuing country, and expiry whe
   assert.equal(value(read, "issuing_state"), "");
 });
 
+test("a passport name comes from the checked machine line, not a guessed spelling", () => {
+  const read = readModelDocument(JSON.stringify({
+    given_names: "ABDIJAZIZ",
+    surname: "WAHELIE",
+    date_of_birth: "1990-01-01",
+    document_number: "WRONG",
+    issuing_country: "CA",
+    mrz: [
+      "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
+      "L898902C36UTO7408122F1204159ZE184226B<<<<<10",
+    ],
+    blurry: false,
+  }));
+  assert.equal(read.status, "extracted");
+  assert.equal(value(read, "given_names"), "ANNA MARIA");
+  assert.equal(value(read, "surname"), "ERIKSSON");
+  assert.equal(value(read, "document_number"), "L898902C3");
+  assert.equal(value(read, "date_of_birth"), "1974-08-12");
+});
+
+test("a machine line that fails its check does not keep a guessed name", () => {
+  const read = readModelDocument(JSON.stringify({
+    given_names: "ABDIJAZIZ",
+    surname: "WAHELIE",
+    date_of_birth: "1990-01-01",
+    mrz: [
+      "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
+      "L898902C36UTO7408123F1204159ZE184226B<<<<<10",
+    ],
+    blurry: false,
+  }));
+  assert.equal(read.status, "failed");
+  assert.equal(value(read, "given_names"), "");
+});
+
 test("a printed state is kept and a missing state stays blank", () => {
   const printed = readModelDocument(JSON.stringify({
     given_names: "Amina",

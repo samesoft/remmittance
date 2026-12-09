@@ -4,9 +4,11 @@ import { readDocumentText } from "./document-text";
 
 const instruction = [
   "Read the identity document in the photo.",
-  "Reply with JSON only, using the keys given_names, surname, date_of_birth, document_number, issuing_country, issuing_state, expiry, and blurry.",
-  "given_names is the given name exactly as printed. Do not split it into a first name and a middle name.",
-  "If the document has no middle name, given_names is the whole given name and must not contain a space that was not printed.",
+  "Reply with JSON only, using the keys given_names, surname, date_of_birth, document_number, issuing_country, issuing_state, expiry, mrz, and blurry.",
+  "mrz is the passport machine-readable lines when they are visible: two strings, each exactly 44 characters, using only A-Z, 0-9, and <.",
+  "Copy every MRZ character as printed. Do not correct, insert, or remove a letter.",
+  "given_names and surname are copied from that MRZ. Do not take them from the larger printed name.",
+  "If the document has no MRZ, mrz is null, and given_names is the given name exactly as printed with no added letters.",
   "surname is the family name.",
   "date_of_birth is YYYY-MM-DD when both the day and the month are clear.",
   "document_number is the document number as printed.",
@@ -29,6 +31,16 @@ export function readModelDocument(content: string): CaptureExtraction {
     return { status: "failed", fields: [] };
   }
   const body = parsed as Record<string, unknown>;
+  const zone = passportZone(body.mrz);
+  if (zone) {
+    const checked = readDocumentText(zone);
+    if (checked.status !== "extracted") {
+      return { status: "failed", fields: [] };
+    }
+    const locked = new Set(["given_names", "surname", "date_of_birth", "document_number", "expiry"]);
+    const extra = documentFields(body).filter((field) => !locked.has(field.fieldKey));
+    return { status: "extracted", fields: [...checked.fields, ...extra] };
+  }
   const lines = [
     labeled("Given names", body.given_names),
     labeled("Surname", body.surname),
@@ -100,6 +112,19 @@ export function createOpenAiExtractionProvider(options: {
       }
     },
   };
+}
+
+function passportZone(value: unknown): string | null {
+  const raw = Array.isArray(value) ? value.map((line) => text(line) ?? "").join("\n") : text(value) ?? "";
+  const lines = raw
+    .toUpperCase()
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[^A-Z0-9<]/g, ""))
+    .filter((line) => line.length === 44);
+  if (!lines.some((line) => line.startsWith("P<")) || lines.length < 2) {
+    return null;
+  }
+  return lines.join("\n");
 }
 
 function documentFields(body: Record<string, unknown>): CaptureExtraction["fields"] {
