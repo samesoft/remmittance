@@ -65,6 +65,14 @@ Required production values:
 
 `NODE_ENV=production` refuses `fake` providers and `replace-with-*` placeholders. The deploy script exits if placeholders remain.
 
+`deploy/ecosystem.config.cjs` loads `apps/api/.env` into the `remit-api` PM2 env (and `apps/web/.env.production` or `apps/web/.env` into `remit-web`). After you edit those files on the server, re-parse them into PM2:
+
+```bash
+pm2 reload deploy/ecosystem.config.cjs --update-env
+```
+
+A plain `pm2 restart remit-api` does not re-read `.env` into PM2’s env map.
+
 ### 2. App deploy script
 
 After env files are filled:
