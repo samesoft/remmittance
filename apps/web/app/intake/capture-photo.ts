@@ -18,17 +18,9 @@ export function capturePixelSize(width: number, height: number, longEdge = captu
   };
 }
 
-/** The first word is the given name. Further words are the middle name when that box is on the form. */
+/** A given name stays whole. A space is not a middle name when the document does not print one. */
 export function splitGivenNames(given: string): { firstName: string; middleName: string } {
-  const parts = given.trim().split(/\s+/).filter((part) => part.length > 0);
-  if (parts.length === 0) {
-    return { firstName: "", middleName: "" };
-  }
-  const firstName = parts[0] ?? "";
-  if (parts.length === 1) {
-    return { firstName, middleName: "" };
-  }
-  return { firstName, middleName: parts.slice(1).join(" ") };
+  return { firstName: given.trim().replace(/\s+/g, " "), middleName: "" };
 }
 
 export async function prepareCapturePhoto(file: File): Promise<{ file: File } | { error: string }> {

@@ -5,7 +5,8 @@ import { readDocumentText } from "./document-text";
 const instruction = [
   "Read the identity document in the photo.",
   "Reply with JSON only, using the keys given_names, surname, date_of_birth, document_number, issuing_country, issuing_state, expiry, and blurry.",
-  "given_names is the given names as printed, including a middle name when it is printed with them.",
+  "given_names is the given name exactly as printed. Do not split it into a first name and a middle name.",
+  "If the document has no middle name, given_names is the whole given name and must not contain a space that was not printed.",
   "surname is the family name.",
   "date_of_birth is YYYY-MM-DD when both the day and the month are clear.",
   "document_number is the document number as printed.",

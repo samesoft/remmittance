@@ -8,8 +8,8 @@ test("a phone photo is reduced to a 2000 pixel long edge", () => {
   assert.deepEqual(capturePixelSize(800, 600), { width: 800, height: 600 });
 });
 
-test("a machine-readable given name splits into first and middle names", () => {
-  assert.deepEqual(splitGivenNames("ANNA MARIA"), { firstName: "ANNA", middleName: "MARIA" });
-  assert.deepEqual(splitGivenNames("Amina"), { firstName: "Amina", middleName: "" });
-  assert.deepEqual(splitGivenNames("  Ana   Lucía  "), { firstName: "Ana", middleName: "Lucía" });
+test("a given name stays whole when the document has no middle name", () => {
+  assert.deepEqual(splitGivenNames("ABDIAZIZ"), { firstName: "ABDIAZIZ", middleName: "" });
+  assert.deepEqual(splitGivenNames("ABDI AZIZ"), { firstName: "ABDI AZIZ", middleName: "" });
+  assert.deepEqual(splitGivenNames("  Ana   Lucía  "), { firstName: "Ana Lucía", middleName: "" });
 });
