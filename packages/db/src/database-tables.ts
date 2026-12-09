@@ -2,6 +2,7 @@ import { tableKind, type TableKind } from "@remit/contracts";
 import { Prisma, type PrismaClient } from "./generated/prisma/client";
 
 const tableNamePattern = /^[a-z_][a-z0-9_]*$/;
+const columnTypePattern = /^_?[a-z][a-z0-9_]*$/;
 
 export type DatabaseTableSummary = {
   name: string;
@@ -183,7 +184,7 @@ function presentCatalog(value: unknown): DatabaseTableSummary[] {
   return tables;
 }
 
-function presentRows(value: unknown, tableName: string): DatabaseTableRows | undefined {
+export function presentRows(value: unknown, tableName: string): DatabaseTableRows | undefined {
   const record = recordOf(value);
   if (!record) {
     return undefined;
@@ -207,14 +208,8 @@ function presentRows(value: unknown, tableName: string): DatabaseTableRows | und
     }
     const cells: Record<string, string | null> = {};
     for (const column of columns) {
-      const cell = row[column.name];
-      if (cell === null || cell === undefined) {
-        cells[column.name] = null;
-      } else if (typeof cell === "string") {
-        cells[column.name] = cell;
-      } else {
-        return undefined;
-      }
+      const cell = cellText(row[column.name]);
+      cells[column.name] = cell === undefined ? "" : cell;
     }
     rows.push(cells);
   }
@@ -225,17 +220,53 @@ function presentColumns(value: unknown): DatabaseColumn[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
   }
+  if (value.every((item) => typeof item === "string")) {
+    if (!value.every((item) => isAppTableName(item))) {
+      return undefined;
+    }
+    return value.map((name) => ({ name, dataType: "text", primaryKey: false }));
+  }
   const columns: DatabaseColumn[] = [];
   for (const item of value) {
     const record = recordOf(item);
     const name = typeof record?.name === "string" ? record.name : "";
     const dataType = typeof record?.dataType === "string" ? record.dataType : "";
-    if (!isAppTableName(name) || !/^[a-z][a-z0-9_]*$/.test(dataType) || typeof record?.primaryKey !== "boolean") {
+    if (!isAppTableName(name) || !columnTypePattern.test(dataType)) {
       return undefined;
     }
-    columns.push({ name, dataType, primaryKey: record.primaryKey });
+    columns.push({
+      name,
+      dataType: dataType.startsWith("_") ? `${dataType.slice(1)}[]` : dataType,
+      primaryKey: record?.primaryKey === true,
+    });
   }
   return columns;
+}
+
+function cellText(value: unknown): string | null | undefined {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "boolean") {
+    return value ? "true" : "false";
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  if (typeof value === "bigint") {
+    return value.toString();
+  }
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 function stringList(value: unknown): string[] | undefined {

@@ -40,6 +40,10 @@ export function registerDatabaseTablesRoutes(app: FastifyInstance, options: Data
       reply.code(200).send(result.value);
       return;
     }
+    if (result.status === "invalid") {
+      reply.code(400).send({ error: "invalid_request", message: "This table preview could not be read." });
+      return;
+    }
     sendFailure(reply, result);
   });
 

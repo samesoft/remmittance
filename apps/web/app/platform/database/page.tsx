@@ -136,6 +136,7 @@ export default function DatabaseTablesPage() {
     const request = rowsRequest.current + 1;
     rowsRequest.current = request;
     setRowsLoading(true);
+    setError("");
     const parsed = Number(rawLimit);
     const path = `/platform/database/tables/${encodeURIComponent(name)}?limit=${encodeURIComponent(String(Number.isInteger(parsed) ? parsed : 20))}`;
     const result = await apiRequest<TableRows>(path, session.token);
