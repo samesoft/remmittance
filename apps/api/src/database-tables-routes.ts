@@ -47,6 +47,36 @@ export function registerDatabaseTablesRoutes(app: FastifyInstance, options: Data
     sendFailure(reply, result);
   });
 
+  app.get("/platform/database/tables/:name/script", async (request, reply) => {
+    const caller = await platformAdmin(options, request.headers.authorization, reply);
+    if (!caller) {
+      return;
+    }
+    const name = tableName(request.params);
+    if (!name) {
+      reply.code(400).send({ error: "invalid_request" });
+      return;
+    }
+    const result = await options.databaseTables.script(caller.appUserId, name);
+    if (result.status === "ok") {
+      reply.header("Cache-Control", "no-store");
+      reply.code(200).send(result.value);
+      return;
+    }
+    if (result.status === "not_ready") {
+      reply.code(400).send({
+        error: "not_ready",
+        message: "The create table script is not ready because the server has not been updated yet.",
+      });
+      return;
+    }
+    if (result.status === "invalid") {
+      reply.code(400).send({ error: "invalid_request", message: "This create table script could not be read." });
+      return;
+    }
+    sendFailure(reply, result);
+  });
+
   app.post("/platform/database/tables/:name/truncate", async (request, reply) => {
     const caller = await platformAdmin(options, request.headers.authorization, reply);
     if (!caller) {

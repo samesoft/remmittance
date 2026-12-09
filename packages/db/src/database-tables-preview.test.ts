@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { presentRows } from "./database-tables";
+import { presentRows, presentScript } from "./database-tables";
 
 const browserSessionPreview = {
   name: "customer_intake_browser_sessions",
@@ -40,6 +40,24 @@ test("an older preview that lists column names still loads", () => {
     { name: "id", dataType: "text", primaryKey: false },
     { name: "document_type", dataType: "text", primaryKey: false },
   ]);
+});
+
+test("a create table script keeps the selected table definition", () => {
+  const script = presentScript({
+    name: "countries",
+    script: "CREATE TABLE app.countries (\n    code character(3) NOT NULL,\n    CONSTRAINT countries_pkey PRIMARY KEY (code)\n);",
+  }, "countries");
+  assert.ok(script);
+  assert.equal(script.name, "countries");
+  assert.match(script.script, /^CREATE TABLE app\.countries \(/);
+});
+
+test("a create table script for another table is rejected", () => {
+  const script = presentScript({
+    name: "cities",
+    script: "CREATE TABLE app.cities (\n    id uuid NOT NULL\n);",
+  }, "countries");
+  assert.equal(script, undefined);
 });
 
 test("array columns and plain values do not reject the preview", () => {

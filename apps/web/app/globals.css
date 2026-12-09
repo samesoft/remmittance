@@ -4142,6 +4142,43 @@ main.workspace-main:has(.db-browser) {
   color: var(--color-danger);
 }
 
+.db-browser-script-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 16px 8px;
+}
+
+.db-browser-script-bar p {
+  margin: 0;
+  color: #6b7c8d;
+  font-size: 12px;
+}
+
+.db-browser-script-bar button {
+  margin-left: auto;
+}
+
+.db-browser-tools button.is-script[aria-pressed="true"] {
+  background: #e8f1fb;
+  border-color: #b7d0ea;
+}
+
+.db-browser-script {
+  margin: 0 16px 12px;
+  max-height: 320px;
+  overflow: auto;
+  padding: 12px 14px;
+  background: #f7f9fb;
+  border: 1px solid #e4ebf1;
+  border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: pre;
+  color: #1c2833;
+}
+
 .db-browser-grid-wrap {
   flex: 1;
   min-height: 0;

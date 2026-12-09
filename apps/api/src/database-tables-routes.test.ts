@@ -48,6 +48,9 @@ test("a platform administrator lists application tables", async () => {
       async truncate() {
         throw new Error("truncate was not requested");
       },
+      async script() {
+        throw new Error("the create script was not requested");
+      },
       async resetTransactions() {
         throw new Error("transaction tables were not reset");
       },
@@ -80,6 +83,9 @@ test("another role cannot list or empty a table", async () => {
       },
       async truncate() {
         throw new Error("the table must not be emptied");
+      },
+      async script() {
+        throw new Error("the create script was not requested");
       },
       async resetTransactions() {
         throw new Error("transaction tables were not reset");
@@ -123,6 +129,9 @@ test("a selected table returns its rows", async () => {
       async truncate() {
         throw new Error("truncate was not requested");
       },
+      async script() {
+        throw new Error("the create script was not requested");
+      },
       async resetTransactions() {
         throw new Error("transaction tables were not reset");
       },
@@ -160,6 +169,9 @@ test("emptying a table requires the typed table name", async () => {
         emptied = name;
         cascade = requestedCascade;
         return { status: "ok", value: { name, rowCount: 0, cascade: requestedCascade } };
+      },
+      async script() {
+        throw new Error("the create script was not requested");
       },
       async resetTransactions() {
         throw new Error("transaction tables were not reset");
@@ -206,6 +218,9 @@ test("clear with cascade is passed through", async () => {
         cascade = requestedCascade;
         return { status: "ok", value: { name: "countries", rowCount: 0, cascade: true } };
       },
+      async script() {
+        throw new Error("the create script was not requested");
+      },
       async resetTransactions() {
         throw new Error("transaction tables were not reset");
       },
@@ -239,6 +254,9 @@ test("a table name outside the application schema is rejected", async () => {
       async truncate() {
         throw new Error("the table must not be emptied");
       },
+      async script() {
+        throw new Error("the create script was not requested");
+      },
       async resetTransactions() {
         throw new Error("transaction tables were not reset");
       },
@@ -270,6 +288,9 @@ test("a table that is still referenced is left unchanged", async () => {
       },
       async truncate() {
         return { status: "in_use" };
+      },
+      async script() {
+        throw new Error("the create script was not requested");
       },
       async resetTransactions() {
         throw new Error("transaction tables were not reset");
@@ -304,6 +325,9 @@ test("a platform administrator can reset transaction tables", async () => {
       },
       async truncate() {
         throw new Error("one table must not be emptied");
+      },
+      async script() {
+        throw new Error("the create script was not requested");
       },
       async resetTransactions(appUserId) {
         actor = appUserId;
@@ -349,6 +373,9 @@ test("another role cannot reset transaction tables", async () => {
       async truncate() {
         throw new Error("the table must not be emptied");
       },
+      async script() {
+        throw new Error("the create script was not requested");
+      },
       async resetTransactions() {
         throw new Error("transaction tables were not reset");
       },
@@ -381,6 +408,9 @@ test("a reference table that still points at a transaction stops the reset", asy
       async truncate() {
         throw new Error("one table must not be emptied");
       },
+      async script() {
+        throw new Error("the create script was not requested");
+      },
       async resetTransactions() {
         return { status: "blocked", table: "customer_intake_sessions" };
       },
@@ -396,6 +426,91 @@ test("a reference table that still points at a transaction stops the reset", asy
     assert.equal(response.statusCode, 409);
     assert.equal(response.json().error, "blocked");
     assert.match(response.json().message, /customer_intake_sessions/);
+  } finally {
+    await app.close();
+  }
+});
+
+const countryScript = {
+  name: "countries",
+  script: "CREATE TABLE app.countries (\n    code character(3) NOT NULL,\n    CONSTRAINT countries_pkey PRIMARY KEY (code)\n);",
+};
+
+test("a platform administrator can read a create table script", async () => {
+  let seen = "";
+  const app = buildApp({
+    checkDatabase: async () => true,
+    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller(["PLATFORM_ADMIN"]) }),
+    databaseTables: {
+      async list() {
+        throw new Error("the catalog was not requested");
+      },
+      async rows() {
+        throw new Error("rows were not requested");
+      },
+      async truncate() {
+        throw new Error("truncate was not requested");
+      },
+      async script(_actor, name) {
+        seen = name;
+        return { status: "ok", value: countryScript };
+      },
+      async resetTransactions() {
+        throw new Error("transaction tables were not reset");
+      },
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/platform/database/tables/countries/script",
+      headers: { authorization: "Bearer token" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(seen, "countries");
+    assert.deepEqual(response.json(), countryScript);
+    const rejected = await app.inject({
+      method: "GET",
+      url: "/platform/database/tables/BadName/script",
+      headers: { authorization: "Bearer token" },
+    });
+    assert.equal(rejected.statusCode, 400);
+    assert.equal(seen, "countries");
+  } finally {
+    await app.close();
+  }
+});
+
+test("another role cannot read a create table script", async () => {
+  const app = buildApp({
+    checkDatabase: async () => true,
+    authenticate: async (): Promise<Authenticated> => ({ status: "active", principal: caller(["PLATFORM_FINANCE"]) }),
+    databaseTables: {
+      async list() {
+        throw new Error("the catalog must not be read");
+      },
+      async rows() {
+        throw new Error("rows must not be read");
+      },
+      async truncate() {
+        throw new Error("the table must not be emptied");
+      },
+      async script() {
+        throw new Error("the create script must not be read");
+      },
+      async resetTransactions() {
+        throw new Error("transaction tables were not reset");
+      },
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/platform/database/tables/countries/script",
+      headers: { authorization: "Bearer token" },
+    });
+    assert.equal(response.statusCode, 403);
   } finally {
     await app.close();
   }

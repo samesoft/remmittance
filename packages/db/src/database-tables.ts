@@ -36,6 +36,11 @@ export type DatabaseTransactionReset = {
   tables: string[];
 };
 
+export type DatabaseTableScript = {
+  name: string;
+  script: string;
+};
+
 export type DatabaseTablesResult<T> =
   | { status: "ok"; value: T }
   | { status: "forbidden" }
@@ -50,6 +55,7 @@ export type DatabaseTablesRepository = {
   rows(actorUserId: string, tableName: string, limit: number): Promise<DatabaseTablesResult<DatabaseTableRows>>;
   truncate(actorUserId: string, tableName: string, cascade: boolean): Promise<DatabaseTablesResult<DatabaseTableClear>>;
   resetTransactions(actorUserId: string): Promise<DatabaseTablesResult<DatabaseTransactionReset>>;
+  script(actorUserId: string, tableName: string): Promise<DatabaseTablesResult<DatabaseTableScript>>;
 };
 
 export function tablePreviewLimit(value: unknown): number {
@@ -128,6 +134,28 @@ export function createDatabaseTables(prisma: PrismaClient): DatabaseTablesReposi
       }
     },
 
+    async script(actorUserId, tableName) {
+      if (!isAppTableName(tableName)) {
+        return { status: "invalid" };
+      }
+      try {
+        const rows = await prisma.$queryRaw<Array<{ result: unknown }>>(Prisma.sql`
+          SELECT app.database_table_script(${actorUserId}::uuid, ${tableName}) AS result
+        `);
+        const value = presentScript(readJson(rows[0]?.result), tableName);
+        if (!value) {
+          return { status: "invalid" };
+        }
+        return { status: "ok", value };
+      } catch (error) {
+        const mapped = mapDatabaseTablesError(error);
+        if (mapped) {
+          return mapped;
+        }
+        throw error;
+      }
+    },
+
     async resetTransactions(actorUserId) {
       try {
         const rows = await prisma.$queryRaw<Array<{ result: unknown }>>`
@@ -182,6 +210,23 @@ function presentCatalog(value: unknown): DatabaseTableSummary[] {
     tables.push({ name, rowCount, lastEntry, kind: reported });
   }
   return tables;
+}
+
+const scriptHeader = /^CREATE TABLE app\.(?:"([a-z_][a-z0-9_]*)"|([a-z_][a-z0-9_]*)) \(\n/;
+
+export function presentScript(value: unknown, tableName: string): DatabaseTableScript | undefined {
+  const record = recordOf(value);
+  if (!record || !isAppTableName(tableName)) {
+    return undefined;
+  }
+  const name = typeof record.name === "string" ? record.name : "";
+  const script = typeof record.script === "string" ? record.script.replace(/\r\n/g, "\n") : "";
+  const header = scriptHeader.exec(script);
+  const headerName = header?.[1] ?? header?.[2];
+  if (name !== tableName || headerName !== tableName || script.length === 0 || script.length > 200_000 || script.includes("\u0000")) {
+    return undefined;
+  }
+  return { name, script };
 }
 
 export function presentRows(value: unknown, tableName: string): DatabaseTableRows | undefined {
@@ -293,7 +338,7 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 
 function mapDatabaseTablesError(error: unknown): DatabaseTablesResult<never> | undefined {
   const text = error instanceof Error ? error.message : "";
-  if (/42883|42P01/.test(text) || (/database_table_(catalog|rows)|truncate_database_table|reset_transaction_tables/.test(text) && /does not exist/.test(text))) {
+  if (/42883|42P01/.test(text) || (/database_table_(catalog|rows|script)|truncate_database_table|reset_transaction_tables/.test(text) && /does not exist/.test(text))) {
     return { status: "not_ready" };
   }
   if (/42501|\bforbidden\b/.test(text)) {

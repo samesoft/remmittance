@@ -170,6 +170,7 @@ export type {
   DatabaseColumn,
   DatabaseTableClear,
   DatabaseTableRows,
+  DatabaseTableScript,
   DatabaseTableSummary,
   DatabaseTablesRepository,
   DatabaseTablesResult,

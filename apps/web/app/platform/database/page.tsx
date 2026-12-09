@@ -74,7 +74,12 @@ export default function DatabaseTablesPage() {
   const [loaded, setLoaded] = useState(entryPreview);
   const [rowsLoading, setRowsLoading] = useState(false);
   const [pending, setPending] = useState(false);
+  const [script, setScript] = useState<string | null>(null);
+  const [scriptLoading, setScriptLoading] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [scriptOpen, setScriptOpen] = useState(false);
   const rowsRequest = useRef(0);
+  const scriptRequest = useRef(0);
 
   async function loadTables(token: string): Promise<DatabaseTable[] | null> {
     const result = await apiRequest<{ tables: DatabaseTable[] }>("/platform/database/tables", token);
@@ -116,6 +121,13 @@ export default function DatabaseTablesPage() {
     void loadRows(selected, limit);
   }, [selected, session.token]);
 
+  useEffect(() => {
+    if (!scriptOpen || !selected) {
+      return;
+    }
+    void loadScript(selected);
+  }, [selected, session.token]);
+
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const filtered = tables.filter((table) => table.name.includes(needle) && tableInGroup(table.name, group) && tableInFill(table.rowCount, fill));
@@ -151,6 +163,67 @@ export default function DatabaseTablesPage() {
     }
     setRows(result.data);
     setError("");
+  }
+
+  async function loadScript(name: string): Promise<void> {
+    const request = scriptRequest.current + 1;
+    scriptRequest.current = request;
+    setCopied(false);
+    setScript(null);
+    if (entryPreview) {
+      setScriptLoading(false);
+      setScript(sampleCreateScript(name));
+      return;
+    }
+    if (!session.token) {
+      return;
+    }
+    setScriptLoading(true);
+    setError("");
+    const result = await apiRequest<{ name: string; script: string }>(
+      `/platform/database/tables/${encodeURIComponent(name)}/script`,
+      session.token,
+    );
+    if (scriptRequest.current !== request) {
+      return;
+    }
+    setScriptLoading(false);
+    if (!result.ok) {
+      setScriptOpen(false);
+      setScript(null);
+      setError(failureText(result.error, result.message));
+      return;
+    }
+    setScript(result.data.script);
+  }
+
+  function toggleScript(): void {
+    if (!selected) {
+      return;
+    }
+    if (scriptOpen) {
+      scriptRequest.current += 1;
+      setScriptOpen(false);
+      setScript(null);
+      setScriptLoading(false);
+      setCopied(false);
+      return;
+    }
+    setScriptOpen(true);
+    void loadScript(selected);
+  }
+
+  async function copyScript(): Promise<void> {
+    if (!script) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(script);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+      setError("The create table script could not be copied.");
+    }
   }
 
   async function refresh(): Promise<void> {
@@ -366,6 +439,15 @@ export default function DatabaseTablesPage() {
             />
           </label>
           <button type="button" onClick={() => void refresh()}>Reload Tables</button>
+          <button
+            type="button"
+            className="is-script"
+            aria-pressed={scriptOpen}
+            disabled={!current}
+            onClick={toggleScript}
+          >
+            {scriptOpen ? "Hide script" : "Create table script"}
+          </button>
           <button type="button" className="is-clear" disabled={!current || pending} onClick={() => void clearTable(false)}>Clear Table</button>
           <button type="button" className="is-cascade" disabled={!current || pending} onClick={() => void clearTable(true)}>Clear + CASCADE</button>
           <label className="db-browser-key">
@@ -373,6 +455,16 @@ export default function DatabaseTablesPage() {
             View Primary Key
           </label>
         </div>
+        {scriptOpen && selected ? (
+          <div className="db-browser-script-panel">
+            <div className="db-browser-script-bar">
+              <p>{`Current definition of ${schemaName}.${selected}. Opening this script does not change the database.`}</p>
+              <button type="button" disabled={!script} onClick={() => void copyScript()}>{copied ? "Copied" : "Copy"}</button>
+            </div>
+            {scriptLoading ? <LoadingState label="Loading the create table script." /> : null}
+            {script ? <pre className="db-browser-script">{script}</pre> : null}
+          </div>
+        ) : null}
         {rowsLoading ? <LoadingState label={current ? `Loading ${current.name}.` : "Loading rows."} /> : null}
         {preview && preview.hiddenColumns.length > 0 ? (
           <p className="db-browser-note">Passwords, tokens, file bytes, and storage locations are not shown.</p>
@@ -414,6 +506,15 @@ export default function DatabaseTablesPage() {
       </section>
     </div>
   );
+}
+
+function sampleCreateScript(name: string): string {
+  return [
+    `CREATE TABLE app.${name} (`,
+    "    id uuid NOT NULL DEFAULT gen_random_uuid(),",
+    `    CONSTRAINT ${name}_pkey PRIMARY KEY (id)`,
+    ");",
+  ].join("\n");
 }
 
 function tableSummary(table: DatabaseTable): string {
