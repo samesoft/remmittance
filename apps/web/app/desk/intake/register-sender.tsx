@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { callingCountries, digitPlaceholder, maskNationalDigits, mobileEntry } from "@remit/contracts";
+import { blockedCustomerAutofill, callingCountries, digitPlaceholder, maskNationalDigits, mobileEntry } from "@remit/contracts";
 import { DocumentCapture } from "../../intake/document-capture";
 import { apiRequest } from "../../lib/api";
 import { useCountryCatalog } from "../../lib/country-catalog";
@@ -649,11 +649,14 @@ export function RegisterSender({
   }
 
   function applySuggestion(suggestion: Suggestion): void {
-    if (suggestion.fieldKey === "first_name") {
+    if (blockedCustomerAutofill.includes(suggestion.fieldKey as typeof blockedCustomerAutofill[number])) {
+      return;
+    }
+    if (suggestion.fieldKey === "first_name" || suggestion.fieldKey === "given_names") {
       setFirstName(suggestion.value);
     } else if (suggestion.fieldKey === "middle_name") {
       setMiddleName(suggestion.value);
-    } else if (suggestion.fieldKey === "last_name") {
+    } else if (suggestion.fieldKey === "last_name" || suggestion.fieldKey === "surname") {
       setLastName(suggestion.value);
     } else {
       setAnswers((current) => ({ ...current, [suggestion.fieldKey]: suggestion.value }));
@@ -697,7 +700,7 @@ export function RegisterSender({
                     const labels = new Map((preview.fields ?? []).map((field) => [field.fieldKey, field.label]));
                     applyScannedDocument(review);
                     setSuggestions(review.suggestions.flatMap((suggestion) => {
-                      if (!suggestion.value || documentSuggestionKeys.has(suggestion.fieldKey)) {
+                      if (!suggestion.value || documentSuggestionKeys.has(suggestion.fieldKey) || blockedCustomerAutofill.includes(suggestion.fieldKey as typeof blockedCustomerAutofill[number])) {
                         return [];
                       }
                       return [{

@@ -329,7 +329,7 @@ async function decisionView(
     return {
       fieldKey: field.fieldKey,
       confirmed,
-      suggested: field.confidence === "high" ? field.suggestedValue : null,
+      suggested: field.confidence === "low" || field.confidence === "ambiguous" ? null : field.suggestedValue,
       confidence: field.confidence,
       differs: Boolean(field.suggestedValue && confirmed && field.suggestedValue !== confirmed),
       uncertain: field.confidence !== "high",

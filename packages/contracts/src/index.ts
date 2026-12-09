@@ -181,3 +181,23 @@ export { isSelectableCountryCode } from "./countries";
 export { tableKind, transactionResetConfirm, transactionTableNames } from "./table-kinds";
 export type { TableKind } from "./table-kinds";
 export { timezonesForCountry } from "./timezones";
+export {
+  blockedCustomerAutofill,
+  documentFieldKeys,
+  documentTypes,
+  emptyCustomerProfile,
+  emptyDocumentFacts,
+  readingSources,
+  suggestProfile,
+} from "./document-autofill";
+export type {
+  CustomerProfile,
+  DocumentFacts,
+  DocumentFieldKey,
+  DocumentKind,
+  DocumentReading,
+  FieldConflict,
+  ProfileSuggestion,
+  ReadField,
+  ReadingSource,
+} from "./document-autofill";

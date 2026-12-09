@@ -13,6 +13,7 @@ test("a model reading fills the name and an unambiguous date", () => {
   assert.equal(value(read, "given_names"), "Amina");
   assert.equal(value(read, "surname"), "Hassan");
   assert.equal(value(read, "date_of_birth"), "1992-01-20");
+  assert.equal(read.fields.find((field) => field.fieldKey === "given_names")?.confidence, "missing");
 });
 
 test("a model reading fills the document number, issuing country, and expiry when they are printed", () => {
@@ -33,28 +34,65 @@ test("a model reading fills the document number, issuing country, and expiry whe
 
 test("a passport name comes from the checked machine line, not a guessed spelling", () => {
   const read = readModelDocument(JSON.stringify({
-    given_names: "ABDIJAZIZ",
-    surname: "WAHELIE",
+    given_names: "LENAJ",
+    surname: "BERG",
     date_of_birth: "1990-01-01",
-    document_number: "WRONG",
+    document_number: "L898902C3",
     issuing_country: "CA",
+    issuing_authority: "OTTAWA",
+    issuing_region: "OTTAWA",
     mrz: [
       "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
       "L898902C36UTO7408122F1204159ZE184226B<<<<<10",
     ],
     blurry: false,
-  }));
+  }), "PASSPORT");
   assert.equal(read.status, "extracted");
   assert.equal(value(read, "given_names"), "ANNA MARIA");
   assert.equal(value(read, "surname"), "ERIKSSON");
   assert.equal(value(read, "document_number"), "L898902C3");
   assert.equal(value(read, "date_of_birth"), "1974-08-12");
+  assert.equal(value(read, "issuing_state"), "");
+});
+
+test("a printed number that disagrees with the machine line needs review", () => {
+  const read = readModelDocument(JSON.stringify({
+    given_names: "ANNA MARIA",
+    surname: "ERIKSSON",
+    document_number: "L898902C8",
+    mrz: [
+      "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
+      "L898902C36UTO7408122F1204159ZE184226B<<<<<10",
+    ],
+    blurry: false,
+  }), "PASSPORT");
+  assert.equal(read.status, "extracted");
+  assert.equal(value(read, "document_number"), "");
+  assert.equal(read.conflicts?.[0]?.fieldKey, "document_number");
+  assert.equal(value(read, "given_names"), "ANNA MARIA");
+});
+
+test("a passport issuing office is not stored as a state", () => {
+  const read = readModelDocument(JSON.stringify({
+    given_names: "LENA",
+    surname: "BERG",
+    date_of_birth: "1992-01-20",
+    issuing_authority: "OTTAWA",
+    issuing_region: "OTTAWA",
+    issuing_country: "CA",
+    nationality: "CAN",
+    place_of_birth: "OTTAWA",
+    blurry: false,
+  }), "PASSPORT");
+  assert.equal(value(read, "issuing_state"), "");
+  assert.equal(read.fields.some((field) => field.value === "OTTAWA"), false);
+  assert.equal(value(read, "given_names"), "LENA");
 });
 
 test("a machine line that fails its check does not keep a guessed name", () => {
   const read = readModelDocument(JSON.stringify({
-    given_names: "ABDIJAZIZ",
-    surname: "WAHELIE",
+    given_names: "LENAJ",
+    surname: "BERG",
     date_of_birth: "1990-01-01",
     mrz: [
       "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
@@ -135,7 +173,10 @@ test("the OpenAI reader sends the photo and maps the reply", async () => {
     apiKey: secret,
     fetchImpl: async (_url, init) => {
       authorization = new Headers(init?.headers).get("authorization") ?? "";
+      const sent = JSON.parse(String(init?.body)) as { response_format?: { type?: string; json_schema?: { strict?: boolean } } };
       sawImage = String(init?.body).includes("data:image/jpeg;base64,");
+      assert.equal(sent.response_format?.type, "json_schema");
+      assert.equal(sent.response_format?.json_schema?.strict, true);
       return new Response(JSON.stringify({
         choices: [{ message: { content: JSON.stringify({ given_names: "Amina", surname: "Hassan", date_of_birth: "1992-01-20", blurry: false }) } }],
       }), { status: 200 });

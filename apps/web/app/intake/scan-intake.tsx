@@ -1,15 +1,34 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import {
+  documentFieldKeys,
+  emptyCustomerProfile,
+  readingSources,
+  suggestProfile,
+  type DocumentKind,
+  type DocumentReading,
+  type ReadingSource,
+} from "@remit/contracts";
 import { apiBaseUrl } from "../lib/api";
 import { countryOptions } from "../lib/countries";
-import { splitGivenNames } from "./capture-photo";
 import { DocumentCapture } from "./document-capture";
-import { documentFacts, type ScanFact } from "./scan-facts";
 
-type Suggestion = { fieldKey: string; value: string | null; confidence: string };
+type Suggestion = { fieldKey: string; value: string | null; confidence: string; source?: string };
 type Slot = { documentType: string; side: "FRONT" | "BACK"; quality: string };
-type Review = { slots: Slot[]; suggestions: Suggestion[] };
+type Review = { slots: Slot[]; suggestions: Suggestion[]; needsOperatorReview?: boolean };
+
+type Draft = {
+  firstName: string;
+  middleName: string;
+  lastName: string;
+  documentNumber: string;
+  issuingCountry: string;
+  expiry: string;
+  dateOfBirth: string;
+  documentType: string;
+  needsReview: boolean;
+};
 
 type PublicIntake = {
   submitted: boolean;
@@ -26,8 +45,7 @@ export function ScanIntake() {
   const [token, setToken] = useState("");
   const [mobile, setMobile] = useState("");
   const [submitted, setSubmitted] = useState(false);
-  const [facts, setFacts] = useState<ScanFact[]>([]);
-  const [review, setReview] = useState<Review | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const started = useRef(false);
@@ -104,44 +122,42 @@ export function ScanIntake() {
     }
   }
 
-  function showDocument(next: Review, store: boolean): void {
-    setReview(next);
-    const read = (key: string) => next.suggestions.find((field) => field.fieldKey === key)?.value?.trim() ?? "";
+  function showDocument(next: Review): void {
     const fronts = next.slots.filter((slot) => slot.side === "FRONT");
-    const front = fronts.find((slot) => slot.quality === "ACCEPTED") ?? fronts.find((slot) => slot.quality === "UNSUPPORTED" || slot.quality === "FAILED");
+    const front = fronts.find((slot) => slot.quality === "ACCEPTED")
+      ?? fronts.find((slot) => slot.quality === "UNSUPPORTED" || slot.quality === "FAILED");
     if (!front) {
       return;
     }
-    const countries = countryOptions();
-    const given = read("given_names");
-    const split = given ? splitGivenNames(given) : null;
-    const firstName = split?.firstName || given;
-    const middleName = split?.middleName ?? "";
-    const lastName = read("surname");
-    setFacts(documentFacts({
-      documentType: front.documentType,
-      firstName,
-      middleName,
-      lastName,
-      documentNumber: read("document_number"),
-      issuingCountry: read("issuing_country"),
-      issuingState: read("issuing_state"),
-      expiry: read("expiry"),
-      countryName: (code) => countries.find((country) => country.code === code)?.name ?? code,
-    }));
-    if (!store || !token || submitted) {
+    const reading = readingFrom(next, front.documentType);
+    if (reading.status !== "extracted") {
+      setError("The document could not be read. Take the picture again.");
       return;
     }
-    void save(false, {
-      firstName,
-      middleName,
-      lastName,
-      dateOfBirth: read("date_of_birth"),
+    const suggestion = suggestProfile(reading, emptyCustomerProfile());
+    setError("");
+    setDraft({
+      firstName: suggestion.profile.givenName ?? "",
+      middleName: suggestion.profile.middleName ?? "",
+      lastName: suggestion.profile.familyName ?? "",
+      documentNumber: suggestion.document.documentNumber ?? "",
+      issuingCountry: suggestion.document.issuingCountry ?? "",
+      expiry: suggestion.document.expiry ?? "",
+      dateOfBirth: suggestion.profile.dateOfBirth ?? "",
       documentType: front.documentType,
-      issuingCountry: read("issuing_country"),
-      expiry: read("expiry"),
-      documentNumber: read("document_number"),
+      needsReview: suggestion.needsReview || next.needsOperatorReview === true,
     });
+  }
+
+  function sendDraft(): void {
+    if (!draft) {
+      return;
+    }
+    if (!draft.firstName.trim() || !draft.lastName.trim()) {
+      setError("Enter the first and last name before sending.");
+      return;
+    }
+    void save(true, draft);
   }
 
   async function save(submit: boolean, names: {
@@ -173,7 +189,7 @@ export function ScanIntake() {
         headers: { "content-type": "application/json", "x-intake-token": token },
         body: JSON.stringify({
           firstName: names.firstName,
-          middleName: names.middleName,
+          middleName: names.middleName.trim() || null,
           lastName: names.lastName,
           mobile: mobile || null,
           answers,
@@ -212,49 +228,89 @@ export function ScanIntake() {
               intakeToken={token}
               cameraOnly
               plain
-              onReview={(next) => showDocument(next, false)}
-              onUploaded={(next) => showDocument(next, true)}
+              onReview={(next) => showDocument(next)}
+              onUploaded={(next) => showDocument(next)}
             />
           )}
-          {facts.length > 0 ? (
-            <dl className="scan-facts">
-              {facts.map((fact) => (
-                <div key={fact.label}>
-                  <dt>{fact.label}</dt>
-                  <dd>{fact.value}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : null}
-          {token && !submitted && facts.length > 0 ? (
-            <button
-              type="button"
-              className={pending ? "is-pending" : undefined}
-              disabled={pending}
-              aria-busy={pending || undefined}
-              onClick={() => {
-                const read = (key: string) => review?.suggestions.find((field) => field.fieldKey === key)?.value?.trim() ?? "";
-                const given = read("given_names");
-                const split = given ? splitGivenNames(given) : null;
-                const front = review?.slots.find((slot) => slot.side === "FRONT");
-                void save(true, {
-                  firstName: split?.firstName || given,
-                  middleName: split?.middleName ?? "",
-                  lastName: read("surname"),
-                  dateOfBirth: read("date_of_birth"),
-                  documentType: front?.documentType ?? "",
-                  issuingCountry: read("issuing_country"),
-                  expiry: read("expiry"),
-                  documentNumber: read("document_number"),
-                });
+          {draft ? (
+            <form
+              className="scan-fields"
+              onSubmit={(event) => {
+                event.preventDefault();
+                sendDraft();
               }}
             >
-              {pending ? "Sending..." : "Send"}
-            </button>
+              <p>Check these suggestions. They are saved only when you send them.</p>
+              {draft.needsReview ? <p>This reading needs a check before it is saved. Enter the document number from the document.</p> : null}
+              <label>
+                First name
+                <input value={draft.firstName} onChange={(event) => setDraft({ ...draft, firstName: event.target.value })} />
+              </label>
+              <label>
+                Middle name
+                <input value={draft.middleName} onChange={(event) => setDraft({ ...draft, middleName: event.target.value })} />
+              </label>
+              <label>
+                Last name
+                <input value={draft.lastName} onChange={(event) => setDraft({ ...draft, lastName: event.target.value })} />
+              </label>
+              <label>
+                Document number
+                <input value={draft.documentNumber} onChange={(event) => setDraft({ ...draft, documentNumber: event.target.value.replace(/[\s-]/g, "").slice(0, 32) })} />
+              </label>
+              <label>
+                Issuing country
+                <select value={draft.issuingCountry} onChange={(event) => setDraft({ ...draft, issuingCountry: event.target.value })}>
+                  <option value="">Choose</option>
+                  {countryOptions().map((country) => (
+                    <option key={country.code} value={country.code}>{country.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Expiry date
+                <input type="date" value={draft.expiry} onChange={(event) => setDraft({ ...draft, expiry: event.target.value })} />
+              </label>
+              <label>
+                Date of birth
+                <input type="date" value={draft.dateOfBirth} onChange={(event) => setDraft({ ...draft, dateOfBirth: event.target.value })} />
+              </label>
+              {submitted ? null : (
+                <button type="submit" className={pending ? "is-pending" : undefined} disabled={pending} aria-busy={pending || undefined}>
+                  {pending ? "Sending..." : "Send"}
+                </button>
+              )}
+            </form>
           ) : null}
         </>
       ) : null}
       {error ? <p className="error">{error}</p> : null}
     </main>
   );
+}
+
+const documentKinds = new Set<DocumentKind>(["PASSPORT", "NATIONAL_ID", "RESIDENCE_PERMIT", "DRIVING_LICENCE", "OTHER"]);
+
+function readingFrom(review: Review, documentType: string): DocumentReading {
+  const kind: DocumentKind = documentKinds.has(documentType as DocumentKind) ? documentType as DocumentKind : "OTHER";
+  const failed = review.slots.every((slot) => slot.quality !== "ACCEPTED");
+  return {
+    documentType: kind,
+    status: failed ? "failed" : "extracted",
+    fields: review.suggestions.flatMap((item) => {
+      const key = documentFieldKeys.find((candidate) => candidate === item.fieldKey);
+      const source = readingSource(item.source);
+      if (!key || !source) {
+        return [];
+      }
+      return [{ key, value: item.value, source }];
+    }),
+  };
+}
+
+function readingSource(value: string | undefined): ReadingSource | null {
+  if (value && (readingSources as readonly string[]).includes(value)) {
+    return value as ReadingSource;
+  }
+  return value === "ocr" ? "printed_text" : null;
 }

@@ -8,7 +8,7 @@ test("a scanned document lists its number and country, and omits a missing state
     firstName: "Amina",
     middleName: "Marie",
     lastName: "Hassan",
-    documentNumber: "P106909XP",
+    documentNumber: "L898902C3",
     issuingCountry: "CA",
     issuingState: "",
     expiry: "",
@@ -18,7 +18,7 @@ test("a scanned document lists its number and country, and omits a missing state
     { label: "Middle name", value: "Marie" },
     { label: "Last name", value: "Hassan" },
     { label: "Document type", value: "Passport" },
-    { label: "Document number", value: "P106909XP" },
+    { label: "Document number", value: "L898902C3" },
     { label: "Issued country", value: "Canada" },
   ]);
 });
@@ -35,5 +35,5 @@ test("a state and an expiry date appear only when the document has them", () => 
     expiry: "2030-01-02",
     countryName: (code) => code,
   }).map((fact) => fact.label);
-  assert.deepEqual(labels, ["First name", "Last name", "Document type", "Document number", "Issued country", "State", "Expiry date"]);
+  assert.deepEqual(labels, ["First name", "Last name", "Document type", "Document number", "Issued country", "Issuing region", "Expiry date"]);
 });

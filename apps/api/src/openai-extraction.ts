@@ -1,26 +1,61 @@
-import type { CaptureExtraction } from "@remit/db";
+import type { CaptureExtraction, CaptureField } from "@remit/db";
 import type { DocumentExtractionProvider } from "./extraction";
 import { readDocumentText } from "./document-text";
 
 const instruction = [
   "Read the identity document in the photo.",
-  "Reply with JSON only, using the keys given_names, surname, date_of_birth, document_number, issuing_country, issuing_state, expiry, mrz, and blurry.",
+  "Use null for any value you cannot read. Do not guess, and do not invent a letter.",
   "mrz is the passport machine-readable lines when they are visible: two strings, each exactly 44 characters, using only A-Z, 0-9, and <.",
-  "Copy every MRZ character as printed. Do not correct, insert, or remove a letter.",
-  "given_names and surname are copied from that MRZ. Do not take them from the larger printed name.",
-  "If the document has no MRZ, mrz is null, and given_names is the given name exactly as printed with no added letters.",
+  "Copy every MRZ character as printed.",
+  "given_names is the given name exactly as printed, including every word. Do not split it and do not add a middle name.",
+  "middle_name is a separate middle name only when the document prints one. Otherwise middle_name is null.",
   "surname is the family name.",
-  "date_of_birth is YYYY-MM-DD when both the day and the month are clear.",
-  "document_number is the document number as printed.",
-  "issuing_country is the ISO 3166-1 alpha-2 code of the country that issued the document.",
-  "issuing_state is the state, province, or region printed as the place of issue. If the document has none, issuing_state is null.",
-  "expiry is YYYY-MM-DD when an expiry date is printed and both the day and the month are clear. If the document has no expiry date, expiry is null.",
+  "date_of_birth and expiry are YYYY-MM-DD when both the day and the month are clear, otherwise null.",
   "If a numeric date could be read as either day-first or month-first, that date is null.",
+  "document_number is the document number as printed.",
+  "issuing_country is the ISO 3166-1 alpha-2 code of the country that issued the document, or null.",
+  "issuing_authority is the office or city that issued a passport, such as the place of issue. It is not a state or province.",
+  "issuing_region is a state or province printed as the holder's address or on a licence. A passport issuing office is not an issuing_region. If the document has none, issuing_region is null.",
+  "nationality and place_of_birth are copied only when printed, and they are not an address.",
   "blurry is true only when the photo is too unclear to read a name.",
-  "Use null for any value you cannot read. Do not guess.",
 ].join(" ");
 
-export function readModelDocument(content: string): CaptureExtraction {
+const extractionSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    given_names: { type: ["string", "null"] },
+    surname: { type: ["string", "null"] },
+    middle_name: { type: ["string", "null"] },
+    date_of_birth: { type: ["string", "null"] },
+    document_number: { type: ["string", "null"] },
+    issuing_country: { type: ["string", "null"] },
+    issuing_authority: { type: ["string", "null"] },
+    issuing_region: { type: ["string", "null"] },
+    expiry: { type: ["string", "null"] },
+    nationality: { type: ["string", "null"] },
+    place_of_birth: { type: ["string", "null"] },
+    mrz: { type: ["array", "null"], items: { type: "string" } },
+    blurry: { type: "boolean" },
+  },
+  required: [
+    "given_names",
+    "surname",
+    "middle_name",
+    "date_of_birth",
+    "document_number",
+    "issuing_country",
+    "issuing_authority",
+    "issuing_region",
+    "expiry",
+    "nationality",
+    "place_of_birth",
+    "mrz",
+    "blurry",
+  ],
+};
+
+export function readModelDocument(content: string, documentType = "OTHER"): CaptureExtraction {
   let parsed: unknown;
   try {
     parsed = JSON.parse(content.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
@@ -31,15 +66,33 @@ export function readModelDocument(content: string): CaptureExtraction {
     return { status: "failed", fields: [] };
   }
   const body = parsed as Record<string, unknown>;
+  const passport = documentType === "PASSPORT";
   const zone = passportZone(body.mrz);
   if (zone) {
     const checked = readDocumentText(zone);
     if (checked.status !== "extracted") {
       return { status: "failed", fields: [] };
     }
-    const locked = new Set(["given_names", "surname", "date_of_birth", "document_number", "expiry"]);
-    const extra = documentFields(body).filter((field) => !locked.has(field.fieldKey));
-    return { status: "extracted", fields: [...checked.fields, ...extra] };
+    const visualNumber = compactNumber(body.document_number);
+    const machineNumber = checked.fields.find((field) => field.fieldKey === "document_number")?.value ?? null;
+    const conflicts: CaptureExtraction["conflicts"] = [];
+    let machineFields = markSource(checked.fields, "passport_mrz");
+    if (machineNumber && visualNumber && machineNumber !== visualNumber) {
+      machineFields = machineFields.filter((field) => field.fieldKey !== "document_number");
+      conflicts.push({
+        fieldKey: "document_number",
+        values: [
+          { value: machineNumber, source: "passport_mrz" },
+          { value: visualNumber, source: "printed_text" },
+        ],
+      });
+    }
+    const locked = new Set(["given_names", "surname", "date_of_birth", "expiry"]);
+    if (machineNumber || conflicts.length > 0) {
+      locked.add("document_number");
+    }
+    const extra = documentFields(body, passport).filter((field) => !locked.has(field.fieldKey));
+    return { status: "extracted", fields: [...machineFields, ...extra], conflicts };
   }
   const lines = [
     labeled("Given names", body.given_names),
@@ -48,7 +101,10 @@ export function readModelDocument(content: string): CaptureExtraction {
   ].filter((line) => line.length > 0);
   const read = readDocumentText(lines.join("\n"));
   if (read.status === "extracted") {
-    return { status: "extracted", fields: [...read.fields, ...documentFields(body)] };
+    return {
+      status: "extracted",
+      fields: [...unverified(read.fields, "printed_text"), ...documentFields(body, passport)],
+    };
   }
   if (body.blurry === true) {
     return { status: "blurry", fields: [] };
@@ -78,7 +134,10 @@ export function createOpenAiExtractionProvider(options: {
           body: JSON.stringify({
             model,
             temperature: 0,
-            response_format: { type: "json_object" },
+            response_format: {
+              type: "json_schema",
+              json_schema: { name: "document_reading", strict: true, schema: extractionSchema },
+            },
             messages: [
               { role: "system", content: instruction },
               {
@@ -106,7 +165,7 @@ export function createOpenAiExtractionProvider(options: {
         if (typeof content !== "string") {
           return { status: "failed", fields: [] };
         }
-        return readModelDocument(content);
+        return readModelDocument(content, input.documentType);
       } catch {
         return { status: "failed", fields: [] };
       }
@@ -127,23 +186,35 @@ function passportZone(value: unknown): string | null {
   return lines.join("\n");
 }
 
-function documentFields(body: Record<string, unknown>): CaptureExtraction["fields"] {
+function markSource(fields: CaptureField[], source: CaptureField["source"]): CaptureField[] {
+  return fields.map((field) => ({
+    ...field,
+    source,
+    confidence: field.fieldKey === "given_names" || field.fieldKey === "surname" ? "missing" : field.confidence,
+  }));
+}
+
+function unverified(fields: CaptureField[], source: CaptureField["source"]): CaptureField[] {
+  return fields.map((field) => ({ ...field, source, confidence: "missing" }));
+}
+
+function documentFields(body: Record<string, unknown>, passport: boolean): CaptureExtraction["fields"] {
   const fields: CaptureExtraction["fields"] = [];
   const number = compactNumber(body.document_number);
   if (number) {
-    fields.push({ fieldKey: "document_number", value: number, confidence: "high" });
+    fields.push({ fieldKey: "document_number", value: number, confidence: "missing", source: "printed_text" });
   }
   const country = text(body.issuing_country)?.toUpperCase() ?? "";
   if (/^[A-Z]{2}$/.test(country)) {
-    fields.push({ fieldKey: "issuing_country", value: country, confidence: "high" });
+    fields.push({ fieldKey: "issuing_country", value: country, confidence: "missing", source: "printed_text" });
   }
-  const state = issuingState(body.issuing_state);
-  if (state) {
-    fields.push({ fieldKey: "issuing_state", value: state, confidence: "high" });
+  const region = passport ? null : issuingState(body.issuing_region ?? body.issuing_state);
+  if (region) {
+    fields.push({ fieldKey: "issuing_state", value: region, confidence: "missing", source: "printed_text" });
   }
   const expiry = isoDate(text(body.expiry) ?? "");
   if (expiry) {
-    fields.push({ fieldKey: "expiry", value: expiry, confidence: "high" });
+    fields.push({ fieldKey: "expiry", value: expiry, confidence: "missing", source: "printed_text" });
   }
   return fields;
 }

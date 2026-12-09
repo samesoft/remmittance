@@ -14,11 +14,18 @@ export type CaptureField = {
   fieldKey: (typeof fieldKeys)[number];
   value: string | null;
   confidence: "high" | "low" | "missing" | "ambiguous";
+  source?: "ocr" | "manual" | "printed_text" | "passport_mrz" | "licence_barcode";
+};
+
+export type CaptureConflict = {
+  fieldKey: (typeof fieldKeys)[number];
+  values: Array<{ value: string; source: string }>;
 };
 
 export type CaptureExtraction = {
   status: "extracted" | "failed" | "blurry" | "unsupported_layout";
   fields: CaptureField[];
+  conflicts?: CaptureConflict[];
 };
 
 export type CaptureSlot = {
@@ -183,7 +190,19 @@ export function createDocumentCapture(prisma: PrismaClient): DocumentCaptureRepo
         `;
       }
       if (quality === "ACCEPTED" && input.extraction) {
-        await storeSuggestions(prisma, input.intakeId, capture.documentType, input.extraction.fields);
+        const blocked = new Set((input.extraction.conflicts ?? []).map((conflict) => conflict.fieldKey));
+        await storeSuggestions(
+          prisma,
+          input.intakeId,
+          capture.documentType,
+          input.extraction.fields.filter((field) => !blocked.has(field.fieldKey)),
+        );
+        if ((input.extraction.conflicts ?? []).length > 0) {
+          await prisma.customerIntakeSession.update({
+            where: { id: input.intakeId },
+            data: { needsOperatorReview: true },
+          });
+        }
       } else if (quality !== "PENDING") {
         await prisma.intakeExtractionField.deleteMany({
           where: { intakeSessionId: input.intakeId, confirmedValue: null },
@@ -290,7 +309,7 @@ async function storeSuggestions(
     if (!allowed.has(field.fieldKey)) {
       continue;
     }
-    const suggestedValue = field.confidence === "high" ? cleanSuggestion(field) : null;
+    const suggestedValue = cleanSuggestion(field);
     const confidence = field.fieldKey === "date_of_birth" && field.confidence !== "high" ? ambiguousOr(field.confidence) : field.confidence;
     const existing = await prisma.intakeExtractionField.findUnique({
       where: { intakeSessionId_fieldKey: { intakeSessionId: intakeId, fieldKey: field.fieldKey } },
@@ -302,21 +321,48 @@ async function storeSuggestions(
       });
       continue;
     }
-    await prisma.intakeExtractionField.create({
-      data: {
-        intakeSessionId: intakeId,
-        fieldKey: field.fieldKey,
-        suggestedValue,
-        confidence,
-        source: "ocr",
-        corrected: false,
-      },
+    await createSuggestion(prisma, {
+      intakeSessionId: intakeId,
+      fieldKey: field.fieldKey,
+      suggestedValue,
+      confidence,
+      source: storedSource(field.source),
+      corrected: false,
     });
   }
 }
 
+async function createSuggestion(
+  prisma: PrismaClient,
+  data: {
+    intakeSessionId: string;
+    fieldKey: string;
+    suggestedValue: string | null;
+    confidence: string;
+    source: string;
+    corrected: boolean;
+  },
+): Promise<void> {
+  try {
+    await prisma.intakeExtractionField.create({ data });
+  } catch (error) {
+    const text = error instanceof Error ? error.message : "";
+    if (data.source === "ocr" || !text.includes("intake_extraction_fields_source")) {
+      throw error;
+    }
+    await prisma.intakeExtractionField.create({ data: { ...data, source: "ocr" } });
+  }
+}
+
+function storedSource(source: CaptureField["source"]): string {
+  if (source === "printed_text" || source === "passport_mrz" || source === "licence_barcode" || source === "manual" || source === "ocr") {
+    return source;
+  }
+  return "ocr";
+}
+
 function cleanSuggestion(field: CaptureField): string | null {
-  if (field.confidence !== "high" || !field.value) {
+  if (!field.value || field.confidence === "low" || field.confidence === "ambiguous") {
     return null;
   }
   if (field.fieldKey === "date_of_birth" || field.fieldKey === "expiry") {
@@ -476,7 +522,7 @@ async function readReview(prisma: PrismaClient, intakeId: string): Promise<Captu
     slots,
     suggestions: (session?.extractionFields ?? []).map((field) => ({
       fieldKey: field.fieldKey,
-      value: field.confidence === "high" ? field.suggestedValue : null,
+      value: field.confidence === "low" || field.confidence === "ambiguous" ? null : field.suggestedValue,
       confidence: field.confidence,
       source: field.source,
       corrected: field.corrected,

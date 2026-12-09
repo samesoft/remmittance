@@ -171,6 +171,17 @@ label.inline {
   font-weight: 700;
 }
 
+.scan-fields {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1.25rem 0;
+}
+
+.scan-fields label {
+  display: grid;
+  gap: 0.2rem;
+}
+
 .scan-facts {
   display: grid;
   gap: 0.85rem;

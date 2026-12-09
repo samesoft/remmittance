@@ -30,7 +30,7 @@ export function documentFacts(input: {
     { label: "Document type", value: documentLabels[input.documentType] ?? input.documentType },
     { label: "Document number", value: input.documentNumber.trim() || "Not read" },
     { label: "Issued country", value: country ? input.countryName(country) : "Not read" },
-    ...(input.issuingState.trim() ? [{ label: "State", value: input.issuingState.trim() }] : []),
+    ...(input.issuingState.trim() ? [{ label: "Issuing region", value: input.issuingState.trim() }] : []),
     ...(input.expiry.trim() ? [{ label: "Expiry date", value: input.expiry.trim() }] : []),
   ];
 }
