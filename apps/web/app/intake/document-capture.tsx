@@ -169,8 +169,8 @@ export function DocumentCapture(props: CaptureProps) {
   }
 
   return (
-    <section data-capture={props.cameraOnly ? "camera" : "desk"}>
-      {props.plain ? null : <h2>{props.cameraOnly ? "Take a picture" : "Document"}</h2>}
+    <section data-capture={props.cameraOnly ? "camera" : "desk"} className={props.filesOnly ? "capture-file" : undefined}>
+      {props.plain || props.filesOnly ? null : <h2>{props.cameraOnly ? "Take a picture" : "Document"}</h2>}
       {pending ? <p className="ui-loading" role="status">Saving the document.</p> : null}
       {props.cameraOnly && !props.plain ? <p>A readable picture fills the name and date of birth. Check the spelling before you send.</p> : null}
       {previewCamera ? (
@@ -196,8 +196,8 @@ export function DocumentCapture(props: CaptureProps) {
           const key = `${rule.documentType}-${side}`;
           const slot = review?.slots.find((item) => item.documentType === rule.documentType && item.side === side);
           return (
-            <div key={key}>
-              {props.plain ? null : <p>{rule.documentType} · {side === "FRONT" ? "Front" : "Back"}{rule.requirement === "REQUIRED" ? " · Required" : ""}</p>}
+            <div key={key} className={props.filesOnly ? "capture-file-row" : undefined}>
+              {props.plain || props.filesOnly ? null : <p>{rule.documentType} · {side === "FRONT" ? "Front" : "Back"}{rule.requirement === "REQUIRED" ? " · Required" : ""}</p>}
               {props.plain && rule.sides === "FRONT_AND_BACK" ? <p>{side === "FRONT" ? "Front" : "Back"}</p> : null}
               {previews[key] && !previews[key].endsWith(".pdf") ? <img src={previews[key]} alt="" /> : null}
               {props.cameraOnly ? (
@@ -236,8 +236,8 @@ export function DocumentCapture(props: CaptureProps) {
                       />
                     </label>
                   )}
-                  <label>
-                    {props.filesOnly ? "Browse" : "Upload a file"}
+                  <label className={props.filesOnly ? "capture-file-pick" : undefined}>
+                    {props.filesOnly ? "File" : "Upload a file"}
                     <input
                       type="file"
                       accept="image/jpeg,image/png,application/pdf"

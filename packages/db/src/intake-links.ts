@@ -243,6 +243,10 @@ export function createIntakeLinks(prisma: PrismaClient): IntakeLinkRepository {
           WHERE id = ${browser.id}::uuid
         `;
         if (!invitation.submitted) {
+          await tx.intakeExtractionField.deleteMany({ where: { intakeSessionId: invitation.intake_id } });
+          await tx.intakeDocumentCapture.deleteMany({
+            where: { intakeSessionId: invitation.intake_id, customerDocumentId: null },
+          });
           await tx.customerIntakeSession.updateMany({
             where: { id: invitation.intake_id, status: "DRAFT", operatorStatus: { in: ["NOT_SENT", "SENT"] } },
             data: { operatorStatus: "IN_PROGRESS" },

@@ -324,11 +324,74 @@ a.button-link {
   padding: 0.25rem 0.5rem;
 }
 
+.scan-desk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px 8px;
+  margin: 0.25rem 0 0.35rem;
+}
+
+.scan-desk label {
+  gap: 2px;
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.scan-desk select,
+.scan-desk input[inputmode="tel"] {
+  min-height: 32px;
+  width: 9.5rem;
+  padding: 0.25rem 0.45rem;
+}
+
+.scan-desk label:has(input[readonly]) {
+  flex: 1 1 16rem;
+}
+
+.scan-desk input[readonly] {
+  width: 100%;
+  min-height: 32px;
+  padding: 0.25rem 0.45rem;
+}
+
+.scan-desk .actions {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+}
+
+.scan-desk .actions button,
+.capture-file button {
+  min-height: 32px;
+  padding: 0.25rem 0.6rem;
+}
+
+.capture-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.capture-file-row,
+.capture-file-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.capture-file img {
+  max-height: 4.5rem;
+  margin: 0;
+}
+
 .intake-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 14px;
-  margin: 0.5rem 0;
+  margin: 0.35rem 0;
 }
 
 .intake-form > .intake-span {

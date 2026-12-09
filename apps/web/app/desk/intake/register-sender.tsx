@@ -686,8 +686,7 @@ export function RegisterSender({
             <button type="button" className="secondary" aria-pressed={method === "whatsapp"} onClick={() => chooseMethod("whatsapp")}>Send to customer</button>
           </div>
           {method === "scan" ? (
-            <div className="intake-span">
-              <p>Browse a document file on this computer.</p>
+            <div className="scan-desk">
               {intakeId ? (
                 <DocumentCapture
                   operatorToken={session.token}
@@ -714,9 +713,8 @@ export function RegisterSender({
                   {pending ? "Preparing..." : "Prepare scan"}
                 </button>
               )}
-              <p>Or send the link to your phone and scan the document there.</p>
               <label>
-                Your calling code
+                Calling code
                 <select value={operatorCountry} onChange={(event) => setOperatorCountry(event.target.value)}>
                   {callingCodes.length === 0 ? <option value="">No countries yet</option> : null}
                   {callingCodes.map((option) => (
@@ -725,12 +723,12 @@ export function RegisterSender({
                 </select>
               </label>
               <label>
-                Your mobile number
+                Your mobile
                 <input value={operatorNumber} inputMode="tel" onChange={(event) => setOperatorNumber(event.target.value)} />
               </label>
               <label className="inline">
                 <input type="checkbox" checked={operatorConsent} onChange={(event) => setOperatorConsent(event.target.checked)} />
-                Send the scan link to my phone
+                My phone
               </label>
               <div className="actions">
                 <button type="button" disabled={pending || callingCodes.length === 0} onClick={() => void sendOperatorLink(false)}>
@@ -769,7 +767,7 @@ export function RegisterSender({
                 void saveSender();
               }}
             >
-              <p className="intake-span">{method === "scan" ? "Check the document details, then save the sender." : "Required fields are labeled Required. Date of birth can be left empty."}</p>
+              {method === "scan" ? null : <p className="intake-span">Required fields are labeled Required. Date of birth can be left empty.</p>}
               {method === "scan" ? (
                 <>
                   <label>

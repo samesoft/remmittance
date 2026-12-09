@@ -37,17 +37,18 @@ export function ScanIntake() {
       return;
     }
     started.current = true;
+    const secret = window.location.hash.replace(/^#/, "").trim();
+    if (secret) {
+      window.sessionStorage.removeItem(storageKey);
+      void exchange(secret);
+      return;
+    }
     const saved = window.sessionStorage.getItem(storageKey) ?? "";
     if (saved) {
       void load(saved);
       return;
     }
-    const secret = window.location.hash.replace(/^#/, "").trim();
-    if (!secret) {
-      setError("Open the link from the message.");
-      return;
-    }
-    void exchange(secret);
+    setError("Open the link from the message.");
   }, []);
 
   function remember(body: PublicIntake, browserToken: string): void {
