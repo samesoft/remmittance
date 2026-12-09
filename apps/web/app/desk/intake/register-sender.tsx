@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { blockedCustomerAutofill, callingCountries, digitPlaceholder, maskNationalDigits, mobileEntry } from "@remit/contracts";
 import { DocumentCapture } from "../../intake/document-capture";
@@ -88,6 +89,7 @@ export function RegisterSender({
   onRegistered?: (sender: RegisteredSender) => void;
 }) {
   const session = useSession();
+  const router = useRouter();
   const countries = useCountryCatalog(session.token);
   const callingCodes = useMemo(() => {
     const allowed = new Set(countries.map((country) => country.code));
@@ -121,6 +123,33 @@ export function RegisterSender({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
+  const openedReview = useRef("");
+
+  useEffect(() => {
+    if (!intakeId || !session.token || method === "manual" || pending) {
+      return;
+    }
+    let stopped = false;
+    async function watchIntake(): Promise<void> {
+      const result = await apiRequest<{ operatorStatus: string }>(`/customer-intakes/${intakeId}`, session.token, {
+        headers: { "x-membership-id": readMembershipId() },
+      });
+      if (stopped || !result.ok || result.data.operatorStatus !== "SUBMITTED" || openedReview.current === intakeId) {
+        return;
+      }
+      openedReview.current = intakeId;
+      if (fromTransfer) {
+        writeCounterTransfer({ ...readCounterTransfer(), pendingSlot: "sender", pendingIntakeId: intakeId });
+      }
+      router.push(`/desk/intake/${intakeId}`);
+    }
+    void watchIntake();
+    const timer = window.setInterval(() => void watchIntake(), 3000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [fromTransfer, intakeId, method, pending, router, session.token]);
 
   function headers(): Record<string, string> {
     return { "x-membership-id": readMembershipId() };
@@ -969,6 +998,7 @@ export function RegisterSenderDialog({
       </div>
       <RegisterSender
         presentation="modal"
+        fromTransfer
         initialMobile={initialMobile}
         initialDigits={initialDigits}
         initialCalling={initialCalling}
