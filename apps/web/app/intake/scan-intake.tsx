@@ -112,8 +112,16 @@ export function ScanIntake() {
       return;
     }
     const countries = countryOptions();
+    const given = read("given_names");
+    const split = given ? splitGivenNames(given) : null;
+    const firstName = split?.firstName || given;
+    const middleName = split?.middleName ?? "";
+    const lastName = read("surname");
     setFacts(documentFacts({
       documentType: front.documentType,
+      firstName,
+      middleName,
+      lastName,
       documentNumber: read("document_number"),
       issuingCountry: read("issuing_country"),
       issuingState: read("issuing_state"),
@@ -123,12 +131,10 @@ export function ScanIntake() {
     if (!store || !token || submitted) {
       return;
     }
-    const given = read("given_names");
-    const split = given ? splitGivenNames(given) : null;
     void save(false, {
-      firstName: split?.firstName || given,
-      middleName: split?.middleName ?? "",
-      lastName: read("surname"),
+      firstName,
+      middleName,
+      lastName,
       dateOfBirth: read("date_of_birth"),
       documentType: front.documentType,
       issuingCountry: read("issuing_country"),
