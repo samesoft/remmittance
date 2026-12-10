@@ -128,8 +128,11 @@ export function RegisterSender({
   const [copyNote, setCopyNote] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [statusAt, setStatusAt] = useState<"send" | "save" | "link">("send");
   const [pending, setPending] = useState(false);
   const openedReview = useRef("");
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const operatorMobileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!intakeId || !session.token || method === "manual" || pending) {
@@ -156,6 +159,13 @@ export function RegisterSender({
       window.clearInterval(timer);
     };
   }, [fromTransfer, intakeId, method, pending, router, session.token]);
+
+  useEffect(() => {
+    if (!error && !notice) {
+      return;
+    }
+    statusRef.current?.scrollIntoView({ block: "nearest" });
+  }, [error, notice, statusAt]);
 
   function headers(): Record<string, string> {
     return { "x-membership-id": readMembershipId() };
@@ -339,6 +349,7 @@ export function RegisterSender({
   }
 
   async function saveSender(): Promise<void> {
+    setStatusAt("save");
     setError("");
     setNotice("");
     if (!/^[A-Z]{2}$/.test(residenceCountry)) {
@@ -505,6 +516,7 @@ export function RegisterSender({
     const phone = composeE164(calling, operatorNumber);
     if (!phone) {
       setError("Enter your mobile number.");
+      operatorMobileRef.current?.focus();
       return null;
     }
     if (!operatorConsent) {
@@ -527,6 +539,7 @@ export function RegisterSender({
   }
 
   async function sendOperatorLink(copyOnly: boolean): Promise<void> {
+    setStatusAt("send");
     setError("");
     setNotice("");
     setCopyNote("");
@@ -570,6 +583,7 @@ export function RegisterSender({
   }
 
   async function sendLink(): Promise<void> {
+    setStatusAt("link");
     setError("");
     setNotice("");
     const phone = readyPhone();
@@ -598,6 +612,7 @@ export function RegisterSender({
   }
 
   async function createManualLink(): Promise<void> {
+    setStatusAt("link");
     setError("");
     setNotice("");
     setCopyNote("");
@@ -720,6 +735,16 @@ export function RegisterSender({
   const formFields = searchedMobile && !listedFields.some((field) => field.fieldKey === "mobile")
     ? [{ fieldKey: "mobile", label: "Mobile number", effectiveRequirement: "optional" as const, requirement: "OPTIONAL" as const }, ...listedFields]
     : listedFields;
+  function statusLine(where: "send" | "save" | "link") {
+    if (statusAt !== where || (!error && !notice)) {
+      return null;
+    }
+    const placement = where === "save" ? "intake-span intake-status" : "intake-status";
+    if (error) {
+      return <p ref={statusRef} className={`error ${placement}`} role="alert">{error}</p>;
+    }
+    return <p ref={statusRef} className={placement} role="status">{notice}</p>;
+  }
   const form = (
     <>
       {outletLabel ? <p>{outletLabel}</p> : null}
@@ -785,7 +810,7 @@ export function RegisterSender({
               </label>
               <label>
                 Your mobile
-                <input value={operatorNumber} inputMode="tel" onChange={(event) => setOperatorNumber(event.target.value)} />
+                <input ref={operatorMobileRef} value={operatorNumber} inputMode="tel" onChange={(event) => setOperatorNumber(event.target.value)} />
               </label>
               <label className="inline">
                 <input type="checkbox" checked={operatorConsent} onChange={(event) => setOperatorConsent(event.target.checked)} />
@@ -799,6 +824,7 @@ export function RegisterSender({
                   {pending ? "Saving..." : "Create link"}
                 </button>
               </div>
+              {statusLine("send")}
               {manualLink && method === "scan" ? (
                 <label>
                   Scan link
@@ -906,6 +932,7 @@ export function RegisterSender({
                   {pending ? "Saving..." : "Save sender & continue"}
                 </button>
               </div>
+              {statusLine("save")}
             </form>
           ) : (
             <form
@@ -954,6 +981,7 @@ export function RegisterSender({
               <button type="button" className={pending ? "is-pending" : undefined} disabled={pending || callingCodes.length === 0} aria-busy={pending || undefined} onClick={() => void createManualLink()}>
                 {pending ? "Saving..." : "Create link"}
               </button>
+              {statusLine("link")}
               {manualLink ? (
                 <label>
                   Registration link
@@ -969,8 +997,6 @@ export function RegisterSender({
           )}
         </>
       ) : null}
-      {notice ? <p>{notice}</p> : null}
-      {error ? <p className="error">{error}</p> : null}
     </>
   );
 

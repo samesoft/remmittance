@@ -405,6 +405,11 @@ a.button-link {
   margin: 0;
 }
 
+.intake-status {
+  flex: 1 1 100%;
+  margin: 0.35rem 0 0;
+}
+
 .scan-desk .actions button,
 .capture-file button {
   min-height: 32px;
