@@ -276,6 +276,7 @@ export function ScanIntake() {
           <p className="scan-mobile">Mobile number</p>
           <p className="scan-mobile-value">{mobile || "Not on this intake"}</p>
           {submitted ? <p>Sent.{draft?.firstName ? ` ${draft.firstName}` : ""}</p> : (
+            <>
             <DocumentCapture
               intakeToken={token}
               cameraOnly
@@ -288,7 +289,6 @@ export function ScanIntake() {
                 }
               }}
             />
-          )}
           {draft ? (
             <form
               className="scan-fields"
@@ -341,13 +341,13 @@ export function ScanIntake() {
                 Date of birth
                 <input type="date" value={draft.dateOfBirth} onChange={(event) => setDraft({ ...draft, dateOfBirth: event.target.value })} />
               </label>
-              {submitted ? null : (
-                <button type="submit" className={pending ? "is-pending" : undefined} disabled={pending} aria-busy={pending || undefined}>
-                  {pending ? "Sending..." : "Send"}
-                </button>
-              )}
+              <button type="submit" className={pending ? "is-pending" : undefined} disabled={pending} aria-busy={pending || undefined}>
+                {pending ? "Sending..." : "Send"}
+              </button>
             </form>
           ) : null}
+            </>
+          )}
         </>
       ) : null}
       {error ? <p className="error">{error}</p> : null}

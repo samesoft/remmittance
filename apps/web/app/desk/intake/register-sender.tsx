@@ -100,6 +100,7 @@ export function RegisterSender({
   const [method, setMethod] = useState<"manual" | "scan" | "whatsapp">("manual");
   const [preview, setPreview] = useState<IntakePreview | null>(null);
   const [intakeId, setIntakeId] = useState("");
+  const [linkIntakeId, setLinkIntakeId] = useState("");
   const [firstName, setFirstName] = useState("");
   const [nameReview, setNameReview] = useState(false);
   const [nameConfirmed, setNameConfirmed] = useState(false);
@@ -130,27 +131,34 @@ export function RegisterSender({
   const [notice, setNotice] = useState("");
   const [statusAt, setStatusAt] = useState<"send" | "save" | "link">("send");
   const [pending, setPending] = useState(false);
-  const openedReview = useRef("");
+  const openedReview = useRef(new Set<string>());
   const statusRef = useRef<HTMLParagraphElement>(null);
   const operatorMobileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!intakeId || !session.token || method === "manual" || pending) {
+    const watched = [linkIntakeId, method === "manual" ? "" : intakeId].filter((id, index, all) => id.length > 0 && all.indexOf(id) === index);
+    if (!session.token || watched.length === 0) {
       return;
     }
     let stopped = false;
     async function watchIntake(): Promise<void> {
-      const result = await apiRequest<{ operatorStatus: string }>(`/customer-intakes/${intakeId}`, session.token, {
-        headers: { "x-membership-id": readMembershipId() },
-      });
-      if (stopped || !result.ok || result.data.operatorStatus !== "SUBMITTED" || openedReview.current === intakeId) {
+      for (const id of watched) {
+        if (stopped || openedReview.current.has(id)) {
+          continue;
+        }
+        const result = await apiRequest<{ operatorStatus: string }>(`/customer-intakes/${id}`, session.token, {
+          headers: { "x-membership-id": readMembershipId() },
+        });
+        if (stopped || !result.ok || result.data.operatorStatus !== "SUBMITTED") {
+          continue;
+        }
+        openedReview.current.add(id);
+        if (fromTransfer) {
+          writeCounterTransfer({ ...readCounterTransfer(), pendingSlot: "sender", pendingIntakeId: id });
+        }
+        router.push(`/desk/intake/${id}`);
         return;
       }
-      openedReview.current = intakeId;
-      if (fromTransfer) {
-        writeCounterTransfer({ ...readCounterTransfer(), pendingSlot: "sender", pendingIntakeId: intakeId });
-      }
-      router.push(`/desk/intake/${intakeId}`);
     }
     void watchIntake();
     const timer = window.setInterval(() => void watchIntake(), 3000);
@@ -158,7 +166,7 @@ export function RegisterSender({
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [fromTransfer, intakeId, method, pending, router, session.token]);
+  }, [fromTransfer, intakeId, linkIntakeId, method, router, session.token]);
 
   useEffect(() => {
     if (!error && !notice) {
@@ -180,6 +188,7 @@ export function RegisterSender({
 
   function resetEntry(): void {
     setIntakeId("");
+    setLinkIntakeId("");
     setFirstName("");
     setMiddleName("");
     setLastName("");
@@ -205,6 +214,7 @@ export function RegisterSender({
     }
     return subscribeMembership(() => {
       setIntakeId("");
+      setLinkIntakeId("");
       setFirstName("");
       setNameReview(false);
       setNameConfirmed(false);
@@ -553,6 +563,8 @@ export function RegisterSender({
       setPending(false);
       return;
     }
+    setLinkIntakeId(started.id);
+    rememberTransferIntake(started.id);
     await rememberCustomerMobile(started.id);
     if (copyOnly) {
       const created = await apiRequest<{ link: string }>(`/customer-intakes/${started.id}/manual-link`, session.token, {
