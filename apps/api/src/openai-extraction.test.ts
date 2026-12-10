@@ -75,6 +75,22 @@ test("MARY ANN is kept as two given names", () => {
   assert.equal(read.fields.filter((field) => field.fieldKey === "given_names").length, 1);
 });
 
+test("a surname printed above the given names is not left in the given-name field", () => {
+  const line = "P<UTONALEDI<<THABO<<<<<<<<<<<<<<<<<<<<<<<<<<";
+  assert.equal(line.length, 44);
+  const read = readModelDocument(JSON.stringify({
+    given_names: "NALEDIY",
+    surname: "THABOX",
+    mrz: [line, "L898902C36UTO7408122F1204159ZE184226B<<<<<10"],
+    blurry: false,
+  }), "PASSPORT");
+  assert.equal(value(read, "given_names"), "THABO");
+  assert.equal(value(read, "surname"), "NALEDI");
+  assert.equal(read.fields.some((field) => field.value === "NALEDIY" || field.value === "THABOX"), false);
+  assert.equal(read.givenNameReview?.needsReview, true);
+  assert.equal(read.givenNameReview?.reason, "mismatch");
+});
+
 test("José keeps the printed accent beside a JOSE machine line", () => {
   const read = readModelDocument(JSON.stringify({
     given_names: "José",

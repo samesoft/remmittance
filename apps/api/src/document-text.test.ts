@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inspectPassportMrz, labeledGivenName, readDocumentText } from "./document-text";
+import { alignPassportNames, inspectPassportMrz, labeledGivenName, readDocumentText } from "./document-text";
 
 const passport = [
   "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
@@ -18,6 +18,7 @@ test("a passport machine-readable zone fills the surname and dates, and keeps gi
   const machine = inspectPassportMrz(passport);
   assert.equal(machine.zoneFound, true);
   assert.equal(machine.givenNames, "ANNA MARIA");
+  assert.equal(machine.surname, "ERIKSSON");
   assert.equal(machine.incomplete, false);
   assert.equal(machine.ambiguousSplit, false);
 });
@@ -44,6 +45,37 @@ test("two given names in the machine line stay two words", () => {
   ].join("\n"));
   assert.equal(machine.givenNames, "MARY ANN");
   assert.equal(machine.ambiguousSplit, false);
+});
+
+test("a swapped passport name is put back on the labeled line", () => {
+  const exact = alignPassportNames({
+    printedGiven: "NALEDI",
+    printedSurname: "Thabo",
+    machineGiven: "THABO",
+    machineSurname: "NALEDI",
+  });
+  assert.equal(exact.swapped, true);
+  assert.equal(exact.substituted, false);
+  assert.equal(exact.given, "Thabo");
+  assert.equal(exact.surname, "NALEDI");
+  const extra = alignPassportNames({
+    printedGiven: "NALEDIY",
+    printedSurname: "THABOX",
+    machineGiven: "THABO",
+    machineSurname: "NALEDI",
+  });
+  assert.equal(extra.swapped, true);
+  assert.equal(extra.substituted, true);
+  assert.equal(extra.given, "THABO");
+  assert.equal(extra.surname, "NALEDI");
+  const sameLine = alignPassportNames({
+    printedGiven: "MARIAM",
+    printedSurname: "HASSAN",
+    machineGiven: "MARIAN",
+    machineSurname: "HASSAN",
+  });
+  assert.equal(sameLine.swapped, false);
+  assert.equal(sameLine.given, "MARIAM");
 });
 
 test("a cut-off machine name and a double separator are not a clean read", () => {

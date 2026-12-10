@@ -1,16 +1,16 @@
 import { compareGivenNames, verbatimGivenName } from "@remit/contracts";
 import type { CaptureExtraction, CaptureField } from "@remit/db";
 import type { DocumentExtractionProvider } from "./extraction";
-import { inspectPassportMrz, readDocumentText } from "./document-text";
+import { alignPassportNames, inspectPassportMrz, readDocumentText } from "./document-text";
 
 const instruction = [
   "Read the identity document in the photo.",
   "Use null for any value you cannot read. Do not guess, and do not invent a letter.",
   "mrz is the passport machine-readable lines when they are visible: two strings, each exactly 44 characters, using only A-Z, 0-9, and <.",
   "Copy every MRZ character as printed.",
-  "given_names is the given name exactly as printed, including every word. Do not split it and do not add a middle name.",
+  "given_names is only the line labeled Given names, copied exactly, including every word. Do not split it, do not add a middle name, and do not add a letter.",
   "middle_name is a separate middle name only when the document prints one. Otherwise middle_name is null.",
-  "surname is the family name.",
+  "surname is only the line labeled Surname, copied exactly, even when that line is printed above the given names. Do not add a letter.",
   "date_of_birth and expiry are YYYY-MM-DD when both the day and the month are clear, otherwise null.",
   "If a numeric date could be read as either day-first or month-first, that date is null.",
   "document_number is the document number as printed.",
@@ -181,12 +181,23 @@ function readPassportModel(body: Record<string, unknown>): CaptureExtraction {
   const zone = passportZone(body.mrz);
   const machine = zone
     ? inspectPassportMrz(zone)
-    : { zoneFound: false, givenNames: null, incomplete: false, ambiguousSplit: false };
-  const review = compareGivenNames(verbatimGivenName(body.given_names), machine.zoneFound ? machine.givenNames : null, {
+    : { zoneFound: false, givenNames: null, surname: null, incomplete: false, ambiguousSplit: false };
+  const mrzUsable = machine.zoneFound && !machine.incomplete && !machine.ambiguousSplit;
+  const aligned = alignPassportNames({
+    printedGiven: verbatimGivenName(body.given_names),
+    printedSurname: verbatimGivenName(body.surname),
+    machineGiven: mrzUsable ? machine.givenNames : null,
+    machineSurname: mrzUsable ? machine.surname : null,
+  });
+  const review = compareGivenNames(aligned.given, machine.zoneFound ? machine.givenNames : null, {
     mrzPresent: machine.zoneFound,
     incomplete: machine.zoneFound && machine.incomplete,
     ambiguous: machine.ambiguousSplit,
   });
+  if (aligned.substituted) {
+    review.needsReview = true;
+    review.reason = review.reason ?? "mismatch";
+  }
   if (body.blurry === true) {
     return { status: "blurry", fields: [], givenNameReview: { ...review, printed: null, needsReview: true, reason: "unreadable" } };
   }
@@ -218,12 +229,22 @@ function readPassportModel(body: Record<string, unknown>): CaptureExtraction {
       fields = [...machineFields, ...extra];
     }
   }
+  if (aligned.swapped && aligned.surname) {
+    const surname = fields.find((field) => field.fieldKey === "surname");
+    const source = aligned.substituted ? "passport_mrz" as const : "printed_text" as const;
+    if (surname) {
+      surname.value = aligned.surname;
+      surname.source = source;
+    } else {
+      fields.push({ fieldKey: "surname", value: aligned.surname, confidence: "missing", source });
+    }
+  }
   if (review.printed) {
     fields = [{
       fieldKey: "given_names",
       value: review.printed,
       confidence: review.needsReview ? "ambiguous" : "missing",
-      source: "printed_text",
+      source: aligned.substituted ? "passport_mrz" : "printed_text",
     }, ...fields.filter((field) => field.fieldKey !== "given_names")];
   }
   if (fields.length === 0) {

@@ -1,4 +1,4 @@
-import { verbatimGivenName } from "@remit/contracts";
+import { normalizeGivenName, verbatimGivenName } from "@remit/contracts";
 import type { CaptureExtraction, CaptureField } from "@remit/db";
 
 const months: Record<string, number> = {
@@ -148,8 +148,17 @@ function readLabels(text: string): CaptureField[] {
 export type PassportMachineName = {
   zoneFound: boolean;
   givenNames: string | null;
+  surname: string | null;
   incomplete: boolean;
   ambiguousSplit: boolean;
+};
+
+export type AlignedPassportNames = {
+  given: string | null;
+  surname: string | null;
+  swapped: boolean;
+  /** The machine spelling replaced a printed line that had added or missing letters. */
+  substituted: boolean;
 };
 
 /** Printed "Given names" text. This is not the machine-readable line. */
@@ -167,18 +176,91 @@ export function inspectPassportMrz(text: string): PassportMachineName {
     .filter((line) => line.length === 44);
   const index = lines.findIndex((line, position) => line.startsWith("P<") && lines[position + 1]?.length === 44);
   if (index < 0) {
-    return { zoneFound: false, givenNames: null, incomplete: false, ambiguousSplit: false };
+    return { zoneFound: false, givenNames: null, surname: null, incomplete: false, ambiguousSplit: false };
   }
   const line1 = lines[index] ?? "";
   const line2 = lines[index + 1] ?? "";
-  const split = splitPassportName(line1.slice(5));
+  const nameField = line1.slice(5);
+  const split = splitPassportName(nameField);
   const birthOk = checkMatches(line2.slice(13, 19), line2[19]);
   return {
     zoneFound: true,
     givenNames: split.given,
+    surname: machineSurname(nameField),
     incomplete: !birthOk || split.truncated || !split.given,
     ambiguousSplit: split.ambiguous,
   };
+}
+
+/**
+ * A passport prints the surname above the given names. A reader that swaps those
+ * lines is put back when a complete machine line says so. A printed spelling that
+ * matches the machine line is kept. Added or missing letters use the machine spelling.
+ */
+export function alignPassportNames(input: {
+  printedGiven: string | null;
+  printedSurname: string | null;
+  machineGiven: string | null;
+  machineSurname: string | null;
+}): AlignedPassportNames {
+  const printedGiven = verbatimGivenName(input.printedGiven);
+  const printedSurname = verbatimGivenName(input.printedSurname);
+  const machineGiven = cleanName(input.machineGiven ?? "");
+  const machineSurname = cleanName(input.machineSurname ?? "");
+  if (!printedGiven || !printedSurname || !machineGiven || !machineSurname) {
+    return { given: printedGiven, surname: printedSurname, swapped: false, substituted: false };
+  }
+  const swapped = nearerName(printedGiven, machineSurname, machineGiven) && nearerName(printedSurname, machineGiven, machineSurname);
+  if (!swapped) {
+    return { given: printedGiven, surname: printedSurname, swapped: false, substituted: false };
+  }
+  const givenFromPrint = sameName(printedSurname, machineGiven);
+  const surnameFromPrint = sameName(printedGiven, machineSurname);
+  return {
+    given: givenFromPrint ? printedSurname : machineGiven,
+    surname: surnameFromPrint ? printedGiven : machineSurname,
+    swapped: true,
+    substituted: !givenFromPrint || !surnameFromPrint,
+  };
+}
+
+function machineSurname(nameField: string): string | null {
+  const separator = nameField.indexOf("<<");
+  if (separator <= 0) {
+    return null;
+  }
+  return cleanName(nameField.slice(0, separator).replace(/</g, " "));
+}
+
+function sameName(printed: string, machine: string): boolean {
+  return foldName(printed) === foldName(machine);
+}
+
+function nearerName(printed: string, target: string, other: string): boolean {
+  const value = foldName(printed);
+  return editDistance(value, foldName(target)) < editDistance(value, foldName(other));
+}
+
+function foldName(value: string): string {
+  return normalizeGivenName(value).replace(/ /g, "");
+}
+
+function editDistance(left: string, right: string): number {
+  if (Math.abs(left.length - right.length) > 4) {
+    return 5;
+  }
+  const row = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i += 1) {
+    let previous = row[0] ?? 0;
+    row[0] = i;
+    for (let j = 1; j <= right.length; j += 1) {
+      const current = row[j] ?? 0;
+      const cost = left[i - 1] === right[j - 1] ? 0 : 1;
+      row[j] = Math.min(current + 1, (row[j - 1] ?? 0) + 1, previous + cost);
+      previous = current;
+    }
+  }
+  return row[right.length] ?? 5;
 }
 
 function splitPassportName(nameField: string): { given: string | null; ambiguous: boolean; truncated: boolean } {
