@@ -24,12 +24,14 @@ export const menuHrefSchema = z.enum([
   "/platform/settings/cities",
   "/platform/settings/transfer-purposes",
   "/platform/settings/fees",
+  "/platform/settings/sub-agent-commission",
   "/platform/settings/payout-otp",
   "/agent",
   "/agent/sub-agents",
   "/agent/users",
   "/agent/legal-profile",
   "/agent/exchange",
+  "/agent/restricted-countries",
   "/branch",
   "/branch/users",
   "/branch/legal-profile",
@@ -58,9 +60,14 @@ export const updateRoleMenusSchema = z
   })
   .strict()
   .refine((input) => new Set(input.hrefs).size === input.hrefs.length, { path: ["hrefs"] })
-  .refine((input) => input.role !== "PLATFORM_ADMIN" || input.hrefs.includes("/platform/role-menus"), {
-    path: ["hrefs"],
-  });
+  .refine(
+    (input) =>
+      input.role !== "PLATFORM_ADMIN" ||
+      (input.hrefs.includes("/platform/role-menus") &&
+        input.hrefs.includes("/platform/settings/countries") &&
+        input.hrefs.includes("/platform/settings/cities")),
+    { path: ["hrefs"] },
+  );
 
 export const setPlatformRoleSchema = z
   .object({

@@ -18,6 +18,8 @@ import { createCompliance, type ComplianceRepository } from "./compliance";
 import { createCountryCatalog, type CountryCatalogRepository } from "./country-catalog";
 import { createCustomerReport, type CustomerReportRepository } from "./customer-report";
 import { createCityCatalog, type CityCatalogRepository } from "./city-catalog";
+import { createDestinationLimits, type DestinationLimitRepository } from "./destination-limits";
+import { createSubAgentCommission, type SubAgentCommissionRepository } from "./sub-agent-commission";
 import { createExchangeRates, type ExchangeRepository } from "./exchange-rate";
 import { createSendingRules, type SendingRulesRepository } from "./sending-rules";
 import { createDashboard, type DashboardRepository } from "./dashboard";
@@ -56,6 +58,8 @@ export type Database = {
   intakeReview: IntakeReviewRepository;
   sendingRules: SendingRulesRepository;
   exchange: ExchangeRepository;
+  destinationLimits: DestinationLimitRepository;
+  subAgentCommission: SubAgentCommissionRepository;
   countryCatalog: CountryCatalogRepository;
   customerReport: CustomerReportRepository;
   cityCatalog: CityCatalogRepository;
@@ -187,6 +191,8 @@ export function createDatabase(
     intakeReview: createIntakeReview(prisma),
     sendingRules: createSendingRules(prisma),
     exchange: createExchangeRates(prisma),
+    destinationLimits: createDestinationLimits(prisma),
+    subAgentCommission: createSubAgentCommission(prisma),
     countryCatalog: createCountryCatalog(prisma),
     customerReport: createCustomerReport(prisma),
     cityCatalog: createCityCatalog(prisma),

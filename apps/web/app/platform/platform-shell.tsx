@@ -39,6 +39,8 @@ export function PlatformShell({ children }: { children: ReactNode }) {
         <Link href="/platform/settings/customer-forms">Customer forms</Link>
         <Link href="/platform/settings/agent-requirements">Agent requirements</Link>
         <Link href="/platform/settings/local-issuer">Local issuer & printing</Link>
+        <Link href="/platform/settings/countries">Add countries</Link>
+        <Link href="/platform/settings/cities">Add cities</Link>
         <Link href="/platform/settings/sending-rules">Regional sending rules</Link>
         <Link href="/platform/settings/transfer-purposes">Transfer purposes</Link>
         <Link href="/desk">Desk</Link>

@@ -15,6 +15,7 @@ export type DayReportRow = {
   totalMinor: string;
   currencyCode: string;
   status: string;
+  reviewNotice?: string | null;
 };
 
 export type DayReportTotals = {
@@ -78,6 +79,7 @@ type TransferRow = {
   total_minor: string;
   currency_code: string;
   status: string;
+  review_notice?: string | null;
 };
 
 export function partyLabel(value: string | null | undefined): string {
@@ -259,32 +261,8 @@ export function createTransferDayReport(prisma: PrismaClient): TransferDayReport
         return { status: "forbidden" };
       }
       const timezone = scope.compliance_timezone?.trim() ?? "";
-      const transferRows = await prisma.$queryRaw<TransferRow[]>`
-        SELECT r.id::text AS id,
-               r.transfer_reference,
-               p.served_at AS sent_at,
-               btrim(concat_ws(' ', nullif(btrim(r.sender_given_name), ''), nullif(btrim(r.sender_family_name), ''))) AS sender_name,
-               btrim(concat_ws(' ', nullif(btrim(r.receiver_given_name), ''), nullif(btrim(r.receiver_family_name), ''))) AS receiver_name,
-               btrim(r.destination_country) AS destination_country,
-               cc.name AS destination_country_name,
-               nullif(btrim(r.destination_city), '') AS destination_city,
-               COALESCE(NULLIF(btrim(r.purpose_label), ''), NULLIF(btrim(r.purpose_code), '')) AS purpose_label,
-               r.source_amount_minor::text AS source_amount_minor,
-               r.fee_minor::text AS fee_minor,
-               r.total_debit_minor::text AS total_minor,
-               btrim(r.currency_code) AS currency_code,
-               r.status::text AS status
-        FROM app.remittance_agent_participations p
-        JOIN app.remittances r
-          ON r.id = p.remittance_id
-         AND r.main_agent_id = p.main_agent_id
-        LEFT JOIN app.country_catalog cc ON cc.code = r.destination_country
-        WHERE p.membership_id = ${input.membershipId}::uuid
-          AND p.side = 'SEND'
-          AND r.status::text IN ('PAYOUT_PENDING', 'PENDING_COMPLIANCE')
-        ORDER BY p.served_at DESC, r.transfer_reference ASC
-      `;
-      const rows = transferRows.map(mapRow).filter((row) => isUnpaidSend(row.status));
+      const transferRows = await unpaidRows(prisma, input.membershipId);
+      const rows = transferRows.map(mapRow);
       const currencyCode = scope.currency_code;
       return {
         status: "ok",
@@ -322,7 +300,88 @@ function mapRow(row: TransferRow): DayReportRow {
     totalMinor: row.total_minor,
     currencyCode: row.currency_code,
     status: row.status,
+    reviewNotice: row.review_notice ?? null,
   };
+}
+
+async function unpaidRows(prisma: PrismaClient, membershipId: string): Promise<TransferRow[]> {
+  try {
+    return await prisma.$queryRaw<TransferRow[]>`
+      SELECT r.id::text AS id,
+             r.transfer_reference,
+             p.served_at AS sent_at,
+             btrim(concat_ws(' ', nullif(btrim(r.sender_given_name), ''), nullif(btrim(r.sender_family_name), ''))) AS sender_name,
+             btrim(concat_ws(' ', nullif(btrim(r.receiver_given_name), ''), nullif(btrim(r.receiver_family_name), ''))) AS receiver_name,
+             btrim(r.destination_country) AS destination_country,
+             cc.name AS destination_country_name,
+             nullif(btrim(r.destination_city), '') AS destination_city,
+             COALESCE(NULLIF(btrim(r.purpose_label), ''), NULLIF(btrim(r.purpose_code), '')) AS purpose_label,
+             r.source_amount_minor::text AS source_amount_minor,
+             r.fee_minor::text AS fee_minor,
+             r.total_debit_minor::text AS total_minor,
+             btrim(r.currency_code) AS currency_code,
+             r.status::text AS status,
+             CASE
+               WHEN r.status::text <> 'PENDING_COMPLIANCE' THEN NULL
+               WHEN EXISTS (
+                 SELECT 1 FROM app.destination_country_reviews AS review
+                 WHERE review.remittance_id = r.id AND review.status = 'PENDING'
+               ) AND EXISTS (
+                 SELECT 1 FROM app.compliance_cases AS compliance_case
+                 WHERE compliance_case.remittance_id = r.id
+                   AND compliance_case.status IN ('OPEN', 'INFORMATION_REQUESTED')
+               ) THEN 'Pending compliance and main-agent review'
+               WHEN EXISTS (
+                 SELECT 1 FROM app.destination_country_reviews AS review
+                 WHERE review.remittance_id = r.id AND review.status = 'PENDING'
+               ) THEN 'Pending main-agent review'
+               ELSE NULL
+             END AS review_notice
+      FROM app.remittance_agent_participations p
+      JOIN app.remittances r
+        ON r.id = p.remittance_id
+       AND r.main_agent_id = p.main_agent_id
+      LEFT JOIN app.country_catalog cc ON cc.code = r.destination_country
+      WHERE p.membership_id = ${membershipId}::uuid
+        AND p.side = 'SEND'
+        AND r.status::text IN ('PAYOUT_PENDING', 'PENDING_COMPLIANCE')
+      ORDER BY p.served_at DESC, r.transfer_reference ASC
+    `;
+  } catch (error) {
+    if (!missingDestinationReviews(error)) {
+      throw error;
+    }
+  }
+  return prisma.$queryRaw<TransferRow[]>`
+    SELECT r.id::text AS id,
+           r.transfer_reference,
+           p.served_at AS sent_at,
+           btrim(concat_ws(' ', nullif(btrim(r.sender_given_name), ''), nullif(btrim(r.sender_family_name), ''))) AS sender_name,
+           btrim(concat_ws(' ', nullif(btrim(r.receiver_given_name), ''), nullif(btrim(r.receiver_family_name), ''))) AS receiver_name,
+           btrim(r.destination_country) AS destination_country,
+           cc.name AS destination_country_name,
+           nullif(btrim(r.destination_city), '') AS destination_city,
+           COALESCE(NULLIF(btrim(r.purpose_label), ''), NULLIF(btrim(r.purpose_code), '')) AS purpose_label,
+           r.source_amount_minor::text AS source_amount_minor,
+           r.fee_minor::text AS fee_minor,
+           r.total_debit_minor::text AS total_minor,
+           btrim(r.currency_code) AS currency_code,
+           r.status::text AS status
+    FROM app.remittance_agent_participations p
+    JOIN app.remittances r
+      ON r.id = p.remittance_id
+     AND r.main_agent_id = p.main_agent_id
+    LEFT JOIN app.country_catalog cc ON cc.code = r.destination_country
+    WHERE p.membership_id = ${membershipId}::uuid
+      AND p.side = 'SEND'
+      AND r.status::text IN ('PAYOUT_PENDING', 'PENDING_COMPLIANCE')
+    ORDER BY p.served_at DESC, r.transfer_reference ASC
+  `;
+}
+
+function missingDestinationReviews(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : "";
+  return text.includes("42P01") && text.includes("destination_country_reviews");
 }
 
 async function readWindow(prisma: PrismaClient, timezone: string): Promise<{ todayStart: Date; todayEnd: Date } | null> {

@@ -9,6 +9,7 @@ import { Button, FieldCaption, FormTabs, InlineAlert, PageHeader, StatusBadge } 
 import { DetailPage } from "../../../ui/patterns";
 import { statusTone } from "../../../ui/status";
 import { readMembershipId } from "../../../lib/workspace";
+import { CommissionLimit } from "./commission-limit";
 import { SpendingLimit } from "./spending-limit";
 import { LegalProfilePanel, prefetchLegalProfile } from "../../../legal/legal-profile-panel";
 
@@ -46,7 +47,7 @@ export default function SubAgentDetailPage() {
   const [branch, setBranch] = useState<Branch | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const [tab, setTab] = useState<"Details" | "Spending limit" | "Staff" | "Legal profile & documents">("Details");
+  const [tab, setTab] = useState<"Details" | "Spending limit" | "Commission" | "Staff" | "Legal profile & documents">("Details");
   const [inviteLink, setInviteLink] = useState("");
 
   function headers(): HeadersInit {
@@ -163,6 +164,7 @@ export default function SubAgentDetailPage() {
         tabs={[
           { id: "Details", label: "Details" },
           { id: "Spending limit", label: "Spending limit" },
+          { id: "Commission", label: "Commission" },
           { id: "Staff", label: "Staff" },
           { id: "Legal profile & documents", label: "Legal profile & documents" },
         ]}
@@ -252,6 +254,7 @@ export default function SubAgentDetailPage() {
         </form>
       ) : null}
       {branch && tab === "Spending limit" ? <SpendingLimit token={session.token} subAgentId={branch.id} /> : null}
+      {branch && tab === "Commission" ? <CommissionLimit token={session.token} subAgentId={branch.id} /> : null}
       {tab === "Staff" ? (
         <section>
           <h2>Staff</h2>

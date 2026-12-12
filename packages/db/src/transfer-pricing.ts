@@ -4,6 +4,7 @@ import {
   commissionPlanError,
   percentToBps,
   quoteTtlMs,
+  sendingSubAgentShare,
   type CommissionPlan,
 } from "./commissions";
 import { errorText, mapFinanceError, type FinanceResult } from "./finance";
@@ -260,7 +261,8 @@ export function createTransferPricing(prisma: PrismaClient): TransferPricingRepo
         return { status: "invalid", reason: "rate" };
       }
       const offer = bestOffer(rules.grants, common, BigInt(priced.feeMinor), priced.offer?.applied ? priced.offer.ruleId : null, desk.exponent);
-      const shares = allocateCommission(BigInt(priced.feeMinor), plan.plan);
+      const assigned = await assignedSubAgentBps(prisma, desk.subAgentId);
+      const shares = allocateCommission(BigInt(priced.feeMinor), sendingSubAgentShare(plan.plan, assigned));
       const saved = await prisma.transferQuote.create({
         data: {
           membershipId: desk.membershipId,
@@ -555,6 +557,29 @@ function planFromPercents(input: {
     return null;
   }
   return { platformBps, poolBps, sendingSubAgentBps, payingAgentBps };
+}
+
+async function assignedSubAgentBps(prisma: PrismaClient, subAgentId: string): Promise<number | null> {
+  try {
+    const rows = await prisma.$queryRaw<Array<{ bps: number | string | null }>>`
+      SELECT app.sub_agent_commission_bps(${subAgentId}::uuid) AS bps
+    `;
+    const value = rows[0]?.bps;
+    if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10000) {
+      return value;
+    }
+    if (typeof value === "string" && /^\d+$/.test(value)) {
+      const parsed = Number(value);
+      return parsed <= 10000 ? parsed : null;
+    }
+    return null;
+  } catch (error) {
+    const text = errorText(error);
+    if (text.includes("42883") || text.includes("sub_agent_commission_bps")) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 async function finance(prisma: PrismaClient, actorUserId: string): Promise<boolean> {

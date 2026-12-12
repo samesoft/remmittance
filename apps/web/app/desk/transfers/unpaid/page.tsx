@@ -25,6 +25,7 @@ type ReportRow = {
   totalMinor: string;
   currencyCode: string;
   status: string;
+  reviewNotice?: string | null;
 };
 
 type DayReport = {
@@ -217,7 +218,7 @@ export default function UnpaidTransfersPage() {
                     send: amount(row.sourceAmountMinor),
                     fee: amount(row.feeMinor),
                     due: amount(row.totalMinor),
-                    status: statusLabel[row.status] ?? row.status,
+                    status: row.reviewNotice || statusLabel[row.status] || row.status,
                   },
                 };
               })}

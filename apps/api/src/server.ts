@@ -15,6 +15,8 @@ import type {
   CustomerReportRepository,
   CityCatalogRepository,
   ExchangeRepository,
+  DestinationLimitRepository,
+  SubAgentCommissionRepository,
   SendingRulesRepository,
   AgentLegalRepository,
   AgentSetupRepository,
@@ -50,6 +52,8 @@ import { registerCountryRoutes } from "./country-routes";
 import { registerCustomerReportRoutes } from "./customer-report-routes";
 import { registerCityRoutes } from "./city-routes";
 import { registerExchangeRoutes } from "./exchange-routes";
+import { registerDestinationLimitRoutes } from "./destination-limit-routes";
+import { registerSubAgentCommissionRoutes } from "./sub-agent-commission-routes";
 import { registerSendingRuleRoutes } from "./sending-rule-routes";
 import { registerAgentLegalRoutes } from "./agent-legal-routes";
 import { registerAgentSetupRoutes } from "./agent-setup-routes";
@@ -96,6 +100,8 @@ export type BuildAppOptions = {
   intakeReview?: IntakeReviewRepository;
   sendingRules?: SendingRulesRepository;
   exchange?: ExchangeRepository;
+  destinationLimits?: DestinationLimitRepository;
+  subAgentCommission?: SubAgentCommissionRepository;
   countryCatalog?: CountryCatalogRepository;
   customerReport?: CustomerReportRepository;
   cityCatalog?: CityCatalogRepository;
@@ -359,6 +365,20 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     registerExchangeRoutes(app, {
       authenticate: options.authenticate,
       exchange: options.exchange,
+    });
+  }
+
+  if (options.authenticate && options.destinationLimits) {
+    registerDestinationLimitRoutes(app, {
+      authenticate: options.authenticate,
+      destinationLimits: options.destinationLimits,
+    });
+  }
+
+  if (options.authenticate && options.subAgentCommission) {
+    registerSubAgentCommissionRoutes(app, {
+      authenticate: options.authenticate,
+      subAgentCommission: options.subAgentCommission,
     });
   }
 

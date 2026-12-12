@@ -6,11 +6,26 @@ export type NavTask = {
   label: string;
 };
 
+const platformAdminCatalog: NavTask[] = [
+  { href: "/platform/settings/countries", label: "Add countries" },
+  { href: "/platform/settings/cities", label: "Add cities" },
+];
+
+const commissionTask: NavTask = { href: "/platform/settings/sub-agent-commission", label: "Sub-agent commission" };
+
+export const platformAdminLockedMenus = [
+  "/platform/role-menus",
+  "/platform/settings/countries",
+  "/platform/settings/cities",
+] as const;
+
 const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
   organization: [
     { href: "/platform/company", label: "Company" },
     { href: "/platform/users", label: "Users" },
     { href: "/platform/role-menus", label: "Role menus" },
+    { href: "/platform/settings/countries", label: "Add countries" },
+    { href: "/platform/settings/cities", label: "Add cities" },
     { href: "/platform/journal", label: "Journal" },
     { href: "/platform/database", label: "Database" },
     { href: "/platform/walkthrough", label: "App walkthrough" },
@@ -20,10 +35,9 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/platform/settings/agent-requirements", label: "Agent requirements" },
     { href: "/platform/settings/local-issuer", label: "Local issuer & printing" },
     { href: "/platform/settings/sending-rules", label: "Regional sending rules" },
-    { href: "/platform/settings/countries", label: "Countries" },
-    { href: "/platform/settings/cities", label: "Cities" },
     { href: "/platform/settings/transfer-purposes", label: "Transfer purposes" },
     { href: "/platform/settings/fees", label: "Fees & commissions" },
+    { href: "/platform/settings/sub-agent-commission", label: "Sub-agent commission" },
   ],
   "main-agent": [
     { href: "/agent", label: "Overview" },
@@ -31,6 +45,7 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/agent/users", label: "Users" },
     { href: "/agent/legal-profile", label: "Legal profile & documents" },
     { href: "/agent/exchange", label: "Exchange rate" },
+    { href: "/agent/restricted-countries", label: "Restricted countries" },
     { href: "/desk/funding", label: "Funding" },
     { href: "/desk/reconciliation", label: "Reconciliation" },
     { href: "/desk/organization", label: "Organization" },
@@ -63,6 +78,7 @@ const tasks: Record<WorkspaceChoice["kind"], NavTask[]> = {
     { href: "/desk/funding", label: "Funding" },
     { href: "/platform/journal", label: "Journal" },
     { href: "/platform/settings/fees", label: "Fees & commissions" },
+    { href: "/platform/settings/sub-agent-commission", label: "Sub-agent commission" },
     { href: "/desk/reconciliation", label: "Reconciliation" },
     { href: "/desk/controls", label: "Financial controls" },
   ],
@@ -72,6 +88,8 @@ export const menuCatalog: NavTask[] = [
   { href: "/platform/company", label: "Company" },
   { href: "/platform/users", label: "Platform users" },
   { href: "/platform/role-menus", label: "Role menus" },
+  { href: "/platform/settings/countries", label: "Add countries" },
+  { href: "/platform/settings/cities", label: "Add cities" },
   { href: "/platform/journal", label: "Journal" },
   { href: "/platform/database", label: "Database" },
   { href: "/platform/walkthrough", label: "App walkthrough" },
@@ -81,16 +99,16 @@ export const menuCatalog: NavTask[] = [
   { href: "/platform/settings/agent-requirements", label: "Agent requirements" },
   { href: "/platform/settings/local-issuer", label: "Local issuer & printing" },
   { href: "/platform/settings/sending-rules", label: "Regional sending rules" },
-  { href: "/platform/settings/countries", label: "Countries" },
-  { href: "/platform/settings/cities", label: "Cities" },
   { href: "/platform/settings/transfer-purposes", label: "Transfer purposes" },
   { href: "/platform/settings/fees", label: "Fees & commissions" },
+  { href: "/platform/settings/sub-agent-commission", label: "Sub-agent commission" },
   { href: "/platform/settings/payout-otp", label: "Payout code" },
   { href: "/agent", label: "Main-agent overview" },
   { href: "/agent/sub-agents", label: "Sub-agents" },
   { href: "/agent/users", label: "Main-agent users" },
   { href: "/agent/legal-profile", label: "Main-agent legal profile" },
   { href: "/agent/exchange", label: "Exchange rate" },
+  { href: "/agent/restricted-countries", label: "Restricted countries" },
   { href: "/branch", label: "Branch overview" },
   { href: "/branch/users", label: "Branch users" },
   { href: "/branch/legal-profile", label: "Branch legal profile" },
@@ -137,6 +155,24 @@ export function assignedTasks(choice: WorkspaceChoice, hrefs: readonly string[])
   if (choice.kind === "organization" && !visible.some((task) => task.href === "/platform/role-menus")) {
     visible.splice(2, 0, { href: "/platform/role-menus", label: "Role menus" });
   }
+  if (choice.kind === "organization") {
+    const anchor = visible.findIndex((task) => task.href === "/platform/role-menus");
+    let insertAt = anchor >= 0 ? anchor + 1 : visible.length;
+    for (const task of platformAdminCatalog) {
+      if (!visible.some((item) => item.href === task.href)) {
+        visible.splice(insertAt, 0, task);
+        insertAt += 1;
+      }
+    }
+  }
+  if ((choice.kind === "organization" || choice.kind === "funding") && !visible.some((task) => task.href === commissionTask.href)) {
+    const fees = visible.findIndex((task) => task.href === "/platform/settings/fees");
+    if (fees >= 0) {
+      visible.splice(fees + 1, 0, commissionTask);
+    } else {
+      visible.push(commissionTask);
+    }
+  }
   if (
     choice.kind === "compliance" &&
     allowed.has("/desk/compliance") &&
@@ -162,7 +198,13 @@ export function menuAllows(pathname: string, hrefs: readonly string[]): boolean 
     return true;
   }
   const longest = matches.reduce((best, task) => (task.href.length > best.href.length ? task : best));
-  if (longest.href === "/platform/role-menus" || longest.href === "/desk/payout") {
+  if (
+    longest.href === "/platform/role-menus" ||
+    longest.href === "/platform/settings/countries" ||
+    longest.href === "/platform/settings/cities" ||
+    longest.href === "/platform/settings/sub-agent-commission" ||
+    longest.href === "/desk/payout"
+  ) {
     return true;
   }
   return hrefs.includes(longest.href);
@@ -196,7 +238,7 @@ export function workspaceForPath(
       null
     );
   }
-  if (pathname.startsWith("/platform/settings/fees")) {
+  if (pathname.startsWith("/platform/settings/fees") || pathname.startsWith("/platform/settings/sub-agent-commission")) {
     return (
       choices.find((choice) => choice.kind === "organization") ??
       choices.find((choice) => choice.kind === "funding") ??

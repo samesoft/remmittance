@@ -3,7 +3,7 @@
 import { digitPlaceholder, maskNationalDigits, mobileEntry, normalizeBusinessPhone } from "@remit/contracts";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { apiDownload, apiRequest, idempotencyKey } from "../../../lib/api";
+import { apiDownload, apiRequest, formatMinor, idempotencyKey } from "../../../lib/api";
 import { cancelTransfer, completeTransfer } from "../../../lib/transfer-complete";
 import { useCityCatalog } from "../../../lib/city-catalog";
 import { useCountryCatalog } from "../../../lib/country-catalog";
@@ -127,6 +127,42 @@ function countryLabel(code: string | null, names: Map<string, string>): string {
   return names.get(code) ?? code;
 }
 
+function destinationLimitNote(
+  data: {
+    perTransactionExceeded?: boolean;
+    monthlyExceeded?: boolean;
+    limitMinor?: number | null;
+    monthlyLimitMinor?: number | null;
+    currencyCode?: string;
+  },
+  country: string,
+  names: Map<string, string>,
+  fallbackCurrency: string,
+): string {
+  const currency = data.currencyCode && /^[A-Z]{3}$/.test(data.currencyCode) ? data.currencyCode : fallbackCurrency;
+  const place = countryLabel(country, names);
+  const parts: string[] = [];
+  if (data.perTransactionExceeded) {
+    parts.push(
+      typeof data.limitMinor === "number"
+        ? `above the ${formatMinor(data.limitMinor, currency)} amount per transfer`
+        : "above the amount per transfer",
+    );
+  }
+  if (data.monthlyExceeded) {
+    parts.push(
+      typeof data.monthlyLimitMinor === "number"
+        ? `above the ${formatMinor(data.monthlyLimitMinor, currency)} monthly cap for sends to ${place}`
+        : `above the monthly cap for sends to ${place}`,
+    );
+  }
+  if (parts.length === 0) {
+    const limit = typeof data.limitMinor === "number" ? formatMinor(data.limitMinor, currency) : "country";
+    return `This amount is above the ${limit} limit for ${place}. The main agent must approve it before the receiver can collect.`;
+  }
+  return `This send to ${place} is ${parts.join(" and ")}. The main agent must approve it before the receiver can collect. A send to another country is outside this rule.`;
+}
+
 export default function NewTransferPage() {
   const session = useSession();
   const token = session.token;
@@ -154,6 +190,7 @@ export default function NewTransferPage() {
   const [purposeError, setPurposeError] = useState("");
   const [amountError, setAmountError] = useState("");
   const [eligibility, setEligibility] = useState<{ decision: string; notice: string; amount: string } | null>(null);
+  const [countryLimitNote, setCountryLimitNote] = useState("");
   const [destinationCountry, setDestinationCountry] = useState(() => readCounterTransfer().destinationCountry ?? "");
   const [destinationCity, setDestinationCity] = useState(() => readCounterTransfer().destinationCity ?? "");
   const destinationCityCatalog = useCityCatalog(token, destinationCountry);
@@ -795,6 +832,45 @@ export default function NewTransferPage() {
     }, 300);
     return () => window.clearTimeout(timer);
   }, [token, minor, destinationCountry, chosenGrantId, membershipId, currencyCode]);
+
+  useEffect(() => {
+    if (entryPreview || !token || !minor || !destinationCountry || !currencyCode) {
+      setCountryLimitNote("");
+      return;
+    }
+    let cancelled = false;
+    const amount = minor;
+    const country = destinationCountry;
+    void apiRequest<{
+      exceeded?: boolean;
+      perTransactionExceeded?: boolean;
+      monthlyExceeded?: boolean;
+      limitMinor?: number | null;
+      monthlyLimitMinor?: number | null;
+      currencyCode?: string;
+    }>(
+      "/transfers/destination-limit-preview",
+      token,
+      {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({
+          countryCode: country,
+          sourceAmountMinor: Number(amount),
+          currencyCode,
+          ...(sender?.customerId ? { senderCustomerId: sender.customerId } : {}),
+        }),
+      },
+    ).then((result) => {
+      if (cancelled) {
+        return;
+      }
+      setCountryLimitNote(result.ok && result.data.exceeded ? destinationLimitNote(result.data, country, countryNames, currencyCode) : "");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, minor, destinationCountry, currencyCode, membershipId, catalogCountries, sender?.customerId]);
   const showReceiverSearch = receiverQuery.trim().length > 0 || receivers.length >= 8 || receiverCursor !== null;
   const unlinkedReceiver = receiversLoaded && receivers.length === 0;
   const showNewReceiver = !receiver && (unlinkedReceiver || enterNewReceiver || receiverListError !== "");
@@ -1250,6 +1326,7 @@ export default function NewTransferPage() {
                   ) : null}
                   {purposeError ? <InlineAlert tone="danger">{purposeError}</InlineAlert> : null}
                   {amountError ? <InlineAlert tone="danger">{amountError}</InlineAlert> : null}
+                  {countryLimitNote ? <p className="send-note">{countryLimitNote}</p> : null}
                   {eligibility && eligibility.amount === minor ? <p className="send-note">{eligibility.notice}</p> : null}
                   <div className="send-actions">
                     {reviewAllowed && eligibility?.decision === "BLOCK_AT_COUNTER" && eligibility.amount === minor ? (

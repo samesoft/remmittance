@@ -46,6 +46,7 @@ Money amounts are integer minor units. A branch cap, an operator cap, and an app
 | `/agent/sub-agents/[id]` activate or suspend | Status | Updates `sub_agents` |
 | `/agent/sub-agents/[id]` spending limit | Branch cap | Inserts or updates `sub_agent_limits`. The cap does not reserve money |
 | `/agent/exchange` | Exchange rate for the tenant currency | Updates `main_agents.exchange_rate_scaled` and inserts `audit_events` |
+| `/agent/restricted-countries` | Destination country, USD amount per transaction, and optional monthly cap | Inserts or updates `destination_country_limits` and inserts `audit_events`. A blank monthly cap stores no monthly amount. Removing a country deletes that limit row. Neither amount reserves money |
 | Agent import, preview then commit | Spreadsheet of main agents or branches | Preview inserts `agent_import_batches` and `agent_import_rows`. Commit inserts `main_agents` or `sub_agents`, plus `agent_legal_cases`, `organization_registrations`, and `audit_events`, and updates the import rows |
 
 ## Staff
@@ -87,6 +88,8 @@ Money amounts are integer minor units. A branch cap, an operator cap, and an app
 | Publish any fee draft | Publish | Updates the status on that same fee table and inserts `audit_events`. The published row is not edited again |
 | Commission draft | Share percentages | Inserts `commission_plan_versions` |
 | Publish commission | Publish | Updates `commission_plan_versions` |
+| `/platform/settings/sub-agent-commission` | Country and maximum percent | Inserts or updates `sub_agent_commission_ceilings` and inserts `audit_events`. Removing a country deletes that ceiling. The maximum does not pay anyone |
+| Branch commission | Percent of the sending pool | Inserts or updates `sub_agent_commissions` and inserts `audit_events`. Clearing deletes that branch row. A percent above the country maximum is refused |
 | Fee test and allocation preview | Sample amount | No table. The result is calculated and shown |
 | `/platform/settings/countries` | Country code and name | Inserts `country_catalog` |
 | `/platform/settings/cities` | Country, city, timezone | Inserts `city_catalog` |
@@ -153,6 +156,8 @@ Approving an intake does not copy earlier transfers or documents from another pe
 | Commit | Reserve the amount due, including the fee | Inserts `funding_holds` and a `SEND` row in `remittance_agent_participations`. Inserts `transfer_receipt_issues`. Updates `remittances`. This does not post the payout journal |
 | Submit within the limit | Hand the transfer to payout | Updates `remittances`. Inserts `outbox_events`. Inserts `sender_usage_months` when needed and `sender_usage_entries`. Inserts `sender_limit_evaluations` |
 | Submit over the limit | Operator confirms the review notice | Inserts `compliance_cases` and keeps the usage row. A hard block releases the hold and does not reserve the month. Updates `remittances` to pending compliance |
+| Submit over a destination limit | Principal greater than the per-transaction amount, or this sender's reserved principal to that destination this month plus this transfer greater than the monthly cap | Inserts `destination_country_reviews` and updates `remittances` to pending compliance. The usage reservation stays. An equal amount does not insert a review. A send to another country does not count |
+| `/agent/restricted-countries` decision | Approve or reject, with a reason | Updates `destination_country_reviews`. Approval can update `remittances` to payout pending when no other check is waiting. Rejection releases the open hold and the usage reservation once, and rejects an open compliance case for that transfer. The limit is not changed |
 | Cancel before payout | Stop the transfer | Updates `remittances`. Releases `funding_holds` when one is open, and releases `sender_usage_entries` once when a reservation exists |
 | Dispatch | Call the fake payout provider | Updates `outbox_events` and `remittances`. A provider result inserts `provider_events` |
 

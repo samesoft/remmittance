@@ -18,7 +18,21 @@ test("compliance can be given the compliance queue and the customer report", () 
   assert.equal(parsed.success, true);
 });
 
-test("platform administrator keeps the role menu route", () => {
+test("platform administrator keeps role menus, countries, and cities", () => {
+  assert.equal(
+    updateRoleMenusSchema.safeParse({
+      role: "PLATFORM_ADMIN",
+      hrefs: ["/platform/role-menus", "/platform/settings/countries", "/platform/settings/cities"],
+    }).success,
+    true,
+  );
+  assert.equal(
+    updateRoleMenusSchema.safeParse({
+      role: "PLATFORM_ADMIN",
+      hrefs: ["/platform/role-menus", "/platform/company"],
+    }).success,
+    false,
+  );
   assert.equal(
     updateRoleMenusSchema.safeParse({
       role: "PLATFORM_ADMIN",

@@ -11,6 +11,7 @@ export const transactionTableNames = [
   "customer_intake_browser_sessions",
   "customer_intake_invitations",
   "customer_intake_sessions",
+  "destination_country_reviews",
   "financial_adjustments",
   "funding_holds",
   "idempotency_requests",

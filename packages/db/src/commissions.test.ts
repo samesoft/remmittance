@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allocateCommission, commissionPlanError, earnOnPayout, type CommissionLine, type CommissionPlan } from "./commissions";
+import { allocateCommission, commissionPlanError, earnOnPayout, sendingSubAgentShare, type CommissionLine, type CommissionPlan } from "./commissions";
 
 const example: CommissionPlan = {
   platformBps: 3000,
@@ -19,6 +19,18 @@ function major(minor: bigint): string {
   const fraction = (minor % 100n).toString().padStart(2, "0");
   return `${whole}.${fraction}`;
 }
+
+test("a branch commission replaces the plan share and stops at the paying-agent share", () => {
+  assert.equal(sendingSubAgentShare(example, null).sendingSubAgentBps, 2000);
+  assert.equal(sendingSubAgentShare(example, 0).sendingSubAgentBps, 0);
+  assert.equal(sendingSubAgentShare(example, 1500).sendingSubAgentBps, 1500);
+  assert.equal(sendingSubAgentShare(example, 9500).sendingSubAgentBps, 9000);
+  const shares = allocateCommission(money("48"), sendingSubAgentShare(example, 0));
+  assert.equal(major(shares.sendingSubAgentMinor), "0.00");
+  assert.equal(major(shares.payingAgentMinor), "3.36");
+  const total = shares.platformMinor + shares.sendingSubAgentMinor + shares.payingAgentMinor + shares.sendingMainAgentMinor;
+  assert.equal(total, money("48"));
+});
 
 test("the example plan splits a USD 48 fee exactly", () => {
   const shares = allocateCommission(money("48"), example);

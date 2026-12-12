@@ -732,7 +732,12 @@ export function createPlatform(prisma: PrismaClient): PlatformRepository {
       if (!admin) {
         return { status: "forbidden" as const };
       }
-      if (role === "PLATFORM_ADMIN" && !hrefs.includes("/platform/role-menus")) {
+      if (
+        role === "PLATFORM_ADMIN" &&
+        (!hrefs.includes("/platform/role-menus") ||
+          !hrefs.includes("/platform/settings/countries") ||
+          !hrefs.includes("/platform/settings/cities"))
+      ) {
         return { status: "invalid" as const };
       }
       await prisma.$transaction(async (tx) => {

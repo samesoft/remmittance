@@ -50,6 +50,8 @@ const app = buildApp({
   intakeReview: database.intakeReview,
   sendingRules: database.sendingRules,
   exchange: database.exchange,
+  destinationLimits: database.destinationLimits,
+  subAgentCommission: database.subAgentCommission,
   countryCatalog: database.countryCatalog,
   customerReport: database.customerReport,
   cityCatalog: database.cityCatalog,

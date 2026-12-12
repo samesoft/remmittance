@@ -16,7 +16,7 @@ The fake payout provider does not call a bank. `PAYOUT_PROVIDER=fake` is refused
 | `FUNDED` | `CONFIRMED` | The success callback captured the open hold. This is brief: the same transaction then records payout |
 | `PAID` | `CONFIRMED` | Payout is recorded. Headroom is not restored |
 | `CANCELLED` | `NONE` | Cancelled before submission. An open hold was released. No journal |
-| `PENDING_COMPLIANCE` | `NONE` | The sender limit was exceeded. The operator sees “Pending compliance review”. A compliance reviewer sees the case. The receiver cannot collect |
+| `PENDING_COMPLIANCE` | `NONE` | A sender limit was exceeded, or the destination principal is above that country's per-transaction amount, or that sender's month to that destination is above the monthly cap. The operator sees the review notice. A compliance reviewer sees a sender-limit case. A main-agent administrator sees a destination-limit review. The receiver cannot collect |
 | `FAILED` | `FAILED` | The provider definitively rejected the payout before capture. The open hold and the usage reservation were released |
 | `CANCELLED` | `CONFIRMED` or later | A controlled reversal after capture. A reversal journal restores the original prepaid and credit split |
 
@@ -33,6 +33,9 @@ The fake payout provider does not call a bank. `PAYOUT_PROVIDER=fake` is refused
 | `DRAFT`, open hold, not submitted | Cancel | `CANCELLED` | The operator who reserved | `finance_release`. One hold released |
 | `DRAFT`, open hold | Submit, within the effective sender limits | `PAYOUT_PENDING` / `SUBMITTED` | The operator who reserved | None. One outbox row and one stable provider key. The principal is reserved once against that sender's calendar month |
 | `DRAFT`, open hold | Submit, over a single or monthly sender limit, after the operator confirms review | `PENDING_COMPLIANCE` | The operator who reserved | No payout instruction, no cash collection, and no ready-to-collect notice. One compliance case holds every trigger. The usage reservation stays. A hard block cancels the open hold and does not reserve the month |
+| `DRAFT`, open hold | Submit, destination principal greater than that country's per-transaction amount, or that sender's month to that destination greater than the monthly cap | `PENDING_COMPLIANCE` | The operator who reserved | No payout. One destination-country review. The usage reservation stays. An equal amount does not wait. A send to another country is outside the rule. The amounts do not create money |
+| `PENDING_COMPLIANCE`, destination review pending | Approve | `PAYOUT_PENDING` when every other release check passes, otherwise stays `PENDING_COMPLIANCE` | A main-agent administrator of that tenant, other than the person who sent it | Approval does not raise the limit and is not payment. The main agent sees only this waiting review |
+| `PENDING_COMPLIANCE`, destination review pending | Reject | `CANCELLED` | That same main-agent administrator | The open hold and the usage reservation are released once. An open compliance case for that transfer is rejected with the same reason |
 | `PENDING_COMPLIANCE` | Cancel | `CANCELLED` | The operator who reserved | The open hold and the usage reservation are released once |
 | `PENDING_COMPLIANCE` | Request information | `PENDING_COMPLIANCE` | A compliance reviewer who is not required to be a different operator | No payout. The usage reservation and the open hold stay. The case records the request |
 | `PENDING_COMPLIANCE` | Reject | `CANCELLED` | A compliance reviewer | The open hold and the usage reservation are released once. A second rejection does not release them again |

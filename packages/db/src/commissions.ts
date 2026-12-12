@@ -45,6 +45,16 @@ export function commissionPlanError(plan: CommissionPlan): string | null {
   return null;
 }
 
+/** The branch assignment replaces the plan's sending sub-agent share. It cannot take the paying agent's share. */
+export function sendingSubAgentShare(plan: CommissionPlan, assignedBps: number | null): CommissionPlan {
+  if (assignedBps === null) {
+    return plan;
+  }
+  const room = 10000 - plan.payingAgentBps;
+  const sendingSubAgentBps = Math.max(0, Math.min(assignedBps, room));
+  return { ...plan, sendingSubAgentBps };
+}
+
 export function allocateCommission(feeMinor: bigint, plan: CommissionPlan): CommissionShares {
   if (feeMinor < 0n || commissionPlanError(plan)) {
     throw new Error("commission");

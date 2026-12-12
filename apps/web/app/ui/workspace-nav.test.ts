@@ -41,6 +41,12 @@ test("platform pages use the organization menu even when the person also operate
   assert.ok(hrefs.includes("/platform/customers"));
   assert.ok(hrefs.includes("/platform/users"));
   assert.ok(hrefs.includes("/platform/role-menus"));
+  assert.ok(hrefs.includes("/platform/settings/countries"));
+  assert.ok(hrefs.includes("/platform/settings/cities"));
+  const countriesAt = hrefs.indexOf("/platform/settings/countries");
+  const citiesAt = hrefs.indexOf("/platform/settings/cities");
+  assert.ok(countriesAt > hrefs.indexOf("/platform/role-menus"));
+  assert.equal(citiesAt, countriesAt + 1);
   assert.ok(hrefs.includes("/platform/journal"));
   assert.ok(hrefs.includes("/platform/database"));
   assert.ok(hrefs.includes("/platform/walkthrough"));
@@ -60,8 +66,16 @@ test("a role sees a menu only when that route is assigned", () => {
   assert.equal(menuAllows("/desk/funding", ["/desk"]), false);
   assert.equal(menuAllows("/platform/main-agents/new", ["/platform/main-agents"]), true);
   assert.equal(menuAllows("/platform/role-menus", []), true);
+  assert.equal(menuAllows("/platform/settings/countries", []), true);
+  assert.equal(menuAllows("/platform/settings/cities", []), true);
+  assert.equal(menuAllows("/platform/settings/sub-agent-commission", []), true);
   assert.equal(menuCatalog.some((task) => task.href === "/platform/role-menus"), true);
   const caller = principal();
+  const organization = workspaceForPath(caller, "/platform/company");
+  assert.ok(organization);
+  const pinned = assignedTasks(organization, ["/platform/company"]);
+  assert.equal(pinned.some((task) => task.href === "/platform/settings/countries"), true);
+  assert.equal(pinned.some((task) => task.href === "/platform/settings/cities"), true);
   const active = workspaceForPath(caller, "/platform/company");
   assert.ok(active);
   assert.equal(menuRoleForWorkspace(active, caller), "PLATFORM_ADMIN");
@@ -225,4 +239,11 @@ test("financial controls follow the open workspace", () => {
   assert.equal(workspaceForPath(financeOnly, "/desk/controls")?.kind, "funding");
   assert.equal(workspaceForPath(financeOnly, "/platform/journal")?.kind, "funding");
   assert.equal(tasksForWorkspace(workspaceForPath(financeOnly, "/platform/journal")!).some((task) => task.href === "/platform/journal"), true);
+  assert.equal(workspaceForPath(financeOnly, "/platform/settings/sub-agent-commission")?.kind, "funding");
+  assert.equal(
+    tasksForWorkspace(workspaceForPath(financeOnly, "/platform/settings/sub-agent-commission")!).some(
+      (task) => task.href === "/platform/settings/sub-agent-commission",
+    ),
+    true,
+  );
 });

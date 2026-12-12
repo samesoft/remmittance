@@ -6,7 +6,7 @@ import { useSession } from "../../lib/session";
 import { Button, FormField, InlineAlert, PageHeader, Select } from "../../ui/components";
 import { ListPage } from "../../ui/patterns";
 import { entryPreview } from "../../ui/preview-principals";
-import { menuCatalog } from "../../ui/workspace-nav";
+import { menuCatalog, platformAdminLockedMenus } from "../../ui/workspace-nav";
 
 const roles = [
   { id: "PLATFORM_ADMIN", label: "Platform administrator" },
@@ -21,7 +21,7 @@ const roles = [
 export default function RoleMenusPage() {
   const session = useSession();
   const [role, setRole] = useState(roles[0]?.id ?? "PLATFORM_ADMIN");
-  const [hrefs, setHrefs] = useState<string[]>([]);
+  const [hrefs, setHrefs] = useState<string[]>([...platformAdminLockedMenus]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -40,7 +40,7 @@ export default function RoleMenusPage() {
         setError("The menu for this role could not be loaded.");
         return;
       }
-      setHrefs(result.data.hrefs);
+      setHrefs(withLockedMenus(role, result.data.hrefs));
       setError("");
     });
     return () => {
@@ -49,7 +49,7 @@ export default function RoleMenusPage() {
   }, [session.token, admin, role]);
 
   function toggle(href: string): void {
-    if (role === "PLATFORM_ADMIN" && href === "/platform/role-menus") {
+    if (menuLocked(role, href)) {
       return;
     }
     setHrefs((current) => (current.includes(href) ? current.filter((item) => item !== href) : [...current, href]));
@@ -61,14 +61,14 @@ export default function RoleMenusPage() {
     setError("");
     const result = await apiRequest<{ hrefs: string[] }>("/platform/role-menus", session.token, {
       method: "PUT",
-      body: JSON.stringify({ role, hrefs }),
+      body: JSON.stringify({ role, hrefs: withLockedMenus(role, hrefs) }),
     });
     setPending(false);
     if (!result.ok) {
       setError("The menu could not be saved.");
       return;
     }
-    setHrefs(result.data.hrefs);
+    setHrefs(withLockedMenus(role, result.data.hrefs));
     setNotice("This role now sees the selected menus.");
     window.dispatchEvent(new Event("remit-role-menus"));
   }
@@ -102,7 +102,7 @@ export default function RoleMenusPage() {
                   <input
                     type="checkbox"
                     checked={hrefs.includes(task.href)}
-                    disabled={role === "PLATFORM_ADMIN" && task.href === "/platform/role-menus"}
+                    disabled={menuLocked(role, task.href)}
                     onChange={() => toggle(task.href)}
                   />
                   {task.label}
@@ -119,4 +119,15 @@ export default function RoleMenusPage() {
       )}
     </ListPage>
   );
+}
+
+function menuLocked(role: string, href: string): boolean {
+  return role === "PLATFORM_ADMIN" && (platformAdminLockedMenus as readonly string[]).includes(href);
+}
+
+function withLockedMenus(role: string, hrefs: string[]): string[] {
+  if (role !== "PLATFORM_ADMIN") {
+    return hrefs;
+  }
+  return [...hrefs, ...platformAdminLockedMenus.filter((href) => !hrefs.includes(href))];
 }
