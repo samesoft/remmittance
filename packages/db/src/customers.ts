@@ -78,7 +78,7 @@ export type ServedParty = {
 };
 
 export type ServedCustomerLookup = {
-  customer: ServedParty;
+  customer: ServedParty & { documentOnFile: boolean };
   receivers: ServedParty[];
 };
 
@@ -408,9 +408,15 @@ export function createCustomers(prisma: PrismaClient): CustomerRepository {
       }
       const owners = mobile
         ? await prisma.$queryRaw<
-            Array<{ id: string; given_name: string; family_name: string; e164: string | null }>
+            Array<{ id: string; given_name: string; family_name: string; e164: string | null; document_on_file: boolean }>
           >`
-            SELECT c.id, c.given_name, c.family_name, a.e164
+            SELECT c.id, c.given_name, c.family_name, a.e164,
+              EXISTS (
+                SELECT 1 FROM app.customer_documents d
+                WHERE d.customer_id = c.id
+                  AND d.main_agent_id = c.main_agent_id
+                  AND d.is_active
+              ) AS document_on_file
             FROM app.customer_mobile_assignments a
             JOIN app.customers c
               ON c.id = a.customer_id AND c.main_agent_id = a.main_agent_id
@@ -420,9 +426,15 @@ export function createCustomers(prisma: PrismaClient): CustomerRepository {
             LIMIT 1
           `
         : await prisma.$queryRaw<
-            Array<{ id: string; given_name: string; family_name: string; e164: string | null }>
+            Array<{ id: string; given_name: string; family_name: string; e164: string | null; document_on_file: boolean }>
           >`
-            SELECT c.id, c.given_name, c.family_name, mobile.e164
+            SELECT c.id, c.given_name, c.family_name, mobile.e164,
+              EXISTS (
+                SELECT 1 FROM app.customer_documents d
+                WHERE d.customer_id = c.id
+                  AND d.main_agent_id = c.main_agent_id
+                  AND d.is_active
+              ) AS document_on_file
             FROM app.customers c
             LEFT JOIN app.customer_mobile_assignments mobile
               ON mobile.customer_id = c.id
@@ -479,6 +491,7 @@ export function createCustomers(prisma: PrismaClient): CustomerRepository {
             givenName: owner.given_name,
             familyName: owner.family_name,
             mobile: owner.e164,
+            documentOnFile: owner.document_on_file === true,
           },
           receivers: receivers
             .map((row) => ({

@@ -16,7 +16,6 @@ import {
   type CounterParty,
   type CounterTransfer,
 } from "../../../lib/counter-transfer";
-import { composeE164 } from "../../../lib/countries";
 import { capacityText, type Capacity } from "../../../lib/dashboard-view";
 import { formatMinorUnits, toMinorUnits } from "../../../lib/money";
 import {
@@ -39,7 +38,7 @@ import { IssuedReceiptSlip } from "../../../ui/issued-receipt";
 import { RegisterSenderDialog, type RegisteredSender } from "../../intake/register-sender";
 
 type Lookup = {
-  customer: { customerId: string; givenName: string; familyName: string; mobile: string | null };
+  customer: { customerId: string; givenName: string; familyName: string; mobile: string | null; documentOnFile?: boolean };
 };
 
 type ReceiverItem = Lookup["customer"] & { residenceCountry: string | null };
@@ -184,6 +183,7 @@ export default function NewTransferPage() {
   const [receiversLoaded, setReceiversLoaded] = useState(false);
   const [existingError, setExistingError] = useState("");
   const [receiverMiss, setReceiverMiss] = useState(false);
+  const [receiverNote, setReceiverNote] = useState("");
   const [enterNewReceiver, setEnterNewReceiver] = useState(false);
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
   const [purposes, setPurposes] = useState<Purpose[]>([]);
@@ -269,6 +269,7 @@ export default function NewTransferPage() {
     setReceiversLoaded(false);
     setExistingError("");
     setReceiverMiss(false);
+    setReceiverNote("");
     setEnterNewReceiver(false);
     setSelectedCountry(null);
     setPurposeError("");
@@ -347,6 +348,7 @@ export default function NewTransferPage() {
       setLookupError("");
       setSenderDigits("");
       setReceiverMiss(false);
+      setReceiverNote("");
       setEnterNewReceiver(false);
       setExistingError("");
       setSelectedCountry(null);
@@ -494,9 +496,15 @@ export default function NewTransferPage() {
     });
   }, [token, draft.sender, setup]);
 
+  function heldReceiverNote(documentOnFile: boolean): string {
+    return documentOnFile
+      ? "This mobile already has a customer record and a document. The name on file is used. The document is not replaced from this desk."
+      : "This mobile already has a customer record. The name on file is used. It can be corrected from their document when they collect.";
+  }
+
   async function findCustomer(
     query: string,
-  ): Promise<{ party: CounterParty } | { error: string; miss: boolean } | { stale: true }> {
+  ): Promise<{ party: CounterParty; documentOnFile: boolean } | { error: string; miss: boolean } | { stale: true }> {
     const value = query.trim();
     if (!value) {
       return { error: "Enter a mobile number or customer reference.", miss: false };
@@ -525,7 +533,16 @@ export default function NewTransferPage() {
       }
       return { error: "Unable to look up that customer.", miss: false };
     }
-    return { party: { ...result.data.customer, awaiting: false } };
+    return {
+      party: {
+        customerId: result.data.customer.customerId,
+        givenName: result.data.customer.givenName,
+        familyName: result.data.customer.familyName,
+        mobile: result.data.customer.mobile,
+        awaiting: false,
+      },
+      documentOnFile: result.data.customer.documentOnFile === true,
+    };
   }
 
   async function findSender(event: FormEvent): Promise<void> {
@@ -581,6 +598,7 @@ export default function NewTransferPage() {
     setLookupError("");
     setSenderDigits("");
     setReceiverMiss(false);
+    setReceiverNote("");
     setEnterNewReceiver(false);
     setExistingError("");
     remember(clearTransferParties(readCounterTransfer()));
@@ -588,6 +606,7 @@ export default function NewTransferPage() {
 
   function chooseReceiver(item: ReceiverItem): void {
     setReceiverMiss(false);
+    setReceiverNote("");
     setEnterNewReceiver(false);
     setExistingError("");
     const residence = item.residenceCountry && /^[A-Z]{2}$/.test(item.residenceCountry) ? item.residenceCountry : "";
@@ -612,6 +631,7 @@ export default function NewTransferPage() {
   async function findReceiverByMobile(): Promise<void> {
     setExistingError("");
     setReceiverMiss(false);
+    setReceiverNote("");
     const entry = mobileEntry(destinationCountry);
     if (!destinationCountry || !entry) {
       setExistingError("Choose the receiver country first.");
@@ -657,6 +677,7 @@ export default function NewTransferPage() {
         return;
       }
       setSelectedCountry(destinationCountry);
+      setReceiverNote(heldReceiverNote(found.documentOnFile));
       remember(applyReceiver(readCounterTransfer(), found.party));
     }, "receiver");
   }
@@ -704,19 +725,37 @@ export default function NewTransferPage() {
         : "Choose the receiver country and city.");
       return null;
     }
+    const phone = receiverPhone ? normalizeBusinessPhone(receiverDigits, destinationCountry) : null;
+    if (!phone?.ok || !phone.e164) {
+      setAmountError("Enter the receiver mobile number.");
+      return null;
+    }
+    if (phone.e164 === usable(draft.sender)?.mobile) {
+      setAmountError("The receiver is a different person from the sender.");
+      return null;
+    }
+    const found = await findCustomer(phone.e164);
+    if ("stale" in found) {
+      return null;
+    }
+    if (!("error" in found)) {
+      if (found.party.customerId === usable(draft.sender)?.customerId) {
+        setAmountError("The receiver is a different person from the sender.");
+        return null;
+      }
+      setSelectedCountry(destinationCountry);
+      setReceiverNote(heldReceiverNote(found.documentOnFile));
+      remember(applyReceiver(readCounterTransfer(), found.party));
+      return found.party;
+    }
+    if (!found.miss) {
+      setAmountError(found.error || "Unable to look up that receiver.");
+      return null;
+    }
     const firstName = receiverFirst.trim();
     const lastName = receiverLast.trim();
     if (!firstName || !lastName) {
       setAmountError("Enter the receiver's first and last name.");
-      return null;
-    }
-    const phone = receiverPhone && receiverDigits ? composeE164(receiverPhone.callingCode, receiverDigits) : null;
-    if (receiverDigits && !phone) {
-      setAmountError("Enter the receiver mobile number after the country code.");
-      return null;
-    }
-    if (phone && phone === usable(draft.sender)?.mobile) {
-      setAmountError("The receiver is a different person from the sender.");
       return null;
     }
     let intakeId = receiverIntakeId.current;
@@ -744,7 +783,7 @@ export default function NewTransferPage() {
       firstName,
       middleName: receiverMiddle.trim() || null,
       lastName,
-      mobile: phone,
+      mobile: phone.e164,
       residenceCountry: destinationCountry,
       residenceRegion: destinationCity,
       answers: {},
@@ -785,7 +824,7 @@ export default function NewTransferPage() {
       customerId: approved.data.customerId,
       givenName: firstName,
       familyName: lastName,
-      mobile: phone,
+      mobile: phone.e164,
       awaiting: false,
     };
     setSelectedCountry(destinationCountry);
@@ -1116,11 +1155,13 @@ export default function NewTransferPage() {
                       <strong>{partyName(receiver)}</strong>
                       <span>{countryLabel(selectedCountry, countryNames)}</span>
                       <span>{maskMobile(receiver.mobile)}</span>
+                      {receiverNote ? <span className="send-note">{receiverNote}</span> : null}
                       <Button
                         variant="quiet"
                         onClick={() => {
                           setSelectedCountry(null);
                           setReceiverMiss(false);
+                          setReceiverNote("");
                           setExistingError("");
                           receiverIntakeId.current = "";
                           remember(applyReceiver(readCounterTransfer(), null));
@@ -1226,6 +1267,7 @@ export default function NewTransferPage() {
                             onChange={(event) => {
                               receiverIntakeId.current = "";
                               setReceiverMiss(false);
+                              setReceiverNote("");
                               setExistingError("");
                               setReceiverDigits(event.target.value.replace(/\D/g, "").slice(0, receiverPhone.digitCount));
                             }}
@@ -1240,7 +1282,7 @@ export default function NewTransferPage() {
                   {existingError ? <p className="send-note">{existingError}</p> : null}
                   {receiverMiss && !receiver ? (
                     <>
-                      <p className="send-note">No match. Enter the receiver here and send. Registration happens with this transfer.</p>
+                      <p className="send-note">No match. Enter the name the sender has. Registration happens with this transfer. The name is corrected from their document when they collect.</p>
                       <div className="send-names">
                         <label>
                           First name

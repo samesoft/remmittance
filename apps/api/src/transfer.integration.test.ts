@@ -315,6 +315,35 @@ test("transfer workflow keeps one payout and private history", { skip }, async (
     );
     assert.equal(beforePayout.rows[0]?.count, 1);
     assert.equal((await history(bashir, nora.customerId)).count, 0);
+    await admin.query(
+      `INSERT INTO app.customer_documents (
+         main_agent_id, customer_id, document_type, issuing_country, object_key,
+         storage_bucket, file_name, content_type, byte_size, bytes_received,
+         scan_status, review_status, recorded_legal_name, single_name_review,
+         identity_given_name, identity_family_name, actor_user_id
+       ) VALUES (
+         $1, $2, 'NATIONAL_ID', 'KE', 'aabbccdd00112233445566778899aabb',
+         'final', 'id.png', 'image/png', 8, true,
+         'CLEAN', 'UNREVIEWED', 'Amina Hassan', false,
+         'Amina', 'Hassan', $3
+       )`,
+      [tenant, nora.customerId, bashirUser],
+    );
+    await admin.query(
+      `SELECT app.document_make_active(id) FROM app.customer_documents WHERE customer_id = $1`,
+      [nora.customerId],
+    );
+    const corrected = await admin.query<{ given_name: string; family_name: string }>(
+      `SELECT given_name, family_name FROM app.customers WHERE id = $1`,
+      [nora.customerId],
+    );
+    assert.equal(corrected.rows[0]?.given_name, "Amina");
+    assert.equal(corrected.rows[0]?.family_name, "Hassan");
+    const frozenReceiver = await admin.query<{ receiver_given_name: string }>(
+      `SELECT receiver_given_name FROM app.remittances WHERE id = $1`,
+      [split.id],
+    );
+    assert.equal(frozenReceiver.rows[0]?.receiver_given_name, "Nora");
     const performed = await accepted.inject({
       method: "POST",
       url: `/transfers/${split.id}/payout`,

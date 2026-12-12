@@ -147,7 +147,7 @@ Approving an intake does not copy earlier transfers or documents from another pe
 
 | Step | What is saved | Write |
 | --- | --- | --- |
-| New receiver | Name, mobile, destination country and city | Same intake tables as customer intake, then `customers` and `customer_mobile_assignments` on approval |
+| New receiver | Name, mobile, destination country and city | Same intake tables as customer intake, then `customers` and `customer_mobile_assignments` on approval. If the mobile already has a current owner, that customer is used and the typed name is not saved over theirs |
 | Fee quote | Principal for the outlet country and destination | Inserts `transfer_quotes`. A missing rate does not insert a zero fee |
 | Sender-limit preview | Check before send | No table |
 | Create the transfer | Sender, receiver, accepted quote, destination | Inserts `remittances`. Updates `transfer_quotes` with that transfer id. Inserts `transfer_commission_lines` for the expected shares. Destination country and city are stored on `remittances` |
@@ -169,7 +169,7 @@ The operator sees this transfer because of the participation row written at comm
 
 | Step | What is saved | Write |
 | --- | --- | --- |
-| Optional receiver document | Type, country, expiry, file | Inserts `customer_documents` and `document_upload_grants`, then updates the document when the bytes are stored. This does not insert participation |
+| Receiver document | Name printed on the document, type, country, expiry, file | The first collection inserts `customer_documents` and `document_upload_grants`, then updates the document when the bytes are stored. When that row becomes the customer's first active document, it updates the customer's given, middle, and family name. A receiver who already has a document on file does not get a new row, and the name is not changed. This does not insert participation and does not change the transfer receipt |
 | Payout code, when the setting is on | Six-digit code for the receiver's current mobile | Inserts `payout_otp_challenges` with the hash only. A wrong or expired entry updates that challenge |
 | Record payout | Confirm collection | Inserts a `PAYOUT` row in `remittance_agent_participations` and a payout `transfer_receipt_issues` row. Capture and payout post `journal_entries` and `journal_lines`, update `funding_holds`, update `remittances` to paid, and insert `completed_send_facts`. A second record is refused |
 

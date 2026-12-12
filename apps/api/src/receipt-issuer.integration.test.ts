@@ -493,6 +493,20 @@ test("local issuer snapshots stay on the receipt that was issued", { skip }, asy
       headers: { ...auth(tokenA), "idempotency-key": "payout-submit" },
     });
     assert.equal(submitted.statusCode, 200, submitted.body);
+    await admin.query(
+      `INSERT INTO app.customer_documents (
+         main_agent_id, customer_id, document_type, issuing_country, object_key,
+         storage_bucket, file_name, content_type, byte_size, bytes_received,
+         scan_status, review_status, recorded_legal_name, single_name_review,
+         identity_given_name, identity_family_name, actor_user_id
+       ) VALUES (
+         $1, $2, 'NATIONAL_ID', 'KE', 'bbccddee00112233445566778899bbcc',
+         'final', 'id.png', 'image/png', 8, true,
+         'CLEAN', 'UNREVIEWED', 'Payout Receiver', false,
+         'Payout', 'Receiver', $3
+       )`,
+      [tenantA, payoutReceiver.customerId, operatorPayoutUser],
+    );
     const payoutPreview = await app.inject({
       method: "GET",
       url: `/transfers/${payoutTransfer}/payout`,

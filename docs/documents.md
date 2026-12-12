@@ -43,6 +43,8 @@ Promotion copies the object into the final bucket and then sets the scan to `CLE
 
 A review is `APPROVED` or `REJECTED`. A rejected review cannot be previewed. A customer has one active document. A replacement leaves the earlier version in place and links the new row with `previous_document_id`. The new row becomes the active document only after a clean scan in the final bucket. A rejected scan does not replace the active document. A rejected review clears that active flag and restores the newest earlier clean document that was not rejected, when one exists.
 
+The payout desk stores the given name, optional middle name, and family name read from the document the receiver presents. Those parts are copied onto the customer only when that row becomes the customer's first active document and the recorded legal name contains a space. A legal name with no space is not copied. A later active document does not copy a new name. The transfer receipt keeps the names stored at commit. The sending desk is told only whether an active document exists.
+
 Successful reads and reviews write `audit_events` rows. The metadata is empty for a read and `{ "decision": "APPROVED" }` or `{ "decision": "REJECTED" }` for a review. Those rows do not contain the file, the document number, or the object key. Denied reads are not audited. Logs do not contain file bytes, storage credentials, or full document numbers.
 
 `app_runtime` cannot change a document or a grant unless a document function has opened the write. The functions are the path that stores bytes, applies a scan, and records a review.

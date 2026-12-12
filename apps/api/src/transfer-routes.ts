@@ -1,5 +1,5 @@
 import { createHash, randomInt } from "node:crypto";
-import { commissionPlanSchema, commissionPreviewSchema, documentUploadSchema, payoutOtpRequestSchema, payoutRecordSchema, providerCallbackSchema, transferDraftSchema, transferQuoteRequestSchema } from "@remit/contracts";
+import { commissionPlanSchema, commissionPreviewSchema, payoutOtpRequestSchema, payoutReceiverDocumentSchema, payoutRecordSchema, providerCallbackSchema, receiverDocumentIdentity, transferDraftSchema, transferQuoteRequestSchema } from "@remit/contracts";
 import type { FinanceResult, Principal, TransferPricingRepository, TransferRepository } from "@remit/db";
 import type { FastifyInstance } from "fastify";
 import type { Authenticated } from "./authenticate";
@@ -415,8 +415,9 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
       return;
     }
     const transferKey = payoutTransferKey(request.params);
-    const parsed = documentUploadSchema.safeParse(request.body);
-    if (!transferKey || !parsed.success) {
+    const parsed = payoutReceiverDocumentSchema.safeParse(request.body);
+    const identity = parsed.success ? receiverDocumentIdentity(parsed.data) : null;
+    if (!transferKey || !parsed.success || !identity || !identity.ok) {
       reply.code(400).send({ error: "invalid_request" });
       return;
     }
@@ -425,7 +426,17 @@ export function registerTransferRoutes(app: FastifyInstance, options: TransferRo
       await options.transfers.openReceiverDocument({
         actorUserId: caller.appUserId,
         transferKey,
-        ...parsed.data,
+        documentType: parsed.data.documentType,
+        issuingCountry: parsed.data.issuingCountry,
+        issueDate: parsed.data.issueDate,
+        expiryDate: parsed.data.expiryDate,
+        fileName: parsed.data.fileName,
+        contentType: parsed.data.contentType,
+        byteSize: parsed.data.byteSize,
+        documentNumber: parsed.data.documentNumber,
+        givenName: identity.value.givenName,
+        middleName: identity.value.middleName,
+        familyName: identity.value.familyName,
       }),
     );
   });

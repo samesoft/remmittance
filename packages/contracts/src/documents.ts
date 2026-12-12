@@ -20,3 +20,55 @@ export const documentUploadSchema = z.object({
 export const documentReviewSchema = z.object({
   decision: z.enum(["APPROVED", "REJECTED"]),
 });
+
+const printedName = /^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u;
+
+export const payoutReceiverDocumentSchema = documentUploadSchema.extend({
+  givenName: z.string().trim().min(1).max(80),
+  middleName: z.string().trim().max(80).optional(),
+  familyName: z.string().trim().min(1).max(80),
+});
+
+export type ReceiverDocumentIdentity = {
+  givenName: string;
+  middleName: string | null;
+  familyName: string;
+  recordedLegalName: string;
+};
+
+/** The name read from the receiver's document. A one-word legal name is refused here so it is not copied onto the customer. */
+export function receiverDocumentIdentity(input: {
+  givenName?: string | null;
+  middleName?: string | null;
+  familyName?: string | null;
+}): { ok: true; value: ReceiverDocumentIdentity } | { ok: false; field: "givenName" | "middleName" | "familyName" } {
+  const givenName = cleanPrintedName(input.givenName);
+  const familyName = cleanPrintedName(input.familyName);
+  const middleRaw = input.middleName?.normalize("NFC").trim() ?? "";
+  const middleName = middleRaw ? cleanPrintedName(middleRaw) : null;
+  if (!givenName) {
+    return { ok: false, field: "givenName" };
+  }
+  if (middleRaw && !middleName) {
+    return { ok: false, field: "middleName" };
+  }
+  if (!familyName) {
+    return { ok: false, field: "familyName" };
+  }
+  const recordedLegalName = [givenName, middleName, familyName].filter((part) => part).join(" ");
+  if (recordedLegalName.length > 160 || !recordedLegalName.includes(" ")) {
+    return { ok: false, field: "familyName" };
+  }
+  return { ok: true, value: { givenName, middleName, familyName, recordedLegalName } };
+}
+
+function cleanPrintedName(value: string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+  const trimmed = value.normalize("NFC").trim().replace(/\s+/g, " ");
+  if (!trimmed || trimmed.length > 80 || !printedName.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}

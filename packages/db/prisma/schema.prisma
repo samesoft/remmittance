@@ -621,6 +621,9 @@ model CustomerDocument {
   reviewStatus       ReviewStatus @map("review_status")
   recordedLegalName  String?      @map("recorded_legal_name")
   singleNameReview   Boolean      @default(false) @map("single_name_review")
+  identityGivenName  String?      @map("identity_given_name")
+  identityMiddleName String?      @map("identity_middle_name")
+  identityFamilyName String?      @map("identity_family_name")
   previousDocumentId String?      @map("previous_document_id") @db.Uuid
   isActive           Boolean      @default(false) @map("is_active")
   actorUserId        String       @map("actor_user_id") @db.Uuid

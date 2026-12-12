@@ -52,7 +52,10 @@ function payoutError(code: string): string {
     return "Enter the transfer id or the TRF reference.";
   }
   if (code === "receiver_document_required") {
-    return "Record the receiver's document before recording the payout. The sending desk does not keep that file.";
+    return "Enter the name printed on the receiver's document and attach that file before recording the payout. The sending desk does not keep the file.";
+  }
+  if (code === "receiver_document_on_file") {
+    return "This receiver already has a document. This payout uses that record and does not change their name.";
   }
   if (code === "issuer_setup_required") {
     return "Recording the payout stays blocked until Local issuer & printing publishes a default for all agents, or one for this outlet.";
@@ -84,6 +87,9 @@ export default function PayoutPage() {
   const [transferId, setTransferId] = useState("");
   const [issuingCountry, setIssuingCountry] = useState("");
   const [documentType, setDocumentType] = useState("NATIONAL_ID");
+  const [givenName, setGivenName] = useState("");
+  const [middleName, setMiddleName] = useState("");
+  const [familyName, setFamilyName] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [customerNumber, setCustomerNumber] = useState("");
   const [otp, setOtp] = useState("");
@@ -115,7 +121,12 @@ export default function PayoutPage() {
     const file = form.get("file");
     const hasFile = file instanceof File && file.size > 0;
     if (!hasFile) {
-      return true;
+      setError("Attach the document the receiver presents.");
+      return false;
+    }
+    if (!givenName.trim() || !familyName.trim()) {
+      setError("Enter the given name and family name printed on the document.");
+      return false;
     }
     const bytes = await file.arrayBuffer();
     const contentType = documentContentType(file, new Uint8Array(bytes));
@@ -124,9 +135,9 @@ export default function PayoutPage() {
       return false;
     }
     const number = String(form.get("documentNumber") || "").trim();
-    const documentType = String(form.get("documentType"));
+    const selectedType = String(form.get("documentType"));
     const expiryDate = String(form.get("expiryDate") || "").trim();
-    if (documentType === "PASSPORT" && !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
+    if (selectedType === "PASSPORT" && !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
       setError("Enter the passport expiry date.");
       return false;
     }
@@ -136,21 +147,24 @@ export default function PayoutPage() {
       {
         method: "POST",
         body: JSON.stringify({
-          documentType,
+          documentType: selectedType,
           issuingCountry: issuingCountryCode,
           expiryDate: expiryDate || undefined,
           fileName: file.name,
           contentType,
           byteSize: bytes.byteLength,
           documentNumber: number || undefined,
+          givenName: givenName.trim(),
+          middleName: middleName.trim() || undefined,
+          familyName: familyName.trim(),
         }),
       },
     );
     if (!opened.ok) {
       setError(
-        opened.error === "not_found"
-          ? payoutError("not_found")
-          : "The document could not be saved. Use a PDF, JPEG, or PNG under 10 MB, and a document number of 4 to 32 letters or digits.",
+        opened.error === "not_found" || opened.error === "receiver_document_on_file"
+          ? payoutError(opened.error)
+          : "The document could not be saved. Use a PDF, JPEG, or PNG under 10 MB, the name printed on the document, and a document number of 4 to 32 letters or digits.",
       );
       return false;
     }
@@ -167,7 +181,15 @@ export default function PayoutPage() {
       );
       return false;
     }
-    setNotice(`Receiver document stored with scan ${uploaded.data.scanStatus}.`);
+    if (uploaded.data.scanStatus === "REJECTED") {
+      setError("That file was not accepted. Choose the document again.");
+      return false;
+    }
+    setNotice(
+      uploaded.data.scanStatus === "CLEAN"
+        ? "Receiver document stored. The name on the document is now the customer record."
+        : `Receiver document stored with scan ${uploaded.data.scanStatus}. The customer name updates when the scan is clean.`,
+    );
     return true;
   }
 
@@ -198,10 +220,9 @@ export default function PayoutPage() {
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const key = transferId.trim();
-    const file = form.get("file");
-    const hasFile = file instanceof File && file.size > 0;
+    const documentOnFile = preview?.receiverDocumentRecorded === true;
     const issuingCountryCode = countryCodeFromEntry(issuingCountry, countries);
-    if (hasFile && !issuingCountryCode) {
+    if (!documentOnFile && !issuingCountryCode) {
       setError("Choose the issuing country, or type its full name.");
       return;
     }
@@ -210,9 +231,11 @@ export default function PayoutPage() {
       return;
     }
     await saveLock.run(async () => {
-    const saved = await saveDocument(form, key, issuingCountryCode ?? "");
-    if (!saved) {
-      return;
+    if (!documentOnFile) {
+      const saved = await saveDocument(form, key, issuingCountryCode ?? "");
+      if (!saved) {
+        return;
+      }
     }
     const refreshed = await loadPreview(key);
     if (!refreshed) {
@@ -227,14 +250,15 @@ export default function PayoutPage() {
       return;
     }
     setNotice(
-      hasFile || refreshed.receiverDocumentRecorded
-        ? "Payout recorded and the journal is posted. The receiver's document is on file, and this transfer now belongs in your history for the receiver."
-        : "Payout recorded and the journal is posted. This transfer now belongs in your history for the receiver.",
+      "Payout recorded and the journal is posted. The receiver's document stays on file, and this transfer now belongs in your history for the receiver.",
     );
     setError("");
     setPreview(null);
     setIssuingCountry("");
     setDocumentType("NATIONAL_ID");
+    setGivenName("");
+    setMiddleName("");
+    setFamilyName("");
     setCustomerNumber("");
     setOtp("");
     formElement.reset();
@@ -307,10 +331,23 @@ export default function PayoutPage() {
           <h2>Receiver document</h2>
           <p className="hint">
             {preview.receiverDocumentRecorded
-              ? "A document is already on file. Attach a file only when the one they present is a new one. A passport needs an expiry date. Other documents can leave that date blank. This screen does not open the file."
-              : "The file is optional. Leave it empty to record the payout without it. Attach a JPEG, PNG, or PDF when they present one. A passport needs an expiry date. Other documents can leave that date blank. The sending desk cannot open the file, and this screen does not open it."}
+              ? "A document is already on file for this receiver. This payout uses that record and does not change their name. This screen does not open the file."
+              : "Enter the name as it is printed on the document, even when the sender spelled it differently, and attach that JPEG, PNG, or PDF. A passport needs an expiry date. Other documents can leave that date blank. This screen does not open the file, and the sending desk cannot open it."}
           </p>
+          {preview.receiverDocumentRecorded ? null : (
           <div className="payout-fields">
+            <label>
+              Given name on document
+              <input value={givenName} onChange={(event) => setGivenName(event.target.value)} autoComplete="off" />
+            </label>
+            <label>
+              Middle name on document
+              <input value={middleName} onChange={(event) => setMiddleName(event.target.value)} autoComplete="off" />
+            </label>
+            <label>
+              Family name on document
+              <input value={familyName} onChange={(event) => setFamilyName(event.target.value)} autoComplete="off" />
+            </label>
             <label>
               Type
               <select name="documentType" value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
@@ -353,6 +390,7 @@ export default function PayoutPage() {
               />
             </label>
           </div>
+          )}
           <button type="submit" {...saveControl(saveLock.busy("record"), saveLock.pending)}>
             {saveLock.busy("record") ? "Saving..." : "Record payout"}
           </button>

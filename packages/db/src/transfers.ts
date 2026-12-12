@@ -66,6 +66,9 @@ export type TransferRepository = {
     contentType: string;
     byteSize: number;
     documentNumber?: string;
+    givenName: string;
+    middleName: string | null;
+    familyName: string;
   }): Promise<FinanceResult<{ documentId: string; uploadToken: string; expiresAt: string }>>;
   openPayoutOtp(input: {
     actorUserId: string;
@@ -106,6 +109,9 @@ async function call<T>(run: () => Promise<T | undefined>): Promise<FinanceResult
     const text = errorText(error);
     if (text.includes("issuer_setup_required")) {
       return { status: "conflict", reason: "issuer_setup_required" };
+    }
+    if (text.includes("receiver_document_on_file")) {
+      return { status: "conflict", reason: "receiver_document_on_file" };
     }
     if (text.includes("receiver_document_required")) {
       return { status: "conflict", reason: "receiver_document_required" };
@@ -349,7 +355,10 @@ export function createTransfers(prisma: PrismaClient): TransferRepository {
             ${input.contentType},
             ${input.byteSize}::bigint,
             ${input.documentNumber ?? null},
-            ${createHash("sha256").update(uploadToken).digest("hex")}
+            ${createHash("sha256").update(uploadToken).digest("hex")},
+            ${input.givenName},
+            ${input.middleName},
+            ${input.familyName}
           ) AS result
         `;
         const opened = jsonValue(rows[0]?.result);

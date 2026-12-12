@@ -145,7 +145,8 @@ export {
   startIntakeSchema,
   updateCustomerFormSchema,
 } from "./customer-forms";
-export { documentReviewSchema, documentUploadSchema } from "./documents";
+export { documentReviewSchema, documentUploadSchema, payoutReceiverDocumentSchema, receiverDocumentIdentity } from "./documents";
+export type { ReceiverDocumentIdentity } from "./documents";
 export {
   customerLimitDraftSchema,
   excessBandsCover,

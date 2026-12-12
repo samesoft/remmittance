@@ -81,13 +81,22 @@ test("payout accepts the transfer id and the TRF reference", async () => {
 });
 
 test("payout document upload is scoped to the transfer the operator can pay", async () => {
-  const seen: Array<{ transferKey: string; documentType: string; issuingCountry: string }> = [];
+  const seen: Array<{ transferKey: string; documentType: string; issuingCountry: string; givenName: string; familyName: string }> = [];
   const transfers = {
-    async openReceiverDocument(input: { actorUserId: string; transferKey: string; documentType: string; issuingCountry: string }) {
+    async openReceiverDocument(input: {
+      actorUserId: string;
+      transferKey: string;
+      documentType: string;
+      issuingCountry: string;
+      givenName: string;
+      familyName: string;
+    }) {
       seen.push({
         transferKey: input.transferKey,
         documentType: input.documentType,
         issuingCountry: input.issuingCountry,
+        givenName: input.givenName,
+        familyName: input.familyName,
       });
       return {
         status: "ok" as const,
@@ -127,12 +136,20 @@ test("payout document upload is scoped to the transfer the operator can pay", as
         contentType: "image/png",
         byteSize: 12,
         documentNumber: "AB12CD34",
+        givenName: "John",
+        familyName: "Kamau",
       },
     });
     assert.equal(opened.statusCode, 200);
     assert.equal(opened.json().uploadToken, "token-once");
     assert.equal("objectKey" in (opened.json() as object), false);
-    assert.deepEqual(seen, [{ transferKey: transferId, documentType: "NATIONAL_ID", issuingCountry: "KE" }]);
+    assert.deepEqual(seen, [{
+      transferKey: transferId,
+      documentType: "NATIONAL_ID",
+      issuingCountry: "KE",
+      givenName: "John",
+      familyName: "Kamau",
+    }]);
   } finally {
     await app.close();
   }
